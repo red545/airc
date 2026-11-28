@@ -248,7 +248,11 @@ final class DevToolsDockCheck {
         guard let titles = menuTitles else { return nil }
         note("devtools \(engine): page context menu: \(titles)")
         if titles.contains(pick) {
-            for ch in pick.lowercased().prefix(4) { _ = await key(String(ch)) }
+            // tailreds5: type only the shortest prefix whose first match is `pick`. Real keys come ~0.3 s apart, and
+            // under load the menu's type-select can reset between four of them (rerun t2 at load 12: nothing opened).
+            let low = titles.map { $0.lowercased() }, want = pick.lowercased()
+            let n = (1...want.count).first(where: { n in low.first(where: { $0.hasPrefix(want.prefix(n)) }) == want }) ?? min(4, want.count)
+            for ch in want.prefix(n) { _ = await key(String(ch)) }
             _ = await key("return")
         } else {
             _ = await key("escape")
@@ -383,7 +387,9 @@ final class DevToolsDockCheck {
         guard real, let t = chromium else { return skip("Inspect from the page's context menu needs real input") }
         let titles = await pageContextMenu(at: windowPoint(60, 40, in: t.core.view), pick: "Inspect")
         check(titles?.contains("Inspect") == true, "a real ⌃-click on the page opens its context menu with Inspect")
-        let opened = await until(12) { self.tools(t) != nil && self.layout(t).inWindow }
+        // tailreds5: in the window comes first; the engine's dock layout (the page shrinking to its side) can land
+        // later under load (0.1.67 tail, load 15: "side full", page = host = frontend). Wait for a docked side.
+        let opened = await until(12) { self.tools(t) != nil && self.layout(t).inWindow && ["right", "bottom", "left"].contains(self.layout(t).side) }
         note("devtools \(engine): after context-menu Inspect: \(describe(t))")
         let l = layout(t)
         check(opened && l.sameHost && l.tools == l.host && ["right", "bottom", "left"].contains(l.side),
@@ -434,9 +440,16 @@ final class DevToolsDockCheck {
         guard let menu = await element("[aria-label=\"Customize and control DevTools\"]") else {
             note("devtools \(engine): no ⋮ button found"); return false }
         guard await clickFrontend(menu, tools: tv) else { return false }
-        await sleep(0.4)
-        var found = await element("[aria-label=\"\(label)\"]")
-        if found == nil { found = await element("[title=\"\(label)\"]") }
+        // tailreds5: the menu was read at a fixed 0.4 s; at load 47 it wasn't drawn yet ("the ⋮ menu has no …").
+        // Poll up to 5 s and log the wait.
+        var found: [Double]?
+        let t0 = Date()
+        while found == nil, Date().timeIntervalSince(t0) < 5 {
+            await sleep(0.2)
+            found = await element("[aria-label=\"\(label)\"]")
+            if found == nil { found = await element("[title=\"\(label)\"]") }
+        }
+        note("devtools \(engine): ⋮ menu item \"\(label)\" after \(String(format: "%.1f", Date().timeIntervalSince(t0))) s")
         guard let button = found else {
             note("devtools \(engine): the ⋮ menu has no \"\(label)\""); _ = await key("escape"); return false }
         return await clickFrontend(button, tools: tv)

@@ -93,10 +93,44 @@ extension SnapshotRunner {
                     _ = Self.quoteCopyKey("esc"); _ = Self.quoteCopyKey("esc")
                     return finish(false)
                 }
+                // tailreds5: the menu opens under the real pointer. When the pointer lands on WebKit's Services item,
+                // its submenu opens and every real ↓ went into the submenu ("↓Services" ×40, 0.1.66 and 0.1.67
+                // tails). Close an open submenu with ← once, then go ↑ or ↓ by item index from where the highlight is.
+                var leftFor: NSMenuItem?, lefts = 0, stuck = false   // tailreds5
+                // AIRC_QUOTECOPY_FROM_SUBMENU=1: start from the tails' state on purpose (real ↓ to the first item with
+                // a submenu, real → into it), so the recovery above runs whatever the pointer does.
+                // =<title> (e.g. Services) waits for that submenu item instead of the first one.
+                if let from = ProcessInfo.processInfo.environment["AIRC_QUOTECOPY_FROM_SUBMENU"], !from.isEmpty {
+                    for _ in 0..<40 {
+                        guard Self.quoteCopyKey("down") else { break }
+                        let h = (Self.quoteCopyOnMain { () -> (Bool, String) in
+                            (m.highlightedItem?.hasSubmenu == true, m.highlightedItem?.title ?? "") } ?? nil) ?? (false, "")
+                        if h.0, from == "1" || h.1 == from {
+                            _ = Self.quoteCopyKey("right"); trace.append("(start: → into \(h.1))"); break
+                        }
+                    }
+                }
                 for _ in 0..<40 {
-                    guard Self.quoteCopyKey("down") else { trace.append("down failed"); break }
+                    let at = (Self.quoteCopyOnMain { () -> (NSMenuItem?, Int, Int) in
+                        let h = m.highlightedItem
+                        return (h, h.map { m.index(of: $0) } ?? -1, m.indexOfItem(withTitle: title))
+                    } ?? nil) ?? (nil, -1, -1)
+                    if let h = at.0, h.hasSubmenu, leftFor !== h, lefts < 4 {
+                        leftFor = h; lefts += 1
+                        Thread.sleep(forTimeInterval: 0.3)
+                        guard Self.quoteCopyKey("left") else { trace.append("left failed"); break }
+                        trace.append("←" + h.title)
+                        continue
+                    }
+                    // AppKit appends Services itself, outside m.items (index -1), as the menu's LAST item: ↓ there
+                    // doesn't wrap, which is why the forced Services runs read "↓Services" for ever. Unknown index → ↑;
+                    // an arrow that made no progress → the other way.
+                    var up = at.2 >= 0 && ((at.0 != nil && at.1 < 0) || (at.1 >= 0 && at.2 < at.1))
+                    if stuck { up.toggle() }
+                    guard Self.quoteCopyKey(up ? "up" : "down") else { trace.append("\(up ? "up" : "down") failed"); break }
                     let h: String? = (Self.quoteCopyOnMain { m.highlightedItem?.title } ?? nil) ?? nil
-                    trace.append("↓" + (h ?? "-"))
+                    stuck = h != nil && h == at.0?.title
+                    trace.append((up ? "↑" : "↓") + (h ?? "-"))
                     if h == title {
                         let ok = Self.quoteCopyKey("return")
                         trace.append(ok ? "⏎" : "⏎ failed")

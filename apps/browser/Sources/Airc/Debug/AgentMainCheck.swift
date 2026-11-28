@@ -182,7 +182,10 @@ final class AgentMainCheck {
 
     /// The window server's picture of the main view's page (our own window: no Screen Recording).
     func pagePicture() -> AgentPaneFlickerProbe.Pixels? {
-        guard ProcessInfo.processInfo.environment["AIRC_DISABLE_LEGACY_WINDOW_CAPTURE"] != "1", let v = c.card.hostView,
+        // tailreds5: a sampler can fire after the case ended and the window controller is gone (the app quitting):
+        // `c` is an implicitly unwrapped controller, and reading it then trapped (agentcopy's run, 2026-11-28 08:35Z).
+        guard ProcessInfo.processInfo.environment["AIRC_DISABLE_LEGACY_WINDOW_CAPTURE"] != "1",
+              let c = k.runner.app?.controller, let v = c.card.hostView,
               let rect = AgentPaneFlickerProbe.rect(of: v, margin: -4),
               let img = AgentPaneFlickerProbe.capture(UInt32(c.window.windowNumber), rect) else { return nil }
         if recording, frames.count < 400, let whole = AgentPaneFlickerProbe.rect(of: c.window.contentView!, margin: 0),
