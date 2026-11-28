@@ -222,6 +222,7 @@ final class AgentMainView {
         } else if let b = blank, let page = w.tab(b) {
             guard let space = asked ?? space(for: w, in: c) else { return }
             w.markHosted(b)
+            holdLeaving(c, w.driver)
             guard c.adoptMovedPage(page, inSpace: space, title: Self.isBlank(page) ? taskTitle(w, in: c) : nil), let id = c.tabID(for: page) else {
                 w.unmarkHosted(b)
                 return
@@ -251,6 +252,29 @@ final class AgentMainView {
         let all = (NSApp.delegate as? AppDelegate)?.controllers ?? []
         return all.first { $0.window.isKeyWindow } ?? all.first { $0.window.isMainWindow } ?? all.first
     }
+
+    /// agentblankframes (aidemo6, 34.28 s): the person's page the task's tab replaces keeps its last frame a moment (engine
+    /// patch 042). Chromium destroys a hiding page's compositor, which empties its context in the GPU process at once,
+    /// ahead of this turn's commit (the new tab, its Today row, the bar and "Starting…"): one frame showed that page as its
+    /// bare background colour (the demo shop's is the card's cream: it read as an empty card) under the old sidebar.
+    /// Held, the old page stays drawn until that commit replaces it (demo takes: in every one without the hold, in none
+    /// with it). Only for the hide in this turn: the engine reads the flag as the page hides, and a hosted page keeps its
+    /// own hold (AgentWindow).
+    private func holdLeaving(_ c: WindowController, _ driver: AgentPageDriver) {
+        guard Self.blankFramesFix, let id = c.shownTabID, let p = c.engineTab(for: id), !p.isClosed, entry(p) == nil else { return }
+        driver.holdFramesOnHide(p, true)
+        DispatchQueue.main.async { [weak self, weak p] in
+            guard let self, let p, !p.isClosed, self.entry(p) == nil else { return }
+            driver.holdFramesOnHide(p, false)
+        }
+    }
+
+    /// Off only for an A/B of agentblankframes' fix (test builds, AIRC_BLANKFRAMES_OFF=1: no hold of the leaving page).
+    #if AIRC_TESTING
+    static var blankFramesFix = ProcessInfo.processInfo.environment["AIRC_BLANKFRAMES_OFF"] != "1"
+    #else
+    static let blankFramesFix = true
+    #endif
 
     /// The Space the task was asked in, while it's still there and has the agent's profile.
     private func askedSpace(_ start: Start?, for w: AgentWindow, in c: WindowController) -> String? {
@@ -460,6 +484,7 @@ final class AgentMainView {
 
     private func bringBack(_ e: Hosted) {
         guard let c = e.controller else { return }
+        if c.shownTabID != e.tabID, let w = e.window { holdLeaving(c, w.driver) }
         if let space = c.store.tab(e.tabID)?.spaceID, space != c.currentSpaceID { c.switchToSpace(space, animated: false) }
         c.show(e.tabID, focus: false)
         c.window.makeKeyAndOrderFront(nil)

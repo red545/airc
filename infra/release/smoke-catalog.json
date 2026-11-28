@@ -892,8 +892,8 @@
     "AIRC_AGENTMAIN_ONLY=long"
    ],
    "engines": {
-    "chromium": 10,
-    "webkit": 10
+    "chromium": 12,
+    "webkit": 12
    },
    "seconds": {
     "chromium": 16,
@@ -956,8 +956,8 @@
     "AIRC_AGENTMAIN_ONLY=blank"
    ],
    "engines": {
-    "chromium": 8,
-    "webkit": 8
+    "chromium": 10,
+    "webkit": 10
    },
    "seconds": {
     "chromium": 11,
@@ -977,16 +977,37 @@
     "AIRC_AGENTMAIN_ONLY=blankask"
    ],
    "engines": {
-    "chromium": 7,
-    "webkit": 7
+    "chromium": 10,
+    "webkit": 10
    },
    "seconds": {
-    "chromium": 15,
-    "webkit": 15
+    "chromium": 22,
+    "webkit": 22
    },
    "paths": [
     "S/Agent/AgentMainView*.swift",
     "S/CommandBar/CommandBarAsk.swift"
+   ]
+  },
+  {
+   "id": "agentmain-real-links",
+   "kind": "agents",
+   "script": "agentmain",
+   "mode": "real",
+   "tag": "-links",
+   "env": [
+    "AIRC_AGENTMAIN_ONLY=links"
+   ],
+   "engines": {
+    "chromium": 5,
+    "webkit": 5
+   },
+   "seconds": {
+    "chromium": 22,
+    "webkit": 22
+   },
+   "paths": [
+    "S/Agent/AgentMainView*.swift"
    ]
   },
   {

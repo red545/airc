@@ -37,6 +37,8 @@ extension SnapshotRunner {
         if AgentMainCheck.runs("blank") { step { done in m.caseBlank(done) } }
         // agentpanescope: the same on the ⌘T Ask → Codex path (shotask2's about:blank row).
         if AgentMainCheck.runs("blankask") { step { done in m.caseBlankAsk(done) } }
+        // agentblankframes: the agent clicks links (aidemo6's empty-card frames came on its clicks to a new page).
+        if AgentMainCheck.runs("links") { step { done in m.caseLinks(done) } }
         run { m.finish() }
     }
 }
@@ -76,11 +78,20 @@ final class AgentMainCheck {
         "<title>\(name)</title><style>html,body{margin:0;background:\(css);height:100%}#bar{position:absolute;top:30px;left:0;width:160px;height:40px;background:#fff8;animation:m .9s linear infinite alternate}@keyframes m{to{left:500px}}</style><div id=bar></div>"
     }
 
+    /// A colour page with one big link (agentblankframes: the agent clicks it, a renderer-initiated navigation with a
+    /// user gesture, as on the demo shop) at page (60, 160)–(420, 360).
+    static func linked(_ name: String, _ css: String, to path: String) -> String {
+        // The new page's first frame comes ~150 ms after its commit (as the demo shop's pages), and every other click
+        // goes to the other site (127.0.0.1 ↔ localhost): a new process, so a new view, as the demo shop's navigations.
+        "<script>var t0=Date.now();while(Date.now()-t0<150){}</script>" + colour(name, css) + "<a id=go href=\"\(path)\" onclick=\"this.href=location.protocol+'//'+(location.hostname=='localhost'?'127.0.0.1':'localhost')+':'+location.port+'\(path)'\" style=\"position:absolute;left:60px;top:160px;width:360px;height:200px;display:block;background:#fff6;color:#000;font:28px sans-serif\">Next page</a>"
+    }
+
     init(runner: SnapshotRunner) {
         k = AgentPaneCheck(runner: runner)
         k.label = "agentmain"
         k.extraPages = ["/am-shop.html": Self.shop, "/am-a.html": Self.colour("Page A", "#e0306a"),
-                        "/am-b.html": Self.colour("Page B", "#2f6fdf"), "/am-moving.html": Self.colour("Moving", "#7a3fd0")]
+                        "/am-b.html": Self.colour("Page B", "#2f6fdf"), "/am-moving.html": Self.colour("Moving", "#7a3fd0"),
+                        "/am-la.html": Self.linked("Link A", "#e0306a", to: "/am-lb.html"), "/am-lb.html": Self.linked("Link B", "#2f6fdf", to: "/am-la.html")]
     }
 
     func check(_ ok: Bool, _ what: String) { k.check(ok, what) }
@@ -538,6 +549,8 @@ final class AgentMainCheck {
         var navDone = 0
         let pink = (0xe0, 0x30, 0x6a), blue = (0x2f, 0x6f, 0xdf)
         var tabAtStart: String?
+        // agentblankframes: the main view at frame rate through all 32 navigations (8 a second below kept as it was).
+        let frames = startFrames("long")
         k.start("long", first, task: "Visit page A and page B over and over")
         let observer = run.onEvent
         run.onEvent = { [weak self] e in
@@ -558,6 +571,7 @@ final class AgentMainCheck {
         // with the accent wash, never white): those pictures aren't page pictures; they must all come before the first.
         var covered: [Int] = []
         sampleWhile({ active }, into: { [weak self] p in
+            frames?.update("nav \(navDone)", view: self?.c.card.hostView)
             guard let self, let path = self.entry?.page?.url?.path, path.hasPrefix("/am-") else { return }
             if self.chrome?.starting == true { covered.append(navDone); return }
             samples.append((navDone, path, self.look(p, want: path.contains("am-a") ? pink : blue), false))
@@ -592,8 +606,10 @@ final class AgentMainCheck {
                         let blank = samples.filter { empty($0.look) }.count
                         check(blank == 0, "… and at 8 per second, never a white or empty main view (\(blank) of \(samples.count))")
                         run.onEvent = observer
-                        if let id = tabAtStart { c.closeTab(id) }
-                        done()
+                        finishFrames(frames, "long", "through 32 navigations", minimum: 200) { [self] in
+                            if let id = tabAtStart { c.closeTab(id) }
+                            done()
+                        }
                     }
                 }
             }
