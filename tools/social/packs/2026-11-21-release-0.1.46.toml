@@ -14,8 +14,10 @@ Two posts on cards of the cut's synthetic shots: Airc Agent tasks in their own v
 and ⌘T Ask as well as Search (agent-tasks-ask, cropped to the Command Bar).
 """
 order = """
-1. Task view: 26 Nov 10:30 UTC (card from aidemo3's one-row still; 0.1.59 live).
-2. ⌘T Ask: 30 Nov 10:30 UTC, card from the re-taken agent-tasks-ask (5085477d, 0.1.60, Tab to switch keycap).
+1. Task view: HELD at 11 Dec 10:30 (the old viewport flow). shotfixes re-took agent-task-view on main d4645c65 (task
+   view alone, ✦ on the task tab; artifacts/shotfixes/shots-orig-chromium/2026-11-28/): re-render from it once a
+   release containing d4645c65 is LIVE + public, look at it, then approve.
+2. ⌘T Ask: 30 Nov 10:30 UTC, card from shotask2's 0.1.65 still (every Recent tasks card shows its page).
 """
 checked = """
 - Task view: open a task from the sidebar, a Recent tasks card or the Command Bar and it fills the page: every step on a

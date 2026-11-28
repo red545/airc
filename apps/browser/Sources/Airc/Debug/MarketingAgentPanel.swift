@@ -14,7 +14,7 @@ extension SnapshotRunner {
             let s = LocalPageServer(responses: [:])
             s?.requestHandler = { r in
                 if r.method == "POST", r.path == "/v1/messages" { return fake.answer(r) }
-                return r.path == "/checkout.html" ? LocalPageServer.Page(body: AgentPanelCheck.shop) : nil
+                return r.path == "/checkout.html" ? LocalPageServer.Page(body: Self.checkoutPage) : nil
             }
             server = s
             s?.start { [self] port in
@@ -22,13 +22,13 @@ extension SnapshotRunner {
                 let loop = "http://127.0.0.1:\(port)"
                 var page = "\(loop)/checkout.html"
                 if d.serverUp {
-                    MarketingServer.extraPages["/agents/checkout.html"] = AgentPanelCheck.shop
+                    MarketingServer.extraPages["/agents/checkout.html"] = Self.checkoutPage
                     page = "http://cornershop.aircbrowser.com/agents/checkout.html"
                 }
                 AgentCenter.shared.app = app
                 AgentModelSettings.shared.setTestKey("airc-marketing-made-up-key", provider: .anthropic, base: loop)
                 fake.begin("shot", [.tool("navigate", ["url": page]), .tool("find_element", ["text": "Pay"]),
-                                    .tool("left_click", ["coordinate": [100, 180]]), .text("Ordered.")])
+                                    .tool("left_click", ["coordinate": Self.payPoint]), .text("Ordered.")])
                 AgentPanelController.show(c)
                 let p = c.store.profile(ofSpace: c.currentSpaceID)
                 AgentRunCenter.shared.ask("Reorder my usual coffee beans from Corner Shop", profileID: p.id, profileName: p.name)
@@ -36,6 +36,8 @@ extension SnapshotRunner {
             }
         }
         wait(0.6)
+        // agentcopy: the run's own "needs your OK" toast would sit under the panel.
+        run { [self] in c.toast.isHidden = true }
         step { [self] done in
             guard AgentRunCenter.shared.approval != nil, let panel = AgentPanelController.panel(of: c)?.panel, let content = panel.contentView,
                   let pic = MarketingAgentsState.render(content) else {

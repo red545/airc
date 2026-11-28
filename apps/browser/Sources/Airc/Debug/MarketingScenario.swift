@@ -166,6 +166,8 @@ extension SnapshotRunner {
                              "savefile": ["default_directory": downloads.path]]
                 try JSONSerialization.data(withJSONObject: prefs).write(to: folder.appendingPathComponent("Preferences"))
                 d.downloads = downloads
+                // WebKit doesn't read Chromium's Preferences: without this it saves into <home>/Downloads.
+                WebKitLibrary.directoryOverride = downloads
 
                 let preset = { (name: String) in DesignTheme.preset(name)!.model }
                 let first = store.selectedSpace

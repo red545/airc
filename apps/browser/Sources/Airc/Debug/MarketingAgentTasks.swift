@@ -25,6 +25,19 @@ extension SnapshotRunner {
     </div></body>
     """
 
+    /// shotfixes: a checkout with a made-up basket and total, so the approval card shows what Airc will press and the
+    /// page's total. The Pay button sits at a fixed place: `payPoint` is where the scripted model clicks.
+    static let checkoutPage = """
+    <title>Checkout · Corner Shop</title><body style="font:16px -apple-system,sans-serif;margin:0;background:#fffaf2">
+    <div style="padding:18px 26px;background:#f2994a;color:#fff;font-weight:700;font-size:20px">Corner Shop</div>
+    <div style="position:absolute;left:26px;top:84px;width:380px"><h2 style="margin:0 0 12px">Your basket</h2>
+    <div><b>Weekly groceries</b><div style="color:#6b6257">Sourdough loaf, oat milk × 2, apples × 6</div></div>
+    <div style="display:flex;justify-content:space-between;margin-top:14px"><span>Delivery</span><span>Free</span></div>
+    <div style="display:flex;justify-content:space-between;font-weight:700"><span>Total</span><span>€14.60</span></div></div>
+    <button style="position:absolute;left:26px;top:300px;width:380px;height:48px;font-size:17px;border:0;border-radius:10px;background:#2f855a;color:#fff">Pay €14.60</button></body>
+    """
+    static let payPoint = [216, 324]
+
     func mkAgentTasksShots(_ d: MarketingDemo) {
         let fake = FakeModelServer()
         var server: LocalPageServer?
@@ -41,7 +54,7 @@ extension SnapshotRunner {
                 case "/parks.html": return LocalPageServer.Page(body: Self.parksPage)
                 case "/audio.html": return LocalPageServer.Page(body: Self.audioPage)
                 case "/orders.html": return LocalPageServer.Page(body: orders)
-                case "/checkout.html": return LocalPageServer.Page(body: AgentPanelCheck.shop)
+                case "/checkout.html": return LocalPageServer.Page(body: Self.checkoutPage)
                 default: return nil
                 }
             }
@@ -55,7 +68,7 @@ extension SnapshotRunner {
                     MarketingServer.extraPages["/agents/parks.html"] = Self.parksPage
                     MarketingServer.extraPages["/agents/audio.html"] = Self.audioPage
                     MarketingServer.extraPages["/agents/orders.html"] = orders
-                    MarketingServer.extraPages["/agents/checkout.html"] = AgentPanelCheck.shop
+                    MarketingServer.extraPages["/agents/checkout.html"] = Self.checkoutPage
                     site = "http://cornershop.aircbrowser.com/agents"
                 }
                 AgentCenter.shared.app = app
@@ -129,6 +142,12 @@ extension SnapshotRunner {
                     done()
                 }
             }
+            // agentflow: a task whose page is a tab opens in that tab with the pane; these shots are of the task view.
+            run { [self] in
+                if let id = passTasks.last { _ = AgentTasksPage.openTask(id, in: c, view: true) }
+                AgentPaneController.pane(of: c)?.close()
+                c.toast.isHidden = true
+            }
             wait(2.2)
             mkWindowShot("agent-task-view" + sfx, dark: dark)
             // Ask mode over it: the chips and Recent tasks (the working one live).
@@ -148,12 +167,17 @@ extension SnapshotRunner {
                 AgentRunCenter.shared.stop()
                 AgentRunCenter.shared.newConversation()
                 fake.begin("t4\(sfx)", [.tool("navigate", ["url": "\(site)/checkout.html"]), .tool("find_element", ["text": "Pay"]),
-                                         .tool("left_click", ["coordinate": [100, 180]]), .text("Ordered.")])
+                                         .tool("left_click", ["coordinate": Self.payPoint]), .text("Ordered.")])
                 CommandBarView.startAgentTask("Check out my Corner Shop cart", attached: [], in: c)
                 waitUntil({ AgentRunCenter.shared.approval != nil }, timeout: 25) {
                     if let id = AgentTaskRecorder.shared.currentID { passTasks.append(id) }
                     done()
                 }
+            }
+            run { [self] in
+                if let id = passTasks.last { _ = AgentTasksPage.openTask(id, in: c, view: true) }
+                AgentPaneController.pane(of: c)?.close()
+                c.toast.isHidden = true
             }
             wait(1.2)
             mkWindowShot("agent-task-approval" + sfx, dark: dark)
