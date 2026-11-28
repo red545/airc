@@ -139,13 +139,22 @@ final class WebKitProfile: EngineProfile {
     /// Checks whose first page loads at launch (oauthapps' cold start: a link launches the app) set
     /// AIRC_TEST_WEBKIT_PROXY="<port>:<domain>,<domain>": every profile's store sends those hosts to a loopback
     /// CONNECT fixture from the start, as Chromium's --host-resolver-rules does (the multi-host fixture pattern).
+    /// Otherwise (wkfixturehosts) an automated launch's stores reach fixture hosts the way Chromium does, through the
+    /// launch's own --host-resolver-rules (FixtureHosts.swift). Checks that set a proxy of their own call this again
+    /// when they're done, so the rest of the run keeps it.
     static func applyTestProxy(_ store: WKWebsiteDataStore) {
         guard let spec = ProcessInfo.processInfo.environment["AIRC_TEST_WEBKIT_PROXY"], let colon = spec.firstIndex(of: ":"),
-              let port = NWEndpoint.Port(String(spec[..<colon])) else { return }
+              let port = NWEndpoint.Port(String(spec[..<colon])) else { return FixtureHosts.applyWebKitProxy(store) }
         var config = ProxyConfiguration(httpCONNECTProxy: .hostPort(host: "127.0.0.1", port: port))
         config.matchDomains = spec[spec.index(after: colon)...].split(separator: ",").map(String.init)
         config.allowFailover = false
         store.proxyConfigurations = [config]
+    }
+
+    /// A check's own proxy is done: the store goes back to the launch's (above), not to none.
+    static func resetTestProxy(_ store: WKWebsiteDataStore) {
+        store.proxyConfigurations = []
+        applyTestProxy(store)
     }
     #endif
 

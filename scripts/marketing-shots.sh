@@ -270,6 +270,12 @@ if [ "$ON_MAC" = 1 ]; then
   done
   rm -rf "$home"
   grep -E "marketing: (MISSING|shot|pages not settled|.* didn't)" "$out/png/log.txt" | sed 's/^/  /' || true
+  # A demo page's name that reached the real host instead of MarketingServer (FixtureHosts.swift): no shot of it ships.
+  if grep -q "fixture host leaked to the network" "$out/png/log.txt" 2>/dev/null; then
+    grep "fixture host leaked to the network" "$out/png/log.txt" | sed 's/^/  /' >&2
+    echo "error: marketing: a fixture host leaked to the network; shots not converted" >&2
+    exit 1
+  fi
 
   for f in "$out"/png/*.png; do
     [ -e "$f" ] || continue

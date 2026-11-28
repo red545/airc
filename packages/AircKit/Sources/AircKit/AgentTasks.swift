@@ -82,6 +82,12 @@ public struct AgentTaskRecord: Codable, Equatable, Identifiable, Sendable {
     public var answerHead: String?
     /// When the last run stopped being active ("Working for 3m 48s" runs from `createdAt` until then).
     public var endedAt: Date?
+    /// agentcopy (agentuxreview #8, #4): the row's second line for a task that didn't just finish: why it failed
+    /// ("Plan limit until 18:12", "Codex quit unexpectedly") or what it waits for ("Needs you · Sign in"). Our own
+    /// words only, never the provider's text.
+    public var reason: String?
+    /// The task ended waiting for the person (a sign-in, an answer), not done.
+    public var needsYou: Bool?
 
     /// One line of the task's timeline.
     public struct Entry: Codable, Equatable, Sendable {

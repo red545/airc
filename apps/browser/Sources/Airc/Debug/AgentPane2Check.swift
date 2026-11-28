@@ -499,6 +499,9 @@ final class AgentPane2Check {
                         k.press("agentpane.send", "Send", fallback: { self.model?.send() }) { [self] _ in
                             after(0.6) { [self] in
                                 check(model?.text == task && run.steps.isEmpty, "Send with nothing connected keeps the task [\(typed) keys]")
+                                // agentcopy: the list folded into the top provider's set-up; back to the list first.
+                                k.press("agentpane.connect.others", "Other ways to connect", fallback: { self.model?.cancelSetupKeepingTask() }) { [self] _ in
+                                after(0.4) { [self] in
                                 k.press("agentpane.provider.api-anthropic.fix", "Add key… (Anthropic)", fallback: { self.model?.enterKey(.anthropic) }) { [self] how in
                                     wait({ self.model?.keyEntry == .anthropic && self.k.point("agentpane.key.field") != nil }, 4) { [self] in
                                         check(model?.keyEntry == .anthropic, "Add key… shows the key field in the pane [\(how) click]")
@@ -527,6 +530,8 @@ final class AgentPane2Check {
                                             }
                                         }
                                     }
+                                }
+                                }
                                 }
                             }
                         }

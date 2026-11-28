@@ -352,6 +352,7 @@ final class SnapshotRunner {
         case "agentparallel": agentParallelScenario()   // agentparallel: Airc Agent tasks side by side (AgentParallelCheck.swift)
         case "agentpane2": agentPane2Scenario()   // the pane's Install…, Sign in… and Hand back on fake CLIs (AgentPane2Check.swift)
         case "agentlong": agentLongScenario()   // nosteplimit: no step limit by default, the optional cap, the end banner (AgentLongTaskCheck.swift)
+        case "agentcopy": agentCopyScenario()   // agentuxreview #3–#8: step labels, needs you, plain errors, approval words, first run (AgentCopyCheck.swift)
         case "agenttasks": agentTasksScenario()   // asidepass: Ask mode, task view, sidebar task rows, Recent tasks (AgentTasksCheck.swift)
         case "agentrecall", "agentrecall-relaunch": agentRecallScenario(relaunch: script.hasSuffix("-relaunch"))   // history recall, task pictures across a relaunch (AgentRecallCheck.swift)
         case "agentlights": agentLightsScenario()   // the traffic lights stay clear and clickable while an outside agent works; the ✦ pill (AgentLightsCheck.swift)
@@ -372,6 +373,7 @@ final class SnapshotRunner {
         case "boostsync-a", "boostsync-b", "boostsync-a2", "boostsync-b2": boostSyncScenario()   // Boosts and archive timing sync (BoostSyncCheck.swift)
         case "icloudsync-real-a", "icloudsync-real-b", "icloudsync-real-live-a", "icloudsync-real-live-b", "icloudsync-real-cleanup":
             iCloudRealScenario()
+        case "fixturehosts": fixtureHostsCheck()   // fixture hosts on both engines and the leak guard (FixtureHostsCheck.swift)
         case "marketing": marketingScenario()   // product shots, not a check: scripts/marketing-shots.sh only
         case "social": socialScenario()   // video frames for the social studio, not a check: tools/social/mac-frames.sh only
         default:

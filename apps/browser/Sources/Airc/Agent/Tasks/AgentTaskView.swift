@@ -757,7 +757,7 @@ struct AgentTaskApproval: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(request.title).aircFont(AircFont.body.weight(.semibold)).foregroundStyle(theme.surfaceText.color)
                     .testAnchor("agenttask.approval.title")
-                Text(request.risk.reason).aircFont(AircFont.caption).foregroundStyle(theme.surfaceTextSecondary.color)
+                Text([request.sentence, request.summary].compactMap { $0 }.joined(separator: " ")).aircFont(AircFont.caption).foregroundStyle(theme.surfaceTextSecondary.color)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 8)

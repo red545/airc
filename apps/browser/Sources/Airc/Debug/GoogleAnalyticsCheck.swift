@@ -261,7 +261,7 @@ extension SnapshotRunner {
             proxy.allowFailover = false
             profile.dataStore.proxyConfigurations = [proxy]
         }
-        defer { profile?.dataStore.proxyConfigurations = [] }
+        defer { if let profile { WebKitProfile.resetTestProxy(profile.dataStore) } }
         for host in Self.plainHosts {
             let target = "http://\(host):\(port)/"
             guard let tab = open(target, space: space) else { check(false, "typed \(host): tab opened"); continue }

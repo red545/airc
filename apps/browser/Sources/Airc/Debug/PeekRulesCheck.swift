@@ -34,7 +34,7 @@ extension SnapshotRunner {
             app?.settings.values.linkRules = originalRules
             app?.settings.values.peekEnabled = originalPeek
             if let profile = c.profiles.engineProfile(for: c.store.selectedSpace.profileID) as? WebKitProfile {
-                profile.dataStore.proxyConfigurations = []
+                WebKitProfile.resetTestProxy(profile.dataStore)
             }
             server?.stop()
         }

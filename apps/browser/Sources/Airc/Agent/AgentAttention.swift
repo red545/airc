@@ -224,7 +224,7 @@ enum AgentAttention {
         case .approval:
             guard let p = AgentPaneController.pane(of: c) else { return false }
             return p.isShown && p.model.approvalFocused && (it.taskID == nil || p.model.run.taskID == it.taskID)
-        case .page: return c.sidebar.agents.watch?.rowID == it.rowID
+        case .page: return c.sidebar.agents.watch?.rowID == it.rowID || pageInMainView(it, in: c)
         case .prompt(let id):
             if let row = it.rowID { return c.sidebar.agents.watch?.rowID == row && c.sidebar.agents.watch?.promptShown?.id == id }
             return AgentPrompts.shared.pageOverlay(in: c)?.prompt.id == id
@@ -233,6 +233,21 @@ enum AgentAttention {
 
     /// The person's last needs-you landing was this approval (its row popovers stay closed: SidebarAgentsView.showApproval).
     static func landed(onApproval id: UUID) -> Bool { lastLanded == "approval-" + id.uuidString }
+
+    /// agentcopy (agentuxreview #4): the item's page is the tab this window's main view shows now (agentmainview: the
+    /// Airc Agent's page is a tab of the person's window), so the person is already looking at it.
+    static func pageInMainView(_ it: Item, in c: WindowController) -> Bool {
+        guard let id = it.rowID, let row = AgentActivity.shared.model.row(id),
+              let page = AgentCenter.shared.windows[row.window]?.tab(row.tab), let e = AgentMainView.shared.entry(page) else { return false }
+        return e.controller === c && c.shownTabID == e.tabID
+    }
+
+    /// The task's name for toasts and notifications ("“Find a kettle” needs you"), else the app's.
+    private static func who(_ it: Item) -> String {
+        guard let r = run(of: it), let id = AgentTaskRecorder.shared.recordID(r),
+              let t = AgentTaskRecorder.shared.tasks.first(where: { $0.id == id })?.title else { return it.client }
+        return "“\(t.count > 32 ? String(t.prefix(31)) + "…" : t)”"
+    }
 
     static func go(_ it: Item, from: String) {
         lastLanded = it.id
@@ -387,17 +402,17 @@ enum AgentAttention {
         guard let c = window(for: it) else { return }
         let pane = AgentPaneController.pane(of: c)
         let shownThere = it.kind == .approval ? pane?.isShown == true && (it.taskID == nil || pane?.model.run.taskID == it.taskID) && c.window.isKeyWindow && NSApp.isActive
-                                              : c.sidebar.agents.watch?.rowID == it.rowID
+                                              : c.sidebar.agents.watch?.rowID == it.rowID || (c.window.isKeyWindow && pageInMainView(it, in: c))
         if !shownThere {
-            let text = it.kind == .approval ? "\(it.client) needs your OK · \(it.title)" : "\(it.client) needs you · \(it.title)"
+            let name = who(it)
+            let text = it.kind == .approval ? "\(name) needs your OK · \(it.title)" : "\(name) needs you · \(it.title)"
             c.toast.show(text, palette: c.currentPalette, in: c.card.frame, duration: 8, action: ("Show", { go(it, from: "toast") }),
                          symbol: it.kind == .approval ? "hand.raised.fill" : "person.crop.circle.badge.exclamationmark")
             AgentCenter.shared.onEvent?("attention-toast \(it.id)")
         }
         if it.kind == .approval, !(NSApp.isActive && c.window.isKeyWindow) {
-            let task = it.taskID.flatMap { id in AgentTaskRecorder.shared.tasks.first(where: { $0.id == id })?.title }
-            Notifications.post(id: "agent-approval-" + (it.taskID ?? ""), title: "\(it.client) needs your OK",
-                               body: (task.map { "\($0): " } ?? "") + it.title + " Click to answer.",
+            Notifications.post(id: "agent-approval-" + (it.taskID ?? ""), title: "\(who(it)) needs your OK",
+                               body: it.title + " Click to answer.",
                                info: ["agentApproval": it.id])
         }
     }

@@ -256,7 +256,9 @@ final class AgentLongTaskCheck {
                 guard case .failed(let m) = run.state else { check(false, "an unreachable provider fails the task (state \(run.state))"); return finish(done) }
                 let items = k.model?.items ?? []
                 let repeated = items.filter { if case .note(_, _, let text, _) = $0 { return text == m }; return false }.count
-                check(k.model?.problem?.message == m && repeated == 0, "an error shows once, in the banner (\(repeated) repeats of “\(m.prefix(60))”)")
+                // agentcopy: the banner says it in the person's words; the run's own line (the raw text) isn't repeated.
+                check(k.model?.problem?.raw == m && k.model?.problem?.message == "Couldn't reach Anthropic." && repeated == 0,
+                      "an error shows once, in the banner, in plain words (“\(k.model?.problem?.message ?? "-")”; \(repeated) repeats of “\(m.prefix(60))”)")
                 check((redPixels("agentpane.error") ?? 0) > 0, "… red, because it is a real error (\(redPixels("agentpane.error").map(String.init) ?? "no banner") red px)")
                 // The run's last line: the dropped request's "Trying again." note (a step of its own), else the prompt.
                 checkBannerPlace("error", after: k.frame("agentpane.note") != nil ? "agentpane.note" : "agentpane.prompt")

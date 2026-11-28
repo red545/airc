@@ -422,6 +422,9 @@ if [[ -n "$SNAPSHOTS" ]]; then
     # Real clicks and keys through the window (EventTests.swift): a control that draws but doesn't respond fails.
     launch --script events --ephemeral --data-dir "$home/Events"
     launch --script routing --ephemeral --data-dir "$home/Routing" "--host-resolver-rules=MAP *.co.uk 127.0.0.1" --disable-features=HttpsUpgrades
+    # Fixture hosts reach the loopback fixture on both engines (WebKit: FixtureHosts.swift's proxy), and an unmapped one
+    # is refused as a leak (FixtureHostsCheck.swift).
+    launch --script fixturehosts --ephemeral --data-dir "$home/FixtureHosts" "--host-resolver-rules=MAP *.airc-fixture.co.uk 127.0.0.1" --disable-features=HttpsUpgrades
     # Page, editor and field shortcuts on a loopback editor page, and Airc's own against Arc's (ShortcutsCheck.swift).
     launch --script shortcuts --ephemeral --data-dir "$home/Shortcuts"
     # Settings → Shortcuts (ShortcutRemapCheck.swift): ⌘L moved to ⌥⌘L (the page gets ⌘L, ⌥⌘L edits the URL), a swap,

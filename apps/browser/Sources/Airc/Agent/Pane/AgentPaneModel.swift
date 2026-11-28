@@ -115,7 +115,8 @@ enum AgentPaneItem: Identifiable, Equatable {
     }
 
     /// The transcript for `steps`: runs split at each prompt; a finished run's steps fold into one summary line.
-    static func make(_ steps: [AgentStep], active: Bool, timeline: AgentPaneTimeline) -> [AgentPaneItem] {
+    /// `waiting`: the last run ended needing the person (agentcopy: its summary says so, not "Done").
+    static func make(_ steps: [AgentStep], active: Bool, timeline: AgentPaneTimeline, waiting: Bool = false) -> [AgentPaneItem] {
         var items: [AgentPaneItem] = []
         var runs: [[AgentStep]] = []
         for s in steps {
@@ -146,7 +147,8 @@ enum AgentPaneItem: Identifiable, Equatable {
                     } else if !folded {
                         folded = true
                         let rows = collapseReads(actions.map { StepRow(id: $0.id, caption: $0.text, host: timeline.host($0.id), detail: $0.detail) }, keepLast: false)
-                        items.append(.summary(s.id, summaryLine(run, prompt: prompt, actions: actions, timeline: timeline), rows))
+                        items.append(.summary(s.id, summaryLine(run, prompt: prompt, actions: actions, timeline: timeline,
+                                                                waiting: waiting && n == runs.count - 1), rows))
                     }
                 default:
                     flush()
@@ -184,9 +186,11 @@ enum AgentPaneItem: Identifiable, Equatable {
         return String(t[..<r.lowerBound])
     }
 
-    /// Consecutive reads become one row ("Read 3 pages"); the running row stays as it is.
+    /// Consecutive reads become one row ("Read 3 pages"), and the same step again one row with a count ("Clicking
+    /// ‘Next’ ×3", agentcopy); the running row stays as it is.
     static func collapseReads(_ rows: [StepRow], keepLast: Bool) -> [StepRow] {
         var out: [StepRow] = []
+        var bases: [String] = []
         for (i, r) in rows.enumerated() {
             let isRead = r.caption.hasPrefix("Reading")
             let isLast = i == rows.count - 1
@@ -195,18 +199,29 @@ enum AgentPaneItem: Identifiable, Equatable {
                 merged.count += 1
                 merged.caption = "Read \(merged.count) pages"
                 out[out.count - 1] = merged
+                bases[bases.count - 1] = merged.caption
+            } else if !isRead, !(keepLast && isLast), let prev = out.last, bases.last == r.caption, prev.detail == nil, r.detail == nil,
+                      prev.host == r.host {
+                var merged = prev
+                merged.count += 1
+                merged.caption = r.caption + " ×\(merged.count)"
+                out[out.count - 1] = merged
             } else {
                 out.append(r)
+                bases.append(r.caption)
             }
         }
         return out
     }
 
-    static func summaryLine(_ run: [AgentStep], prompt: AgentStep?, actions: [AgentStep], timeline: AgentPaneTimeline) -> String {
+    static func summaryLine(_ run: [AgentStep], prompt: AgentStep?, actions: [AgentStep], timeline: AgentPaneTimeline,
+                            waiting: Bool = false) -> String {
         let stopped = run.contains { $0.kind == .info && ($0.text.hasPrefix("Stopped") || $0.text.contains("stopped")) }
             || run.contains { $0.kind == .error }
         var parts: [String] = []
-        if let p = prompt, let start = timeline.at(p.id) {
+        if waiting, !stopped {
+            parts.append("Waiting for you")
+        } else if let p = prompt, let start = timeline.at(p.id) {
             let end = timeline.end(p.id) ?? run.compactMap { timeline.at($0.id) }.max() ?? start
             parts.append((stopped ? "Stopped after " : "Done in ") + duration(end.timeIntervalSince(start)))
         } else {
@@ -244,6 +259,8 @@ struct AgentPaneProvider: Identifiable, Equatable {
     /// What to do about it, in words (the CLI's own install or login step).
     let hint: String?
     let selected: Bool
+    /// The connect list's one primary button.
+    var primary = false
 
     static func all() -> [AgentPaneProvider] {
         let s = AgentModelSettings.shared
@@ -261,7 +278,8 @@ struct AgentPaneProvider: Identifiable, Equatable {
             case .broken?: fix = "Fix…"
             case .checking?, nil: fix = "Check"
             }
-            let status = st.map { $0 == .checking ? "Checking…" : $0.summary(k).replacingOccurrences(of: k.name + " ", with: "").replacingOccurrences(of: k.name + ": ", with: "") } ?? "Not checked yet"
+            // agentcopy (agentuxreview #7): words, not the CLI's version ("Signed out", not "0.2…"); Settings shows it.
+            let status = st.map(Self.words) ?? "Not checked yet"
             return AgentPaneProvider(id: "cli-\(k.rawValue)", name: k.name,
                                      title: k == .codex ? "Use your ChatGPT subscription" : "Your own Claude Code",
                                      subtitle: k == .codex ? "Through your own Codex" : "Uses your Claude account",
@@ -275,7 +293,24 @@ struct AgentPaneProvider: Identifiable, Equatable {
                                      status: has ? "Key \(s.keyHint(p) ?? "") · \(model)" : "No key yet", ready: has, group: .key,
                                      fix: has ? nil : "Add key…", hint: nil, selected: backend == .apiKey && has && p == current)
         }
+        // One primary button (agentuxreview #7): the first row that's ready to use, else the first plan whose step can
+        // be taken now; every other row's button is secondary.
+        if let i = out.firstIndex(where: { $0.fix == nil }) ?? out.firstIndex(where: { $0.group == .plan && $0.fix != "Check" }) {
+            out[i].primary = true
+        }
         return out
+    }
+
+    /// The row's status in words.
+    static func words(_ st: AgentCLIStatus) -> String {
+        switch st {
+        case .checking: return "Checking…"
+        case .notInstalled: return "Not installed"
+        case .notLoggedIn: return "Signed out"
+        case .tooOld: return "Needs an update"
+        case .broken: return "Didn't start"
+        case .ready(_, _, let account): return "Signed in" + (account.map { " · \($0)" } ?? "")
+        }
     }
 
     var cli: AgentCLIKind? { AgentCLIKind.allCases.first { "cli-\($0.rawValue)" == id } }
@@ -331,6 +366,8 @@ final class AgentPaneModel: ObservableObject {
     /// The task to send once that provider is ready (typed before it was, or the one that failed signed out).
     private(set) var pendingTask: String?
     private var login: AgentCLILogin?
+    /// agentcopy (agentuxreview #7): the tab Sign in opened for the CLI's sign-in page (closed once signed in).
+    private var signInTab: (id: String, host: String?)?
     /// The field's text on the last send (↑ recalls it; Try again sends it again).
     private(set) var lastPrompt: String?
     private var removedChipForTab: String?
@@ -495,30 +532,58 @@ final class AgentPaneModel: ObservableObject {
 
     /// The banner at the end of the transcript, for a run that failed (`isError`, red) or stopped at the person's own
     /// step cap (calm, with Continue). It replaces that run's last line, so the reason shows once.
-    struct Problem: Equatable { let message: String; let detail: String?; let retry: Bool; let continues: Bool; let settings: Bool; var isError = true }
+    /// `raw`: the run's own line it replaces. `switchTo`: another ready way to connect ("Use Claude Code instead").
+    struct Problem: Equatable {
+        let message: String; let detail: String?; let retry: Bool; let continues: Bool; let settings: Bool; var isError = true
+        var raw: String? = nil
+        var switchTo: AgentPaneProvider? = nil
+    }
 
-    var problem: Problem? {
+    /// agentcopy (agentuxreview #5): a failure in the person's words (a plan's limit with its reset time, a busy
+    /// service, a CLI that quit), never the provider's own text or links; Try again only when it can work; Open Settings
+    /// only for a key.
+    func problem(now: Date = Date()) -> Problem? {
         switch run.state {
         case .failed(let m):
-            let lower = m.lowercased()
-            let settings = lower.contains("settings") || lower.contains("key") || lower.contains("connect") || lower.contains("log")
-            return Problem(message: m, detail: "The task is kept. Try again, or use another provider.", retry: lastPrompt != nil || lastUserText != nil,
-                           continues: false, settings: settings)
+            let f = run.failure ?? AgentFailure.classify(m, provider: AgentModelSettings.shared.values.backend.cli?.name ?? AgentModelSettings.shared.values.provider.name)
+            let other = f.kind == .signedOut ? nil : providers.first { $0.ready && !$0.selected }
+            let canAsk = lastPrompt != nil || lastUserText != nil
+            return Problem(message: f.message(now: now), detail: f.detail(now: now, hasOtherProvider: other != nil),
+                           retry: canAsk && f.canRetry(now: now), continues: false, settings: f.kind == .keyRefused,
+                           raw: m, switchTo: canAsk ? other : nil)
         case .stopped(let why) where why.contains("limit") || why.contains("Continue"):
-            return Problem(message: why, detail: nil, retry: false, continues: true, settings: false, isError: false)
+            return Problem(message: why, detail: nil, retry: false, continues: true, settings: false, isError: false, raw: why)
         default:
             return nil
         }
     }
+    var problem: Problem? { problem() }
+
+    /// agentcopy (agentuxreview #4): the run ended needing the person (its page wants a sign-in, its answer asks
+    /// something): the pane's card above the field.
+    var need: AgentRunCenter.Need? { run.state == .done ? run.need : nil }
+
+    /// The card's Continue: the person did what the page needed; the agent goes on in the same tab.
+    func continueAfterNeed() {
+        guard let n = need, n.kind == .page else { return }
+        let extra = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        text = ""
+        var msg = "I've done what the page needed (\(n.what.prefix(1).lowercased() + n.what.dropFirst())). Go on with the task: read the page again first."
+        if !extra.isEmpty { msg += " " + extra }
+        ask(msg)
+    }
+
+    /// The card's Show page: the task's page in the main view.
+    func showNeedPage() { _ = AgentMainView.shared.bringBack(run) }
 
     private var lastUserText: String? { run.steps.last(where: { $0.kind == .user && !$0.midRun })?.text }
 
     var items: [AgentPaneItem] {
-        var items = AgentPaneItem.make(run.steps, active: run.state.isActive, timeline: timeline)
+        var items = AgentPaneItem.make(run.steps, active: run.state.isActive, timeline: timeline, waiting: need != nil)
         // The banner at the end says why the run ended: the same line isn't repeated above it. (The step stays in the
         // run, so its summary still reads "Stopped after …".)
         if let p = problem, let i = items.lastIndex(where: {
-            if case .note(_, let kind, let text, _) = $0 { return (kind == .info || kind == .error) && text == p.message }
+            if case .note(_, let kind, let text, _) = $0 { return (kind == .info || kind == .error) && (text == p.message || text == p.raw) }
             return false
         }) { items.remove(at: i) }
         return items
@@ -764,6 +829,7 @@ final class AgentPaneModel: ObservableObject {
             if case .browser(let url) = route {
                 self.setup = Setup(kind: k, step: .waiting(browser: url))
                 self.controller?.navigate(to: url, newTab: true)
+                if let id = self.controller?.shownTabID { self.signInTab = (id, url.host) }
             } else {
                 self.setup = Setup(kind: k, step: .waiting(browser: nil))
             }
@@ -788,10 +854,18 @@ final class AgentPaneModel: ObservableObject {
     func cancelSetup() {
         login?.cancel()
         login = nil
+        signInTab = nil
         setup = nil
         keyEntry = nil
         keyError = nil
         pendingTask = nil
+    }
+
+    /// "Other ways to connect" under a set-up card: the list again; the typed task still waits for whichever is ready.
+    func cancelSetupKeepingTask() {
+        let t = pendingTask
+        cancelSetup()
+        pendingTask = t
     }
 
     // MARK: An API key, in the pane
@@ -829,10 +903,23 @@ final class AgentPaneModel: ObservableObject {
         controller?.navigate(to: u, newTab: true)
     }
 
+    /// Signed in: the sign-in tab Airc opened goes, while it's still on the provider's page or the CLI's own "signed
+    /// in" page (loopback); a tab the person took elsewhere stays.
+    private func closeSignInTab() {
+        guard let t = signInTab, let c = controller else { return }
+        signInTab = nil
+        guard let tab = c.store.tab(t.id), let host = URL(string: tab.url)?.host else { return }
+        let loopback = host == "localhost" || host == "127.0.0.1" || host == "::1"
+        guard loopback || host == t.host || (t.host.map { host.hasSuffix("." + $0) || $0.hasSuffix("." + host) } ?? false) else { return }
+        c.closeTab(t.id)
+        AgentCenter.shared.onEvent?("cli-signin-tab closed")
+    }
+
     /// Ready: the card goes, and the task that waited for it starts.
     private func setupDone() {
         guard let k = setup?.kind else { return }
         setup = nil
+        closeSignInTab()
         AgentModelSettings.shared.update { $0.backend = k == .claudeCode ? .claudeCode : .codex }
         providerRevision += 1
         AgentCenter.shared.onEvent?("cli-setup-done \(k.rawValue)")

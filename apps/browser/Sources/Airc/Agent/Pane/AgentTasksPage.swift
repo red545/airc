@@ -46,6 +46,9 @@ final class AgentTaskRecorder: ObservableObject {
         })
         s.append(run.$state.sink { [weak self, weak run] _ in DispatchQueue.main.async { if let run { self?.queueSave(run) } } })
         s.append(run.$approval.sink { [weak self, weak run] _ in DispatchQueue.main.async { if let run { self?.queueSave(run) } } })
+        // agentcopy: the row's reason and "needs you" follow the run.
+        s.append(run.$need.sink { [weak self, weak run] _ in DispatchQueue.main.async { if let run { self?.queueSave(run) } } })
+        s.append(run.$failure.sink { [weak self, weak run] _ in DispatchQueue.main.async { if let run { self?.queueSave(run) } } })
         subs[key] = s
     }
 
@@ -130,6 +133,13 @@ final class AgentTaskRecorder: ObservableObject {
         case .idle: if run.queuedPrompt != nil { r.status = .queued }
         }
         if before != r.status, r.status == .done { r.unread = !AgentUI.paneShows(run) }
+        let needs = r.status == .done ? run.need : nil
+        r.needsYou = needs == nil ? nil : true
+        switch r.status {
+        case .failed: r.reason = run.failure?.short()
+        case .done: r.reason = needs.map { $0.kind == .answer ? "Waiting for your answer" : "Needs you · \($0.short)" }
+        default: r.reason = nil
+        }
         upsert(r)
     }
 
@@ -342,7 +352,7 @@ final class AgentTasksPageModel: ObservableObject {
         var out: [Row] = []
         let profileID = controller.map { $0.store.profile(ofSpace: $0.currentSpaceID).id }
         for t in tasks where (allSpaces || t.spaceID == spaceID || t.spaceID.isEmpty) && t.matches(query) {
-            let sub = [t.answer, t.sites.isEmpty ? nil : t.sites.prefix(3).joined(separator: ", "), "\(t.steps) steps", t.provider]
+            let sub = [t.reason ?? t.answer, t.sites.isEmpty ? nil : t.sites.prefix(3).joined(separator: ", "), "\(t.steps) steps", t.provider]
                 .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
             out.append(Row(id: t.id, title: t.title, subtitle: sub, status: t.status.label, chip: t.status.chip, when: t.updatedAt, external: false, unread: t.unread))
         }

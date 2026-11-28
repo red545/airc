@@ -41,8 +41,13 @@ works in that tab itself. The pane beside it shows each step as one line with th
 - **Each Space keeps its own task in the pane.** Switch Spaces and the pane shows the task you last had there (or a new,
   empty one); come back and yours is still there, with whatever you'd typed. Tasks keep running whichever Space you're in.
 
-When it's done, the steps fold into "Done in … · N steps", and
-the sites it used are chips under the answer. The task also shows in the sidebar's **Agents** folder; when it waits for
+While it works, each step says what it acts on: "Clicking ‘Add to bag’", "Typing in ‘Search’" (the names of buttons
+and fields only, never what it types; a password field's step says "(hidden)"), and the same step again shows once
+with a count ("Clicking ‘Next’ ×3"). When it's done, the steps fold into "Done in … · N steps", and
+the sites it used are chips under the answer. When it stops because a page needs you (it asks you to sign in, say),
+the steps fold into "Waiting for you" instead, and a card above the field says **Needs you · Sign in to …**: sign in
+on the page (it's the tab in front; **Show page** brings it back), then press **Continue**, and the agent goes on in the
+same tab. Airc doesn't put a "needs you" notice over the page you're already looking at. The task also shows in the sidebar's **Agents** folder; when it waits for
 your OK and the pane is closed, its row says so and asks there. **◷** in the pane lists all tasks (`airc://agents`, one
 ✦ tab per Space, reused).
 Opening a task from its row, a Recent tasks card or ⌘T while its page is still a tab of the window shows that tab with
@@ -50,7 +55,10 @@ the task in the pane, so a task never gets a second tab.
 
 - **Your own AI.** **Use your ChatGPT subscription** (through your own Codex: **Sign in with ChatGPT**), **your own Claude
   Code** (it uses your Claude account), or an **API key** (Anthropic or OpenAI). Airc never sees your sign-in. The first
-  time, the pane lists them in that order with what each needs; the pill under the field switches between them.
+  time, the pane lists them in that order with what each needs ("Signed out", "Not installed"; the version is in
+  Settings) and one main button, on the first one you can use; the pill under the field switches between them. Type
+  a task and press Return before connecting, and the list folds into the set-up of the first choice (**Other ways to
+  connect** brings the list back).
   - **Install…** (Codex or Claude Code isn't on this Mac): the pane shows the install command from the tool's own docs,
     with **Copy** and **Open in Terminal** (Terminal shows the command and runs it only when you press Return; close
     the window to cancel). Airc never installs anything by itself and never asks for an administrator
@@ -61,7 +69,7 @@ the task in the pane, so a task never gets a second tab.
     `~/.local/bin`, Homebrew's folders and npm's global folder.
   - **Sign in with ChatGPT** / **Sign in…** (it's signed out, or a task stopped because its sign-in expired): Airc starts
     the tool's own sign-in. Codex: ChatGPT's sign-in page opens in a tab (Codex itself waits for it on this Mac), so the
-    agent runs on your ChatGPT subscription. Claude Code: Terminal opens with `claude auth login`. The pane says
+    agent runs on your ChatGPT subscription; once you're signed in, that tab closes by itself. Claude Code: Terminal opens with `claude auth login`. The pane says
     **Waiting for sign-in…** and, once the tool reports it's signed in, your task goes on
     by itself. Airc never sees your password or token; **Cancel** stops waiting.
   - **Add key…** (an Anthropic or OpenAI API key): paste it right in the pane and **Save**; it stays in your Mac's
@@ -80,7 +88,9 @@ the task in the pane, so a task never gets a second tab.
 - **Claude Desktop and Claude Code as apps.** To have them drive Airc from their own window instead, set up the connector
   in **Settings › Agents** (below); their work then shows in the Agents folder like any app's.
 - **It asks before risky actions.** Before anything that looks like paying, sending a message or email, posting,
-  deleting or changing your account, the agent stops and shows a card above the field: **Allow once** or **Deny** (Esc).
+  deleting or changing your account, the agent stops and shows a card above the field that says what it's about to do
+  ("Airc will press “Pay €79.00”.") and, for a payment, what the page shows around the button (the item and the
+  total): **Allow once** or **Deny** (Esc).
   The same question shows in **Watch** and on the task's row in the Agents folder; answer it in any of them. Deny ends
   the task. Every answer stays in the task. When several tasks wait, each asks for itself: an answer only ever goes to
   the task it belongs to, and the folder's "needs you" goes to each in turn.
@@ -88,8 +98,12 @@ the task in the pane, so a task never gets a second tab.
   can handle). Quick or Thorough sets how hard the model thinks on each step; neither has a limit. The pane shows the
   time and steps as it works. **Stop** (■, Esc twice, or ⌘.) ends a task at once. If you want a cap, set **Settings ›
   AI › Agent › Stop after** to 25, 50, 100 or 200 steps (it's Off by default); at the cap, **Continue** gives it that
-  many more. If something goes wrong, the pane says what once, under the last step, and offers the next step: **Try
-  again** or **Use … instead** (another provider that's ready).
+  many more. If something goes wrong, the pane says what once, in plain words, under the last step, and offers the next
+  step: **Try again** or **Use … instead** (another provider that's ready). When your ChatGPT or Claude plan's limit is
+  reached, it says when it resets, in your Mac's clock ("Your ChatGPT plan's limit is reached. It resets at 18:12."),
+  and offers **Try again** only once it has reset. Other cases: "Anthropic is busy right now.", "Codex quit
+  unexpectedly.", "Couldn't reach OpenAI." The provider's own message (with its links and offers) stays out of the
+  pane.
 - **Tell it something while it works.** Type in the field and press ↩: the message waits under the steps ("Sends at
   the next step") and the agent reads it at its next step, or right after its answer if it was already writing one. Click
   the message (or ✎) to edit it, ✕ not to send it. **⌘↩** stops what it's doing and sends the message now. If you stop
@@ -128,8 +142,9 @@ with the start of its answer and the last page it saw. Click a card to open the 
 ### Your tasks in the sidebar
 
 The **Agents** folder lists this Space's tasks: **New Task** first, then each task on one row, with its page's icon (or
-✦), a spinner while it works, an amber ✋ while it waits for you (with **Waiting for your OK** or **Sign in to …**
-under it) and a blue dot when it finished and you haven't looked yet. Each task has one row: the page it works on isn't
+✦), a spinner while it works, an amber ✋ while it waits for you (with **Waiting for your OK**, **Sign in to …** or
+**Needs you · Sign in** under it) and a blue dot when it finished and you haven't looked yet. A task that failed says
+why under its name: "Plan limit until 18:12", "Codex quit unexpectedly", "Couldn't reach Anthropic". Each task has one row: the page it works on isn't
 listed again. Hover a working task for **Watch** (its page, live) and **Stop**; its menu also has **Take Over the Page**.
 Other apps' work follows, one row per app session. **Show all** opens every task (`airc://agents`), each listed once.
 Click a task to open it; when it waits for you, the click goes to what it waits for.

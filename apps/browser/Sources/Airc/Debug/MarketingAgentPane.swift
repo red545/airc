@@ -64,10 +64,12 @@ extension SnapshotRunner {
             }
             wait(0.5)
             mkWindowShot("agent-button" + sfx, dark: dark) { [self] frame in mkAgentHintLayer(frame, dark: dark) }
-            // M3 B: nothing connected.
+            // M3 B: nothing connected. An earlier shot's toast (its task's "needs your OK") and its page aren't part of it.
             step { [self] done in
                 AgentModelSettings.shared.setTestKey(nil, provider: .anthropic, base: nil)
                 AgentRunCenter.shared.newConversation()
+                c.toast.isHidden = true
+                if let t = c.store.state.tabs.values.first(where: { $0.spaceID == c.currentSpaceID && $0.title.hasPrefix("Design") }) { c.show(t.id) }
                 AgentPaneController.show(c)
                 done()
             }

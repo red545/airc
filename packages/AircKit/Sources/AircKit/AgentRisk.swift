@@ -24,9 +24,13 @@ public struct AgentElementFacts: Equatable, Sendable {
     /// The page's address and title.
     public var pageURL: String
     public var pageTitle: String
+    /// agentcopy: what the page says around the control (its order's item and total), ≤ 120 characters, for the
+    /// approval card only: never a field's value, a card or account number.
+    public var summary: String?
 
     public init(role: String = "", tag: String = "", text: String = "", inputType: String = "", submitsForm: Bool = false,
-                formAction: String = "", formMethod: String = "", formFields: [String] = [], pageURL: String = "", pageTitle: String = "") {
+                formAction: String = "", formMethod: String = "", formFields: [String] = [], pageURL: String = "", pageTitle: String = "",
+                summary: String? = nil) {
         self.role = role
         self.tag = tag
         self.text = text
@@ -37,6 +41,7 @@ public struct AgentElementFacts: Equatable, Sendable {
         self.formFields = formFields
         self.pageURL = pageURL
         self.pageTitle = pageTitle
+        self.summary = summary.flatMap(AgentRisk.cleanSummary)
     }
 
     /// From the page script's JSON object.
@@ -44,7 +49,7 @@ public struct AgentElementFacts: Equatable, Sendable {
         func s(_ k: String) -> String { o[k] as? String ?? "" }
         self.init(role: s("role"), tag: s("tag"), text: s("text"), inputType: s("type"), submitsForm: o["submits"] as? Bool ?? false,
                   formAction: s("formAction"), formMethod: s("formMethod"), formFields: o["fields"] as? [String] ?? [],
-                  pageURL: s("url"), pageTitle: s("title"))
+                  pageURL: s("url"), pageTitle: s("title"), summary: o["summary"] as? String)
     }
 }
 
@@ -63,14 +68,46 @@ public enum AgentRiskCategory: String, Codable, Sendable, CaseIterable {
     }
 }
 
-/// A risky action: what kind, and why Airc thinks so (shown on the card).
+/// A risky action: what kind, and why Airc thinks so.
 public struct AgentRisk: Equatable, Sendable {
     public var category: AgentRiskCategory
+    /// Why, for the log ("The “Pay €79.00” button"); the card says `sentence` instead.
     public var reason: String
+    /// The control's visible name ("Pay €79.00"), when it has one.
+    public var label: String?
+    /// The word that matched ("pay"): the log's, never the card's (agentuxreview #6: it read like debug output).
+    public var matched: String?
+    /// What will happen, in Airc's voice, when there's no named control ("Airc will submit the form on this checkout page.").
+    var plain: String?
 
-    public init(_ category: AgentRiskCategory, _ reason: String) {
+    public init(_ category: AgentRiskCategory, _ reason: String, label: String? = nil, matched: String? = nil, plain: String? = nil) {
         self.category = category
         self.reason = reason
+        self.label = label
+        self.matched = matched
+        self.plain = plain
+    }
+
+    /// The approval card's line: what Airc will do. "Airc will press “Pay €79.00”."
+    public var sentence: String {
+        if let label { return "Airc will press “\(label)”." }
+        return plain ?? "Airc will \(category.verb.lowercased())."
+    }
+
+    /// The page's own words, cleaned for the card: one line, no card or account numbers, ≤ 120 characters.
+    public static func cleanSummary(_ raw: String) -> String? {
+        let parts = raw.split(separator: "·").map { $0.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+            .filter { p in
+                let l = p.lowercased()
+                guard !p.isEmpty else { return false }
+                // A card's or account's number, a saved card's last digits.
+                if l.contains("ending") || l.contains("iban") || l.contains("cvc") || l.contains("cvv") { return false }
+                return p.filter(\.isNumber).count < 8
+            }
+        var s = parts.joined(separator: " · ")
+        guard !s.isEmpty else { return nil }
+        if s.count > 120 { s = String(s.prefix(119)) + "…" }
+        return s
     }
 
     // MARK: Words
@@ -128,7 +165,8 @@ public struct AgentRisk: Equatable, Sendable {
 
     /// Nil: no approval needed. `action`: click, key-submit (Return in a field), navigate.
     public static func classify(_ f: AgentElementFacts, action: String) -> AgentRisk? {
-        let label = AgentRedaction.label(f.text).map { "the “\($0)” \(f.role.isEmpty ? "control" : f.role)" } ?? "this control"
+        let name = AgentRedaction.label(f.text).map { $0.count > 60 ? String($0.prefix(59)) + "…" : $0 }
+        let label = name.map { "the “\($0)” \(f.role.isEmpty ? "control" : f.role)" } ?? "this control"
         let page = URL(string: f.pageURL)
         let host = page?.host?.lowercased() ?? ""
         let path = page?.path.lowercased() ?? ""
@@ -144,26 +182,26 @@ public struct AgentRisk: Equatable, Sendable {
         if action == "navigate" {
             // A navigation alone pays nothing; only a payment provider's confirm-type address is gated.
             if paymentHosts.contains(where: { !$0.hasSuffix(".") && (host == $0 || host.hasSuffix("." + $0)) }), path.contains("confirm") || path.contains("pay") {
-                return AgentRisk(.payment, "Opens a payment page on \(host)")
+                return AgentRisk(.payment, "Opens a payment page on \(host)", plain: "Airc will open a payment page on \(host).")
             }
             return nil
         }
         guard isControl || action == "key-submit" else { return nil }
         let text = f.text
         // Order: payment first (a "Buy and send" button is a payment), then account, delete, send, post.
-        if let p = phrase(paymentWords, in: text) { return AgentRisk(.payment, "\(cap(label)) (“\(p)”)") }
-        if f.submitsForm && hasCardFields { return AgentRisk(.payment, "Submits a form with card or bank fields") }
-        if f.submitsForm && isPaymentPlace { return AgentRisk(.payment, "Submits a form on a checkout or payment page") }
-        if let p = phrase(accountWords, in: text) { return AgentRisk(.account, "\(cap(label)) (“\(p)”)") }
-        if f.inputType == "reset" { return AgentRisk(.delete, "Clears the form") }
-        if let p = phrase(deleteWords, in: text) { return AgentRisk(.delete, "\(cap(label)) (“\(p)”)") }
-        if let p = phrase(sendWords, in: text) { return AgentRisk(.send, "\(cap(label)) (“\(p)”)") }
-        if let p = phrase(postWords, in: text) { return AgentRisk(.post, "\(cap(label)) (“\(p)”)") }
+        if let p = phrase(paymentWords, in: text) { return AgentRisk(.payment, cap(label), label: name, matched: p) }
+        if f.submitsForm && hasCardFields { return AgentRisk(.payment, "Submits a form with card or bank fields", label: name, plain: "Airc will submit a form with card or bank details.") }
+        if f.submitsForm && isPaymentPlace { return AgentRisk(.payment, "Submits a form on a checkout or payment page", label: name, plain: "Airc will submit the form on this checkout page.") }
+        if let p = phrase(accountWords, in: text) { return AgentRisk(.account, cap(label), label: name, matched: p) }
+        if f.inputType == "reset" { return AgentRisk(.delete, "Clears the form", label: name, plain: "Airc will clear the form.") }
+        if let p = phrase(deleteWords, in: text) { return AgentRisk(.delete, cap(label), label: name, matched: p) }
+        if let p = phrase(sendWords, in: text) { return AgentRisk(.send, cap(label), label: name, matched: p) }
+        if let p = phrase(postWords, in: text) { return AgentRisk(.post, cap(label), label: name, matched: p) }
         // A compose form (recipient + subject/body) sent with Return or a nameless button.
         let looksLikeMail = (fields.contains("to") || fields.contains("recipient") || fields.contains("email"))
             && (fields.contains("subject") || fields.contains("message") || fields.contains("body"))
-        if f.submitsForm && (looksLikeMail || mailHosts.contains(host)) { return AgentRisk(.send, "Sends a message") }
-        if action == "key-submit", mailHosts.contains(host), f.role == "textbox" { return AgentRisk(.send, "Return in a message on \(host)") }
+        if f.submitsForm && (looksLikeMail || mailHosts.contains(host)) { return AgentRisk(.send, "Sends a message", label: name, plain: "Airc will send this message.") }
+        if action == "key-submit", mailHosts.contains(host), f.role == "textbox" { return AgentRisk(.send, "Return in a message on \(host)", plain: "Airc will press Return in a message on \(host), which sends it.") }
         return nil
     }
 

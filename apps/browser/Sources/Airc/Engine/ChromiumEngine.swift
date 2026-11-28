@@ -763,6 +763,9 @@ final class ChromiumTab: NSObject, EngineTab, AircTabDelegate {
     }
     func tabDidChangeTitle(_ tab: AircTab) { delegate?.tabDidChangeTitle(self) }
     func tabDidChangeURL(_ tab: AircTab) {
+        #if AIRC_TESTING
+        FixtureHosts.chromiumNavigated(url)   // wkfixturehosts: a fixture host the launch's rules don't map fails the run
+        #endif
         delegate?.tabDidChangeURL(self)
         owner?.chromiumPageCommitted(self)
     }
@@ -888,6 +891,9 @@ final class ChromiumRuntime: NSObject, AircEngineDelegate {
         // check to five minutes, keeping Chromium's normal five-hour schedule and on-demand requests, including CRLSet
         // and Widevine. An explicit interval still works for diagnostics. Never disable the component updater.
         merge("component-updater", defaults: ["initial-delay=300"], defaultKey: "initial-delay")
+        #if AIRC_TESTING
+        result = FixtureHosts.chromiumArguments(result)   // wkfixturehosts: fixture hosts no rule maps never resolve
+        #endif
         return result
     }
     func engineDidStart() { started() }

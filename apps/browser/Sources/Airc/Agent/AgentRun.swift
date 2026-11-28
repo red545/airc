@@ -24,7 +24,11 @@ struct AgentApprovalRequest: Identifiable, Equatable {
     let risk: AgentRisk
     let site: String
     let tool: String
+    /// agentcopy: the page's own words around the control (the order's item and total), for the card.
+    var summary: String? = nil
     var title: String { "\(risk.category.verb) on \(site.isEmpty ? "this page" : site)?" }
+    /// What will happen, in Airc's voice ("Airc will press “Pay €79.00”."), never the word that matched.
+    var sentence: String { risk.sentence }
 }
 
 /// The Airc Agent (docs/design/agent.md): one task, run as a loop of model turns and tool calls with budgets, a risk
@@ -56,7 +60,24 @@ final class AgentRunCenter: ObservableObject {
     }
 
     @Published private(set) var steps: [AgentStep] = []
-    @Published private(set) var state: State = .idle
+    @Published private(set) var state: State = .idle {
+        // A new run (a reply, Continue, Try again): the last one's reason and "needs you" go.
+        didSet { if state.isActive { failure = nil; need = nil; needChecks?.cancel() } }
+    }
+    /// agentcopy (agentuxreview #5, #8): why the last run failed, in the person's words (the banner, the task's row).
+    @Published private(set) var failure: AgentFailure?
+    /// agentcopy (agentuxreview #4): the run ended waiting for the person, not done: its page wants a sign-in (or a
+    /// captcha), or its answer asks them something. Kept until the next run starts (signing in changes the page).
+    struct Need: Equatable {
+        enum Kind: Equatable { case page, answer }
+        let kind: Kind
+        /// "Sign in to Steepwell", "Your answer".
+        let what: String
+        /// The pane's and row's short words: "Sign in", "Captcha", "Your answer".
+        let short: String
+    }
+    @Published private(set) var need: Need?
+    private var needChecks: DispatchWorkItem?
     @Published private(set) var approval: AgentApprovalRequest?
     @Published private(set) var usage = AgentUsage()
     @Published private(set) var stepCount = 0
@@ -569,11 +590,11 @@ final class AgentRunCenter: ObservableObject {
         runSteps += 1
         stepCount += 1
         let gen = generation
-        bridge.probe(call.name, call.input) { [weak self] risk, _ in
+        bridge.probe(call.name, call.input) { [weak self] risk, facts in
             guard let self, gen == self.generation else { return }
             guard let risk else { return self.execute(call, next) }
             let site = (call.name == "navigate" || call.name == "open_tab") ? (host ?? "") : (bridge.window?.activeTab?.url.flatMap { AgentRedaction.site($0) } ?? host ?? "")
-            self.askApproval(AgentApprovalRequest(risk: risk, site: site, tool: call.name)) { allow in
+            self.askApproval(AgentApprovalRequest(risk: risk, site: site, tool: call.name, summary: facts?.summary)) { allow in
                 if allow {
                     self.steps.append(AgentStep(kind: .decision, text: "Allowed: \(risk.category.verb) on \(site)"))
                     AgentCenter.shared.log(["event": "approval", "category": risk.category.rawValue, "allowed": true, "site": site])
@@ -661,6 +682,19 @@ final class AgentRunCenter: ObservableObject {
                 self.typedSecrets.append(typed.trimmingCharacters(in: .whitespacesAndNewlines))
             }
         }
+        // agentcopy: a click or typing step names what it acts on ("Clicking ‘Compare’", "Typing in ‘Search’"), read
+        // from the page right before the input goes in (Watch's redaction: names only, never a value).
+        bridge.target(name, input) { [weak self, weak bridge] label, password in
+            guard let self, let bridge, gen == self.generation else { return }
+            if label != nil || password, let i = self.steps.firstIndex(where: { $0.id == step.id }) {
+                self.steps[i].text = AgentRedaction.caption(AgentAction(kind: kind == .key ? .type : kind, label: label, isPasswordField: password))
+            }
+            self.callTool(name, input, kind: kind, step: step, gen: gen, bridge: bridge, done)
+        }
+    }
+
+    private func callTool(_ name: String, _ input: [String: Any], kind: AgentActionKind, step: AgentStep, gen: Int, bridge: AgentBridge,
+                          _ done: @escaping (AgentResult, String?) -> Void) {
         bridge.call(name, input) { [weak self] result in
             guard let self, gen == self.generation else { return }
             let untrusted = AgentBridge.output(result, callID: "").untrusted
@@ -708,7 +742,52 @@ final class AgentRunCenter: ObservableObject {
 
     private func fail(_ message: String) {
         steps.append(AgentStep(kind: .error, text: message))
+        let provider = cliKind?.name ?? conversation?.provider.name ?? AgentModelSettings.shared.values.provider.name
+        let f = AgentFailure.classify(message, provider: provider)
+        AgentCenter.shared.log(["event": "task-failed", "kind": "\(f.kind)", "resets": f.resetsAt.map { ISO8601DateFormatter().string(from: $0) } ?? ""])
+        failure = f
         end(.failed(message))
+    }
+
+    /// The page this run's window shows now waits for the person (AgentNeedsYou's sign-in or captcha), or the answer
+    /// asks them: then it ended needing them. Looked at again for a few seconds (the page's need shows up after load).
+    private func noteNeed() {
+        needChecks?.cancel()
+        func look() -> Need? {
+            if let id = AgentAttention.paneRowID(for: self), let row = AgentActivity.shared.model.row(id), let why = row.needsYou,
+               why != AgentPrompts.reason {
+                let site = AgentRedaction.siteName(title: row.title, url: row.url)
+                switch why {
+                case "Captcha": return Need(kind: .page, what: "Captcha on \(site)", short: "Captcha")
+                case "Prompt": return Need(kind: .page, what: "\(site) asks for you", short: "Your answer")
+                default: return Need(kind: .page, what: "Sign in to \(site)", short: "Sign in")
+                }
+            }
+            guard let last = steps.last, last.kind == .final else { return nil }
+            let t = last.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            let lower = t.lowercased()
+            if ["please sign in", "please log in", "sign in on the page", "log in on the page", "hand it back", "sign in first", "log in first"]
+                .contains(where: { lower.contains($0) }) {
+                let site = bridge?.window?.activeTab.flatMap { AgentRedaction.siteName(title: $0.title, url: $0.url) }
+                return Need(kind: .page, what: site.map { "Sign in to \($0)" } ?? "Sign in", short: "Sign in")
+            }
+            if t.hasSuffix("?") { return Need(kind: .answer, what: "Your answer", short: "Your answer") }
+            return nil
+        }
+        if let n = look() { need = n; event("needs \(n.short)") }
+        guard need?.kind != .page else { return }
+        var tries = 0
+        func again() {
+            let work = DispatchWorkItem { [weak self] in
+                guard let self, self.state == .done else { return }
+                tries += 1
+                if let n = look(), n.kind == .page { self.need = n; self.event("needs \(n.short)"); return }
+                if tries < 6 { again() }
+            }
+            needChecks = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
+        }
+        again()
     }
 
     private func end(_ s: State) {
@@ -729,6 +808,7 @@ final class AgentRunCenter: ObservableObject {
         // Stopped: the agent's window closes (Stopped in the Agents folder). Done: it stays, so Watch and Take over work.
         if case .stopped = s { bridge?.end(.stopped); bridge = nil }
         state = s
+        if s == .done { noteNeed() }
         event("state \(s)")
     }
 
@@ -920,7 +1000,7 @@ extension AgentRunCenter {
         runSteps += 1
         stepCount += 1
         let gen = generation
-        bridge.probe(name, args) { [weak self] risk, _ in
+        bridge.probe(name, args) { [weak self] risk, facts in
             guard let self, gen == self.generation else { return done(.error("The run ended.")) }
             let finish: () -> Void = {
                 self.runTool(name, args) { result, note in
@@ -931,7 +1011,7 @@ extension AgentRunCenter {
             }
             guard let risk else { return finish() }
             let site = (name == "navigate" || name == "open_tab") ? (host ?? "") : (bridge.window?.activeTab?.url.flatMap { AgentRedaction.site($0) } ?? host ?? "")
-            self.askApproval(AgentApprovalRequest(risk: risk, site: site, tool: name)) { allow in
+            self.askApproval(AgentApprovalRequest(risk: risk, site: site, tool: name, summary: facts?.summary)) { allow in
                 if allow {
                     self.steps.append(AgentStep(kind: .decision, text: "Allowed: \(risk.category.verb) on \(site)"))
                     AgentCenter.shared.log(["event": "approval", "category": risk.category.rawValue, "allowed": true, "site": site])

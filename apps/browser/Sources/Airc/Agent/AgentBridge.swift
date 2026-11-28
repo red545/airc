@@ -182,9 +182,47 @@ final class AgentBridge {
         var submits=!!f&&((tag==='button'&&(t===''||t==='submit'))||(tag==='input'&&(t==='submit'||t==='image'))||(tag==='input'&&!/^(checkbox|radio|button|reset|file)$/.test(t)&&\(x == nil ? "true" : "false")));
         var fields=[];if(f){var all=f.querySelectorAll('input,textarea,select');for(var i=0;i<all.length&&i<40;i++){var g=all[i];
           fields.push([g.getAttribute('autocomplete'),g.getAttribute('name'),g.id,g.type,g.getAttribute('placeholder'),g.getAttribute('aria-label')].filter(Boolean).join(' ').toLowerCase());}}
+        function summary(c){var box=c,re=/(^|\\s)(total|gesamt|summe|totale|order total)(\\s|$)/i;
+          for(var i=0;i<7&&box.parentElement;i++){box=box.parentElement;if(re.test(box.innerText||''))break;}
+          var lines=(box.innerText||'').split('\\n').map(function(l){return l.replace(/\\s+/g,' ').trim();}).filter(Boolean),total='';
+          for(var j=0;j<lines.length&&j<200;j++){if(/^(order )?(total|gesamt|summe|totale)\\b/i.test(lines[j])){total=lines[j];
+            if(!/\\d/.test(total)&&lines[j+1]&&/\\d/.test(lines[j+1]))total+=' '+lines[j+1];break;}}
+          if(!total)return '';total=total.replace(/([a-z])([€$£¥\\d])/i,'$1 $2');
+          var item='',b=box.querySelectorAll('b,strong,h3,h4');
+          for(var k=0;k<b.length&&k<40;k++){var x=(b[k].innerText||'').replace(/\\s+/g,' ').trim();
+            if(x&&x.length<=48&&!/total|summe|gesamt/i.test(x)&&!b[k].closest('button,a,label,input,textarea,select')){item=x;break;}}
+          return (item?item+' · ':'')+total;}
         return JSON.stringify({role:r(c),tag:tag,text:words(c),type:t,submits:submits,formAction:f?(f.getAttribute('action')||''):'',
-          formMethod:f?(f.getAttribute('method')||'get'):'',fields:fields,url:location.href,title:document.title});})()
+          formMethod:f?(f.getAttribute('method')||'get'):'',fields:fields,url:location.href,title:document.title,summary:summary(c).slice(0,200)});})()
         """
+    }
+
+    /// agentcopy (agentuxreview #3): the visible name of what a click or typing call is about to act on, read before
+    /// the input goes in (the page under the point may change after it), for the Airc Agent's own step captions
+    /// ("Clicking ‘Compare’", "Typing in ‘Search’"). Names and the password flag only (AgentPageScripts.describe /
+    /// focusedField), never a value; nil after 0.4 s so a slow page never holds the agent's input.
+    func target(_ name: String, _ args: [String: Any], _ done: @escaping (_ label: String?, _ password: Bool) -> Void) {
+        let kind = AgentActionKind.of(tool: name)
+        let named = kind == .key ? (args["text"] as? String).flatMap(AgentRedaction.keyName) : nil
+        guard kind == .click || kind == .type || (kind == .key && named == nil),
+              let w = window, let tab = w.activeTab, !tab.isClosed else { return done(nil, false) }
+        var script = AgentPageScripts.focusedField
+        if kind == .click {
+            var point = w.cursor
+            if let c = args["coordinate"] as? [Any], c.count == 2, let x = (c[0] as? NSNumber)?.doubleValue, let y = (c[1] as? NSNumber)?.doubleValue {
+                point = CGPoint(x: x, y: y)
+            }
+            script = AgentPageScripts.describe(x: point.x, y: point.y)
+        }
+        var answered = false
+        let finish: (Any?) -> Void = { value in
+            guard !answered else { return }
+            answered = true
+            let d = agentJSON(value)
+            done(AgentRedaction.label(d?["name"] as? String), d?["password"] as? Bool ?? false)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { finish(nil) }
+        w.driver.evaluate(tab, script, completion: finish)
     }
 
     /// Whether the focused field is one a page marks sensitive (password, card, one-time code; AgentPageScripts' rule):

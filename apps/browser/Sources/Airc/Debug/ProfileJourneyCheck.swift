@@ -421,7 +421,7 @@ extension SnapshotRunner {
             var left = ids.count
             for id in ids {
                 c.profiles.whenLoaded(id, { loaded in
-                    (loaded as? WebKitProfile)?.dataStore.proxyConfigurations = []
+                    if let wk = loaded as? WebKitProfile { WebKitProfile.resetTestProxy(wk.dataStore) }
                     left -= 1
                     if left == 0 { fixture.stop(); done() }
                 }, failed: { left -= 1; if left == 0 { fixture.stop(); done() } })

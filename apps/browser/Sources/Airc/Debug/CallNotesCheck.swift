@@ -172,7 +172,7 @@ extension SnapshotRunner {
             CallNotes.testMicrophone = [:]
             for t in tabs { _ = try? c.store.closeTab(t) }
             if let profile = c.profiles.engineProfile(for: c.store.selectedSpace.profileID) as? WebKitProfile {
-                profile.dataStore.proxyConfigurations = []
+                WebKitProfile.resetTestProxy(profile.dataStore)
             }
             server?.stop()
         }

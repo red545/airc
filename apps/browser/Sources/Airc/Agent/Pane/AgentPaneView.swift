@@ -35,6 +35,9 @@ struct AgentPaneView: View {
             }
             if let a = run.approval { AgentPaneApproval(run: run, request: a, focused: model.approvalFocused).padding(.horizontal, 12).padding(.bottom, 8).transition(.move(edge: .bottom).combined(with: .opacity)) }
             if let t = model.takenOver { takenOverBanner(t).padding(.horizontal, 12).padding(.bottom, 8) }
+            if model.takenOver == nil, run.approval == nil, let n = model.need, n.kind == .page {
+                needCard(n).padding(.horizontal, 12).padding(.bottom, 8).transition(.move(edge: .bottom).combined(with: .opacity))
+            }
             if let s = model.setup { AgentPaneSetupCard(setup: s, model: model).padding(.horizontal, 12).padding(.bottom, 8) }
             if let p = model.keyEntry { AgentPaneKeyCard(provider: p, model: model).padding(.horizontal, 12).padding(.bottom, 8) }
             AgentPaneComposer(model: model)
@@ -114,10 +117,18 @@ struct AgentPaneView: View {
             Text("Use your ChatGPT subscription through your own Codex, your own Claude Code, or an API key. Airc never sees your sign-in.")
                 .aircFont(AircFont.callout).foregroundStyle(theme.surfaceTextSecondary.color).multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
-            VStack(spacing: 8) {
-                ForEach(model.providers) { p in AgentPaneProviderRow(provider: p, model: model) }
+            // agentcopy (agentuxreview #7): Return with nothing connected opens that provider's set-up card below; the
+            // list folds away (no second "Sign in with ChatGPT"), with a way back to the other choices.
+            if model.setup == nil {
+                VStack(spacing: 8) {
+                    ForEach(model.providers) { p in AgentPaneProviderRow(provider: p, model: model) }
+                }
+                .padding(.top, 6)
+            } else {
+                Button("Other ways to connect") { model.cancelSetupKeepingTask() }.buttonStyle(.plain)
+                    .aircFont(AircFont.callout).foregroundStyle(theme.accentText.color).padding(.top, 6)
+                    .testAnchor("agentpane.connect.others")
             }
-            .padding(.top, 6)
             Text("Claude Code and Codex run on this Mac with your own sign-in. Airc gives them only its browser tools; your tasks and the pages they read go to that provider under your agreement with it.")
                 .aircFont(AircFont.caption).foregroundStyle(theme.surfaceTextTertiary.color).multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true).padding(.top, 4)
@@ -156,7 +167,12 @@ struct AgentPaneView: View {
                     ForEach(run.pendingNotes) { n in AgentPanePendingNote(note: n, model: model).id("pending-\(n.id)") }
                     // Why the run ended, once, after its last step and next to the composer (nosteplimit: it was a
                     // red banner at the top, a gap, and the same line again at the bottom).
-                    if let p = model.problem { problem(p).id("problem") }
+                    // A plan limit's Try again comes back by itself at its reset time.
+                    if model.problem != nil {
+                        TimelineView(.periodic(from: .now, by: 30)) { ctx in
+                            if let p = model.problem(now: ctx.date) { problem(p) }
+                        }.id("problem")
+                    }
                     if !run.state.isActive, run.steps.contains(where: { $0.kind == .final }) { footerActions.id("footer") }
                     Color.clear.frame(height: 1).id("bottom")
                 }
@@ -184,23 +200,16 @@ struct AgentPaneView: View {
             if let d = p.detail {
                 Text(d).aircFont(AircFont.callout).foregroundStyle(theme.surfaceTextSecondary.color).fixedSize(horizontal: false, vertical: true)
             }
-            HStack(spacing: 6) {
-                Spacer(minLength: 0)
-                let others = model.providers.filter { $0.ready && !$0.selected }
-                if p.retry, let other = others.first {
-                    Button("Use \(other.name.replacingOccurrences(of: " API key", with: "")) instead") { model.switchProvider(other, retrying: true) }
-                        .buttonStyle(.airc(.secondary, size: .small)).testAnchor("agentpane.error.switch")
+            // The buttons wrap onto a second line rather than cut a label ("Use Claude Code ins…", agentuxreview #5).
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) {
+                    Spacer(minLength: 0)
+                    switchButton(p)
+                    problemButtons(p)
                 }
-                if let k = model.signInNeeded {
-                    Button(k == .codex ? "Sign in with ChatGPT" : "Sign in…") { model.signInAfterFailure(k) }.buttonStyle(.airc(.secondary, size: .small)).testAnchor("agentpane.error.signin")
-                } else if p.settings {
-                    Button("Open Settings") { model.providers.first?.setUp() }.buttonStyle(.airc(.secondary, size: .small)).testAnchor("agentpane.error.settings")
-                }
-                if p.continues {
-                    Button("Continue") { run.continueRun() }.buttonStyle(.airc(.primary, size: .small)).testAnchor("agentpane.continue")
-                }
-                if p.retry {
-                    Button("Try again") { model.retry() }.buttonStyle(.airc(.primary, size: .small)).testAnchor("agentpane.error.retry")
+                VStack(alignment: .trailing, spacing: 6) {
+                    switchButton(p)
+                    HStack(spacing: 6) { Spacer(minLength: 0); problemButtons(p) }
                 }
             }
         }
@@ -209,6 +218,55 @@ struct AgentPaneView: View {
         .background(RoundedRectangle(cornerRadius: 10).fill(p.isError ? Color.red.opacity(0.05) : theme.tileFill.color))
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(p.isError ? Color.red.opacity(0.3) : Color.clear))
         .testAnchor("agentpane.error")
+    }
+
+    @ViewBuilder private func switchButton(_ p: AgentPaneModel.Problem) -> some View {
+        if let other = p.switchTo {
+            Button("Use \(other.name.replacingOccurrences(of: " API key", with: "")) instead") { model.switchProvider(other, retrying: true) }
+                .buttonStyle(.airc(p.retry ? .secondary : .primary, size: .small)).fixedSize().testAnchor("agentpane.error.switch")
+        }
+    }
+
+    @ViewBuilder private func problemButtons(_ p: AgentPaneModel.Problem) -> some View {
+        if let k = model.signInNeeded {
+            Button(k == .codex ? "Sign in with ChatGPT" : "Sign in…") { model.signInAfterFailure(k) }.buttonStyle(.airc(.secondary, size: .small)).testAnchor("agentpane.error.signin")
+        } else if p.settings {
+            Button("Open Settings") { model.providers.first?.setUp() }.buttonStyle(.airc(.secondary, size: .small)).testAnchor("agentpane.error.settings")
+        }
+        if p.continues {
+            Button("Continue") { run.continueRun() }.buttonStyle(.airc(.primary, size: .small)).testAnchor("agentpane.continue")
+        }
+        if p.retry {
+            Button("Try again") { model.retry() }.buttonStyle(.airc(.primary, size: .small)).fixedSize().testAnchor("agentpane.error.retry")
+        }
+    }
+
+    /// agentcopy (agentuxreview #4): the run ended needing the person ("Needs you · Sign in to Steepwell"): they do it on
+    /// the page (in the main view), then Continue; the agent goes on in the same tab.
+    private func needCard(_ n: AgentRunCenter.Need) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Image(systemName: "person.crop.circle.badge.exclamationmark").foregroundStyle(.orange)
+                Text("Needs you · \(n.what)").aircFont(AircFont.body).fontWeight(.semibold).foregroundStyle(theme.surfaceText.color)
+                    .lineLimit(2).fixedSize(horizontal: false, vertical: true).testAnchor("agentpane.need.title")
+            }
+            Text(n.short == "Sign in" ? "Sign in on the page, then Continue. The agent goes on from there in the same tab."
+                                      : "Do what the page asks, then Continue. The agent goes on from there in the same tab.")
+                .aircFont(AircFont.callout).foregroundStyle(theme.surfaceTextSecondary.color).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 6) {
+                Spacer()
+                if mainRevision >= 0, !(model.controller.map { AgentMainView.shared.runShown(run, in: $0) } ?? true) {
+                    Button("Show page") { model.showNeedPage() }.buttonStyle(.airc(.secondary, size: .small)).testAnchor("agentpane.need.show")
+                }
+                Button("Continue") { model.continueAfterNeed() }.buttonStyle(.airc(.primary, size: .small)).testAnchor("agentpane.need.continue")
+            }
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color.orange.opacity(theme.isDark ? 0.16 : 0.09)))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.orange.opacity(0.45)))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Needs you: \(n.what)")
+        .testAnchor("agentpane.need")
     }
 
     private var footerActions: some View {
@@ -548,9 +606,9 @@ struct AgentPaneProviderRow: View {
             }
             Spacer(minLength: 6)
             if let fix = provider.fix {
-                Button(fix) { provider.setUp(in: model) }.buttonStyle(.airc(provider.group == .plan && fix != "Check" ? .primary : .secondary, size: .small)).testAnchor("agentpane.provider.\(provider.id).fix")
+                Button(fix) { provider.setUp(in: model) }.buttonStyle(.airc(provider.primary ? .primary : .secondary, size: .small)).testAnchor("agentpane.provider.\(provider.id).fix")
             } else {
-                Button("Use") { model.switchProvider(provider, retrying: false) }.buttonStyle(.airc(.primary, size: .small))
+                Button("Use") { model.switchProvider(provider, retrying: false) }.buttonStyle(.airc(provider.primary ? .primary : .secondary, size: .small))
                     .testAnchor("agentpane.provider.\(provider.id).use")
             }
         }
@@ -732,8 +790,14 @@ struct AgentPaneApproval: View {
                 Image(systemName: "hand.raised.fill").foregroundStyle(.orange)
                 Text(request.title).aircFont(AircFont.body).fontWeight(.semibold).foregroundStyle(theme.surfaceText.color)
             }
-            Text(request.risk.reason).aircFont(AircFont.callout).foregroundStyle(theme.surfaceTextSecondary.color)
-                .fixedSize(horizontal: false, vertical: true)
+            // agentcopy (agentuxreview #6): what will happen, in Airc's voice, and what the page says it costs; never
+            // the word the gate matched.
+            Text(request.sentence).aircFont(AircFont.callout).foregroundStyle(theme.surfaceTextSecondary.color)
+                .fixedSize(horizontal: false, vertical: true).testAnchor("agentpane.approval.sentence")
+            if let sum = request.summary {
+                Text(sum).aircFont(AircFont.callout).fontWeight(.medium).foregroundStyle(theme.surfaceText.color)
+                    .lineLimit(2).fixedSize(horizontal: false, vertical: true).testAnchor("agentpane.approval.summary")
+            }
             HStack(spacing: 6) {
                 Text(focused ? "Return allows once · Esc denies" : "Esc denies").aircFont(AircFont.caption).foregroundStyle(theme.surfaceTextTertiary.color)
                     .testAnchor("agentpane.approval.keys")
@@ -749,7 +813,7 @@ struct AgentPaneApproval: View {
         .background(RoundedRectangle(cornerRadius: 10).fill(Color.orange.opacity(theme.isDark ? 0.16 : 0.09)))
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.orange.opacity(0.45)))
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Waiting for your OK: \(request.title)")
+        .accessibilityLabel("Waiting for your OK: \(request.title) \(request.sentence) \(request.summary ?? "")")
         .onAppear { NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
                                          userInfo: [.announcement: "Airc Agent needs your OK: \(request.title)", .priority: NSAccessibilityPriorityLevel.high.rawValue]) }
         .testAnchor("agentpane.approval")

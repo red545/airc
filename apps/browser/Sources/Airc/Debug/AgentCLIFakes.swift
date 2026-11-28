@@ -446,6 +446,12 @@ def run_turn(tid, text):
                       "params": {"serverName": name, "threadId": thread, "turnId": tid, "mode": "form",
                                  "message": "Allow the tool?", "requestedSchema": {"type": "object", "properties": {}}}})
             wait(0.5)
+        elif "fail" in s:
+            # agentcopy: the turn fails with Codex's own error text (e.g. a plan's usage limit, as agentuxreview saw it).
+            log({"event": "fail", "message": s["fail"]})
+            notify("error", {"threadId": thread, "turnId": tid, "willRetry": False, "error": {"message": s["fail"]}})
+            notify("turn/completed", {"threadId": thread, "turn": {"id": tid, "status": "failed", "items": []}})
+            return
         elif "hold" in s:
             log({"event": "hold"})
             wait(s["hold"])

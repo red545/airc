@@ -265,6 +265,9 @@ final class FaviconCache {
         if recording { networkRequests.append(url) }
         #endif
         let file = fileURL(for: url)
+        #if AIRC_TESTING
+        let session = FixtureHosts.session(for: url, base: self.session)   // wkfixturehosts: a fixture page's icon
+        #endif
         session.dataTask(with: url) { [weak self] data, response, error in
             guard let self else { return }
             let status = (response as? HTTPURLResponse)?.statusCode ?? (error == nil && response != nil ? 200 : nil)

@@ -251,7 +251,13 @@ final class AgentPaneCheck {
                         closeSettingsWindows()
                         shot("agentpane-connect")
                         model?.text = ""
-                        connectCLI(done)
+                        // agentcopy: Send folded the list into the top provider's set-up; “Other ways to connect” brings it back.
+                        press("agentpane.connect.others", "Other ways to connect", fallback: { self.model?.cancelSetupKeepingTask() }) { [self] how in
+                            after(0.4) { [self] in
+                                check(model?.setup == nil && point("agentpane.provider.cli-claude-code") != nil, "“Other ways to connect” shows the list again [\(how) click]")
+                                connectCLI(done)
+                            }
+                        }
                     }
                 }
                 }

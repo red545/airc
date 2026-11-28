@@ -60,7 +60,21 @@ final class AgentRiskTests: XCTestCase {
 
     func testReasonNamesTheControl() {
         let r = AgentRisk.classify(button("Place order"), action: "click")
-        XCTAssertEqual(r?.reason, "The “Place order” button (“place order”)")
+        XCTAssertEqual(r?.reason, "The “Place order” button")
+        XCTAssertEqual(r?.matched, "place order", "the matched word stays in the log")
+        XCTAssertEqual(r?.sentence, "Airc will press “Place order”.")
+        XCTAssertFalse(r?.sentence.contains("(“") ?? true)
+        // No named control: the plain sentence.
+        let f = AgentElementFacts(role: "button", submitsForm: true, formFields: ["cc-number"], pageURL: "https://shop.example.com/")
+        XCTAssertEqual(AgentRisk.classify(f, action: "click")?.sentence, "Airc will submit a form with card or bank details.")
+    }
+
+    func testSummaryNeverHasCardNumbers() {
+        XCTAssertEqual(AgentRisk.cleanSummary("Pour gooseneck kettle ·  Total €79.00"), "Pour gooseneck kettle · Total €79.00")
+        XCTAssertEqual(AgentRisk.cleanSummary("Saved card ending 4242 · Total €79.00"), "Total €79.00")
+        XCTAssertEqual(AgentRisk.cleanSummary("4111 1111 1111 1111 · Total €79.00"), "Total €79.00")
+        XCTAssertNil(AgentRisk.cleanSummary(" · "))
+        XCTAssertEqual(AgentRisk.cleanSummary(String(repeating: "a", count: 300))?.count, 120)
     }
 
     func testInjection() {

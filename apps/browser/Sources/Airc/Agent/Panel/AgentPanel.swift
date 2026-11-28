@@ -449,7 +449,7 @@ private struct ApprovalCard: View {
                 Image(systemName: "hand.raised.fill").foregroundStyle(.orange)
                 Text(request.title).aircFont(AircFont.title3).foregroundStyle(theme.surfaceText.color)
             }
-            Text(request.risk.reason).aircFont(AircFont.callout).foregroundStyle(theme.surfaceTextSecondary.color)
+            Text([request.sentence, request.summary].compactMap { $0 }.joined(separator: " ")).aircFont(AircFont.callout).foregroundStyle(theme.surfaceTextSecondary.color)
                 .fixedSize(horizontal: false, vertical: true)
             Text("The agent waits for your answer, here or in Watch (the sidebar's Agents folder).")
                 .aircFont(AircFont.callout).foregroundStyle(theme.surfaceTextTertiary.color).fixedSize(horizontal: false, vertical: true)

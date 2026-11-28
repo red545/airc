@@ -67,7 +67,7 @@ struct SidebarTaskLine: Equatable, Identifiable {
     var id: String { task.id }
 
     var status: Status {
-        if task.status == .waiting || need != nil { return .needsYou }
+        if task.status == .waiting || need != nil || task.needsYou == true { return .needsYou }
         switch task.status {
         case .running, .takenOver: return .spinner
         case .failed: return .failed
@@ -79,6 +79,9 @@ struct SidebarTaskLine: Equatable, Identifiable {
     var subtitle: String? {
         if task.status == .waiting { return "Waiting for your OK" }
         if task.status == .queued, need == nil { return "Queued: starts when a task ends" }
+        // agentcopy (agentuxreview #8, #4): a failed task says why, a task that ended needing you says for what.
+        if task.status == .failed { return task.reason ?? "Couldn't finish" }
+        if task.needsYou == true, let r = task.reason { return r }
         return need
     }
 }

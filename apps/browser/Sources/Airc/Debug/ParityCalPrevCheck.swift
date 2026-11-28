@@ -519,7 +519,7 @@ extension SnapshotRunner {
             p.load(u)
         }
         func restore() {
-            if let wk = c.profiles.engineProfile(for: c.store.selectedSpace.profileID) as? WebKitProfile { wk.dataStore.proxyConfigurations = [] }
+            if let wk = c.profiles.engineProfile(for: c.store.selectedSpace.profileID) as? WebKitProfile { WebKitProfile.resetTestProxy(wk.dataStore) }
             PreviewService.fixtureHosts = [:]
             ServicePreviewCenter.refreshAfter = 60
             PageMailProvider.tick = 15
