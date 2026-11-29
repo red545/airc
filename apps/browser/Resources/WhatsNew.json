@@ -2,6 +2,53 @@
   "schema": 1,
   "releases": [
     {
+      "version": "0.1.68",
+      "highlights": [
+        {
+          "title": "Send at the next step",
+          "lead": "Type while the agent works: your message goes in at its next step",
+          "detail": "Press Return while the agent works: your message waits under its steps and goes in at its next step. ⌘Return stops the agent and sends it now.",
+          "icon": "text.bubble"
+        },
+        {
+          "title": "Follow-ups stay in place",
+          "lead": "Follow-ups stay in the task's tab",
+          "detail": "Reply after you stop a task and the agent keeps working in the same tab. Opening a task no longer adds another tab to Today.",
+          "icon": "arrow.turn.down.right"
+        },
+        {
+          "title": "Steps you can read",
+          "lead": "Agent steps say what they act on",
+          "detail": "The agent's steps name the button or field they use, like \"Clicking ‘Compare’\" or \"Typing in ‘Search’\", so you can follow along.",
+          "icon": "list.bullet"
+        },
+        {
+          "title": "When the agent needs you",
+          "lead": "The agent tells you when it needs you",
+          "detail": "A sign-in or captcha ends the task with \"Needs you · Sign in\" and Continue. Before a payment, the card says what Airc will press and the total.",
+          "icon": "hand.raised"
+        },
+        {
+          "title": "Errors in plain words",
+          "lead": "Errors in plain words",
+          "detail": "Plan limits say when they reset, and other problems get one clear sentence and what to do. Failed tasks say why in the Agents folder.",
+          "icon": "exclamationmark.bubble"
+        },
+        {
+          "title": "One-button start",
+          "lead": "Getting started takes one button",
+          "detail": "The first time you use the agent, the pane shows one main button to connect, plain status words, and closes the sign-in tab when you are done.",
+          "icon": "sparkles"
+        },
+        {
+          "title": "Smoother agent starts",
+          "lead": "Smoother from full screen and at the start",
+          "detail": "Clicking a task that needs you from a full-screen window takes you to its Space, and starting a task no longer flashes an empty frame.",
+          "icon": "rectangle.on.rectangle"
+        }
+      ]
+    },
+    {
       "version": "0.1.67",
       "highlights": [
         {

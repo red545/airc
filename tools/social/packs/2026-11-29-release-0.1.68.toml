@@ -1,0 +1,28 @@
+# Airc 0.1.68 (release080). LIVE on stable 2026-11-29 00:45Z. Claims from its approved notes. Plan only once the
+# public repo shows v0.1.68 (owner rule). It makes the agent demo video outdated (approval card wording, named steps):
+# 2026-11-23-agent-demo is held for a 0.1.68 re-take.
+slug = "2026-11-29-release-0.1.68"
+title = "Airc 0.1.68: talk to the agent while it works"
+kind = "release"
+since = "0.1.68"
+tag = ""
+summary = """
+One text post on the headline: type while the agent works (your message goes in at its next step), with named steps
+and the approval card saying what it will press and the total.
+"""
+order = """
+1. 1 Dec 10:30 UTC (freed when the demo video was held), once the public tag shows.
+"""
+checked = """
+- Notes: press Return while the agent works and the message waits under its steps ("Sends at the next step"); click to
+  edit, ✕ not to send; ⌘Return stops and sends now. Steps name the button or field ("Clicking ‘Compare’"); password
+  fields never shown. Before pressing a button such as Pay, the card says exactly what it will press and shows the
+  item and total. Sign-in or captcha: "Needs you · Sign in" and Continue in the same tab.
+- Don't claim (release080): agentpolish, agentreplay, gesturefeel.
+"""
+
+[[post]]
+label = "Talk to the agent while it works"
+text = """
+You can now talk to Airc Agent while it works: type and press Return, and it reads your message at its next step. ⌘Return stops it and sends now. Its steps name what it clicks, and before it pays it shows exactly what it'll press and the total. Beta, Airc 0.1.68.
+"""

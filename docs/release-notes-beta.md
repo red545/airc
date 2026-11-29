@@ -1,16 +1,41 @@
-# Airc 0.1.67 public beta
+# Airc 0.1.68 public beta
 
 Airc is an Arc-style browser with a native macOS interface on Chromium 156.0.8078.109.
-This update makes the Agent pane follow your Spaces, keeps the agent's clicks working after you switch Spaces, and
-names new agent tasks right away. It includes everything from 0.1.66. The release manifest records the exact build,
-source and checksums.
+This update lets you type to the Airc Agent while it works, keeps follow-ups in the task's tab, and has the agent say
+what it does, when it needs you and what went wrong in plain words. It includes everything from 0.1.67. The release
+manifest records the exact build, source and checksums.
 
 - **Mac:** Apple silicon only, macOS 14 or later. Tested on macOS 26.
 - **Installing:** open the signed, notarized DMG and drag Airc to Applications.
 - **Updates:** Stable checks automatically. Choose Nightly in Settings → General to try newer builds.
   Switching back never downgrades your data.
 
-## New since 0.1.66
+## New since 0.1.67
+
+- **Type while the agent works: your message goes in at its next step.** Press Return while the Airc Agent is working
+  and your message waits under its steps, marked "Sends at the next step". The agent reads it at its next step. Click
+  it to edit it, or ✕ not to send it. ⌘Return stops what the agent is doing and sends your message now. If you stop
+  the task first, the message goes with your next one.
+- **Follow-ups stay in the task's tab.** When you stop a task and then reply, the agent carries on in the same tab
+  instead of opening a new one. Opening a task from the Agents folder or All tasks shows its tab, without adding
+  another tab to Today.
+- **Agent steps say what they act on.** Steps now name the button or field the agent uses, such as "Clicking
+  ‘Compare’" or "Typing in ‘Search’", instead of just "Clicking…". What it types into a password field is never
+  shown.
+- **The agent tells you when it needs you.** When a page wants you to sign in or solve a captcha, the task ends with
+  "Needs you · Sign in" and a Continue button that picks up in the same tab once you are done. Before the agent
+  presses a button such as Pay, its card says exactly what it will press and shows the item and total.
+- **Errors in plain words.** When your ChatGPT or Claude plan hits its limit, the agent says so and tells you when it
+  resets, in your Mac's time format. Busy services, a service Airc can't reach and a quit Codex or Claude Code get
+  one clear sentence and what to do. Failed tasks in the Agents folder and All tasks say why.
+- **Getting started takes one button.** The first time you use the agent, the Agent pane shows one main button and
+  plain status words such as "Signed out" or "Signed in", and still leads with using your ChatGPT subscription. The
+  sign-in tab Airc opened closes by itself once you are signed in.
+- **Smoother from full screen and at the start.** Clicking a task that needs you while you are in a full-screen
+  window now takes you to that task's Space. Pressing Return to start a task no longer shows an empty frame before
+  "Starting…".
+
+## Included from 0.1.67
 
 - **The Agent pane follows your Spaces.** Each Space in a window now has its own Agent pane. It keeps the task you
   last had open there and anything you were typing in its field. Switch Spaces and the pane shows that Space's task;
@@ -976,3 +1001,5 @@ Source: `1345a27f4fbf0b14eb6181f394716cf503ee1b66`. Build: `202611271438`. Chann
 Source: `1432c7e839263ba8cdc5992b5fba92ef85938e12`. Build: `202611280036`. Channel: stable. Engine: official.
 
 Source: `d029dfcd70bcf5d8f0a93237d4d73fad5b934ad3`. Build: `202611280700`. Channel: stable. Engine: official.
+
+Source: `bc610d1c0cce03a03783cb25ae1fc12303cd5bd4`. Build: `202611290001`. Channel: stable. Engine: official.
