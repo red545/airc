@@ -11,7 +11,7 @@ One text post on the headline: type while the agent works (your message goes in 
 and the approval card saying what it will press and the total.
 """
 order = """
-1. 1 Dec 10:30 UTC (freed when the demo video was held), once the public tag shows.
+1. 1 Dec 10:30 UTC; the demo video (aidemo7, 0.1.68) follows on 2 Dec.
 """
 checked = """
 - Notes: press Return while the agent works and the message waits under its steps ("Sends at the next step"); click to
