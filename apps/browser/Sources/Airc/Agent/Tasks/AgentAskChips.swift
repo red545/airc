@@ -58,20 +58,13 @@ struct AgentAskChips: View {
         HStack(spacing: compact ? 4 : 6) {
             attach
             ForEach(attached) { a in attachedChip(a) }
-            chipMenu(symbol: "laptopcomputer", label: compact ? nil : "This Mac", anchor: "agentask.where") {
-                Text("Runs on this Mac, in its own background window")
-                Text("Signed in as your “\(profileName)” profile")
-                Divider()
-                Button("Agent Settings…") { (NSApp.delegate as? AppDelegate)?.showSettings(page: .ai) }
-            }
-            .help("Runs on this Mac in your “\(profileName)” profile, in a tab of this window")
-            chipMenu(symbol: "checkmark.shield", label: compact ? nil : "Asks first", anchor: "agentask.safety") {
-                Text("Asks you before it pays, sends, posts or deletes")
-                Text("Never sees your passwords: saved logins fill in by name")
-                Divider()
-                Button("Blocked Sites and Approvals…") { (NSApp.delegate as? AppDelegate)?.showSettings(page: .ai) }
-            }
-            .help("Airc asks you before the agent pays, sends, posts or deletes anything")
+            // agentpolish (agentuxreview #13): where it runs and what it asks first are facts, not choices: plain labels
+            // (no chevron, nothing to open), with the details in their tooltips. Only who runs it and how long it
+            // thinks are menus.
+            label(symbol: "laptopcomputer", text: compact ? nil : "This Mac", anchor: "agentask.where",
+                  help: "Runs on this Mac in your “\(profileName)” profile, in a tab of this window")
+            label(symbol: "checkmark.shield", text: compact ? nil : "Asks first", anchor: "agentask.safety",
+                  help: "Airc asks you before the agent pays, sends, posts or deletes anything. It never sees your passwords: saved logins fill in by name.")
             Spacer(minLength: 6)
             providerMenu
             levelMenu
@@ -116,18 +109,17 @@ struct AgentAskChips: View {
         .testAnchor("agentask.attached")
     }
 
-    private func chipMenu<Content: View>(symbol: String, label: String?, anchor: String, @ViewBuilder content: () -> Content) -> some View {
-        Menu(content: content) {
-            HStack(spacing: 4) {
-                Image(systemName: symbol).font(.system(size: 10.5, weight: .medium))
-                if let label { Text(label).aircFont(AircFont.caption) }
-                Image(systemName: "chevron.down").font(.system(size: 7, weight: .bold)).opacity(0.6)
-            }
+    private func label(symbol: String, text: String?, anchor: String, help: String) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: symbol).font(.system(size: 10.5, weight: .medium))
+            if let text { Text(text).aircFont(AircFont.caption) }
         }
-        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-        .foregroundStyle(theme.surfaceTextSecondary.color)
-        .padding(.horizontal, 6).padding(.vertical, 3)
-        .contentShape(Capsule())
+        .fixedSize()
+        .foregroundStyle(theme.surfaceTextTertiary.color)
+        .padding(.horizontal, 4).padding(.vertical, 3)
+        .help(help)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(help)
         .testAnchor(anchor)
     }
 
@@ -142,6 +134,20 @@ struct AgentAskChips: View {
             Section("API keys") {
                 ForEach(providers.filter { $0.group == .key }) { p in
                     Button { pick(p) } label: { Text(p.selected ? "✓ \(p.name)" : p.name) + Text(p.ready ? "  \(p.status)" : "  \(p.fix ?? "")") }
+                }
+            }
+            // agentpolish (agentuxreview #13): the model, a real choice for an API key; the person's own CLI uses its
+            // own model.
+            if let p = providers.first(where: \.selected) {
+                if let cli = p.cli {
+                    Section("Model") { Text("\(cli.name) uses its own model") }
+                } else {
+                    Section("Model") {
+                        let current = AgentModelSettings.shared.model
+                        ForEach(AgentModel.all.filter { $0.provider == current.provider }) { m in
+                            Button(m.id == current.id ? "✓ \(m.name)" : m.name) { Self.choose(m); settings.changed() }
+                        }
+                    }
                 }
             }
             Divider()
@@ -168,6 +174,8 @@ struct AgentAskChips: View {
                     for r in AgentTaskCenter.shared.runs where !r.isBusy { r.level = l }
                 }
             }
+            Divider()
+            Text(AgentLevel.help)
         } label: {
             HStack(spacing: 3) {
                 Text(level.name).aircFont(AircFont.caption)
@@ -179,6 +187,13 @@ struct AgentAskChips: View {
         .padding(.horizontal, 6).padding(.vertical, 3)
         .help(AgentLevel.help)
         .testAnchor("agentask.level")
+    }
+
+    /// Makes `m` the model its provider's key uses.
+    static func choose(_ m: AgentModel) {
+        AgentModelSettings.shared.update { v in
+            if m.provider == .anthropic { v.anthropicModel = m.id } else { v.openaiModel = m.id }
+        }
     }
 
     private func pick(_ p: AgentPaneProvider) {

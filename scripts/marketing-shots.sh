@@ -191,9 +191,11 @@ agent-pane|Ask Airc, in the window|The Airc Agent at work in the main view: its 
 agent-pane-dark|Ask Airc, dark|The same agent pane in dark mode
 agent-pane-approval|Waiting for your OK|The agent pane pinning “Pay on cornershop…?” above the composer with Deny and Allow once, before anything is paid
 agent-pane-approval-dark|Waiting for your OK, dark|The same approval in dark mode
+agent-pane-receipt|A receipt, not a paragraph|Allowed to pay, the agent'"'"'s answer leads with a receipt: Paid on cornershop…, the order number, total and delivery date its answer names, and Open page / Copy (synthetic shop, scripted model)
+agent-pane-receipt-dark|A receipt, dark|The same receipt in a dark Space
 agent-pane-connect|Connect your AI|The agent pane'"'"'s first run: the providers it can use, each with its set-up step
 agent-pane-connect-dark|Connect your AI, dark|The same first-run card in dark mode
-agent-tasks-ask|Ask from the Command Bar|⌘T, then Tab: Ask mode with the chips (attach a tab, this Mac, asks first, provider, effort) and Recent tasks as cards: one working now with its live page, two finished with their answers (synthetic sites, scripted model)
+agent-tasks-ask|Ask from the Command Bar|⌘T, then Tab: Ask mode with the chips (attach a tab; This Mac and Asks first as plain labels; the provider and effort menus) and Recent tasks as cards: one working now with its live page, two finished with their answers (synthetic sites, scripted model)
 agent-tasks-ask-dark|Ask from the Command Bar, dark|The same Ask mode and Recent tasks in a dark Space
 agent-task-view|A task, full width|A task in its own tab: the steps on a timeline (a search of your history with what it found, the page each step opened), the agent'"'"'s page floating live beside them, and the composer with its chips and Stop; the sidebar lists each task once, the running one with a spinner
 agent-task-view-dark|A task, full width, dark|The same task view in a dark Space

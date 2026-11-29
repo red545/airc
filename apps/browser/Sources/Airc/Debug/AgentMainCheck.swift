@@ -529,7 +529,7 @@ final class AgentMainCheck {
         let windowID = run.runWindowID
         k.press("agentmain.stop", "Stop (bar)", in: chrome, fallback: { self.chrome?.bar.onStop() }) { [self] how in
             wait({ !self.run.state.isActive }, 8) { [self] in
-                if case .stopped = run.state { check(true, "Stop in the bar ends the task [\(how) click]") } else { check(false, "Stop in the bar ends the task (\(run.state))") }
+                if case .stopped = run.state { check(true, "Stop in the bar ends the task [\(how) click]") } else { check(false, "Stop in the bar ends the task (\(run.state); \(chrome.barTrace))") }
                 after(0.8) { [self] in
                     check(windowID.map { AgentCenter.shared.windows[$0] == nil } == true, "… its agent window is gone")
                     check(ids.allSatisfy { c.store.tab($0) != nil } && main.hosted.isEmpty, "… its tabs stay, the person's ordinary tabs (\(ids.filter { c.store.tab($0) != nil }.count) of \(ids.count))")

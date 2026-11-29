@@ -4,7 +4,7 @@ import AircKit
 import AppKit
 import SwiftUI
 
-/// agent-pane, agent-pane-approval, agent-pane-connect (part "agents", each also "-dark"): the Airc Agent pane in the
+/// agent-pane, agent-pane-approval, agent-pane-receipt (agentpolish), agent-pane-connect (part "agents", each also "-dark"): the Airc Agent pane in the
 /// window (docs/design/agent-ux.md M1, M2, M3 B) on a synthetic Corner Shop. The model is the scripted fake from
 /// AgentPanelCheck.swift on loopback with a made-up key in memory; nothing reaches a real provider.
 extension SnapshotRunner {
@@ -16,10 +16,13 @@ extension SnapshotRunner {
         var appearanceBefore: Appearance?
         step { [self] done in
             let s = LocalPageServer(responses: [:])
+            // agentpolish: the page a paid order ends on (the receipt's picture).
+            let paid = "<title>Order confirmed - Corner Shop</title><body style=\"font:16px -apple-system,sans-serif;margin:24px\"><h1>Thank you!</h1><p>Order CS-20817 · Sourdough loaf, Oat milk ×2 · Total €23.40</p><p>Arrives Thursday, December 4</p></body>"
             let home = "<title>Corner Shop</title><body style=\"font:16px -apple-system,sans-serif;margin:24px\"><h1>Corner Shop</h1><p>Your orders · Sourdough loaf · Oat milk</p></body>"
             s?.requestHandler = { r in
                 if r.method == "POST", r.path == "/v1/messages" { return fake.answer(r) }
                 if r.path == "/checkout.html" { return LocalPageServer.Page(body: AgentPanelCheck.shop) }
+                if r.path == "/paid" { return LocalPageServer.Page(body: paid) }
                 return r.path == "/orders.html" ? LocalPageServer.Page(body: home) : nil
             }
             server = s
@@ -31,6 +34,7 @@ extension SnapshotRunner {
                 if d.serverUp {
                     MarketingServer.extraPages["/agents/checkout.html"] = AgentPanelCheck.shop
                     MarketingServer.extraPages["/agents/orders.html"] = home
+                    MarketingServer.extraPages["/paid"] = paid
                     shop = "http://cornershop.aircbrowser.com/agents"
                 }
                 AgentCenter.shared.app = app
@@ -92,7 +96,8 @@ extension SnapshotRunner {
                 AgentRunCenter.shared.stop()
                 AgentRunCenter.shared.newConversation()
                 fake.begin("m2\(sfx)", [.tool("navigate", ["url": "\(shop)/checkout.html"]), .tool("find_element", ["text": "Pay"]),
-                                        .tool("left_click", ["coordinate": [100, 180]]), .text("Ordered.")])
+                                        .tool("left_click", ["coordinate": [100, 180]]), .tool("wait_for_load", [:]),
+                                        .text("Done: I paid for your Corner Shop order. Order number CS-20817, total €23.40. It arrives on Thursday, December 4.")])
                 let p = AgentPaneController.show(c)
                 p.model.text = "Check out my Corner Shop cart"
                 p.model.send()
@@ -100,8 +105,14 @@ extension SnapshotRunner {
             }
             wait(1.0)
             mkWindowShot("agent-pane-approval" + sfx, dark: dark)
+            // agentpolish: allowed, the answer leads with a receipt.
+            step { [self] done in
+                AgentRunCenter.shared.answerApproval(allow: true)
+                waitUntil({ !AgentRunCenter.shared.state.isActive }, timeout: 25) { done() }
+            }
+            wait(2.2)
+            mkWindowShot("agent-pane-receipt" + sfx, dark: dark)
             run { [self] in
-                AgentRunCenter.shared.answerApproval(allow: false)
                 AgentRunCenter.shared.newConversation()
                 AgentPaneController.pane(of: c)?.close()
             }
@@ -117,6 +128,7 @@ extension SnapshotRunner {
             AgentModelSettings.shared.setTestKey(nil, provider: .anthropic, base: nil)
             MarketingServer.extraPages["/agents/checkout.html"] = nil
             MarketingServer.extraPages["/agents/orders.html"] = nil
+            MarketingServer.extraPages["/paid"] = nil
             server?.stop()
         }
         wait(0.4)

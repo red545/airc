@@ -118,6 +118,19 @@ Items:
   with your saved login", "Reading ‘Your orders’"). The running step shimmers (Reduce Motion: static bullet).
   Consecutive reads collapse ("Read 3 pages"). Thinking shows only as the shimmer on "Thinking…" while nothing else
   streams; thinking text is never shown.
+- **Long runs (agentpolish, agentuxreview #9):** while a run works, a group the agent has written a sentence after is
+  finished and folds into one line ("▸ 6 steps · Clicked ‘Compare’"; groups of 1–2 rows stay open); the running group
+  shows its last 3 rows under "▸ 9 earlier steps". The transcript follows the newest step (a short spring; Reduce Motion:
+  a jump) only while the person is at its bottom: scrolling up stops it (a fold or new step changing the content's
+  height never counts as scrolling), and a **↓ pill** at the bottom names what's new (the running step, "Waiting for
+  your OK", "Answer") and goes back down. The person's own message always goes back to the bottom. Approval, question
+  and setup cards sit outside the transcript, above the composer, so they're always in view. The live page card shows
+  only its caption strip when the conversation is shorter than 560 pt.
+- **Receipt (agentpolish, agentuxreview delight #1):** a finished run that had an allowed approval (pay, send, post,
+  delete, account) leads its answer with a card: "✓ Paid · site", the facts its answer names (order/booking number,
+  total, delivery or other date; `AircKit.AgentReceipt`, parsed from the answer only, never from the page again), the
+  task's card picture of the page it ended on (latest run only), **Open page** (the task's tab, else a new tab) and
+  **Copy**. No receipt when the answer says it failed or the step was declined.
 - **Done summary (M3 C):** when a run ends, its step groups fold into one line "▸ Done in 2m 14s · 18 steps · 3 sites"
   (or "Stopped after …"); click to expand. Pages used appear as **site chips** in the answer; a chip opens that agent
   page as a normal tab in the current Space.
@@ -131,9 +144,11 @@ Items:
   host, ✕ removes; kept per tab while drafting); `@` lists this Space's tabs to attach; pasted long text becomes a
   file chip. An attached page is read once at send time (`read_page` on that tab, fenced as untrusted page content,
   same rules as agent.md) and its URL is given; the agent acts on its own copy in its agent window.
-- **Controls row:** provider pill "Claude Code · Opus 5.5 ⌄" (§8 menu, M3 F), level pill "Quick ⌄ / Thorough" (effort only, no step limit)
-  (agent.md §4; per-provider effort mapping is agentcli's), elapsed + steps while running, and the round **Send ↑**
-  button, which becomes **Stop ■** while running.
+- **Controls row:** provider pill "Claude Code · Opus 5.5 ⌄" (§8 menu, M3 F; with an API key it also lists that
+  provider's models), level pill "Quick ⌄ / Thorough" (effort only, no step limit; agent.md §4; per-provider effort
+  mapping is agentcli's), elapsed + steps while running, and the round **Send ↑** button, which becomes **Stop ■** while
+  running. In the Ask chips (⌘T Ask, the task view), "This Mac" and "Asks first" are plain labels with tooltips, not
+  menus (agentpolish, agentuxreview #13): they state facts and offer no choice.
 - **Keys:** ↩ send, ⇧↩ newline, ↑ in an empty field recalls the last prompt, Esc blurs (Esc twice while running =
   Stop), ⌘. Stop. While running: ↩ sends the text **at the next step** (delivered at the next turn boundary, no
   interruption; shown as a pending bubble you can edit or remove until it's delivered); **⌘↩ interrupts** (stops the
@@ -180,8 +195,13 @@ windows and Watch, unchanged.
   view in the Space's one ✦ `airc://agents` tab (reused, never a second).
 - **Glow and bar** (Agent/AgentMainViewChrome.swift): over the page inside the card's rounded clip (no layout shift), an
   inner glow in the Space's accent (breathing only while a tool call runs; Reduce Motion: static), a 34 pt capsule bar at
-  the top ("Airc Agent is using this tab · Take over · Stop"; "… is waiting for your OK"; after Take over "You're using
-  this tab · Hand back · Stop"), and a pulse where the agent clicks. Light and dark follow the Space's theme.
+  the bottom, 12 pt above the card's edge ("Airc Agent is using this tab · Take over · Stop"; "… is waiting for your OK";
+  after Take over a compact pill "✦ Hand back ■" whose tooltip says "You're using this tab · … waits"), and a pulse where
+  the agent clicks. Light and dark follow the Space's theme. agentpolish (agentuxreview #12): the bar was centred at the
+  top, over the site's own header (nav, search, sign-in, cookie bars), which the person needs after Take over; the page
+  never moves or resizes for it. The "Take over to use this page" hint shows just above the bar. The agent's "needs your
+  OK / needs you" toasts come in at the bottom of the card too, just above the bar's place
+  (`AgentMainChromeView.toastContainer`).
 - **Input:** while the agent drives, a shield over the page takes the person's clicks and typing ("Take over to use this
   page"); menu shortcuts still work. Scrolls pass to the page; the agent's next coordinate action is then refused until
   it looks again (screenshot, zoom, read_page, find_element), and the same after a size change. The agent's own input

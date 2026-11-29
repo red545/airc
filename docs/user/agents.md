@@ -20,13 +20,14 @@ press Return. Or type it in the Command Bar and pick **Ask Airc to…**. The pag
 (✕ removes it).
 The agent works right in your window, in the profile your current Space uses, so your signed-in sites work. When the task
 starts, its page opens as a new tab in Today and becomes the selected tab, full size, with a soft glow in your Space's
-colour around it and a slim bar on top: "Airc Agent is using this tab · **Take over** · **Stop**". A small pulse shows
-where the agent clicks. If the task is about the page you're on ("summarise this page", "fill in this form"), the agent
+colour around it and a slim bar at the bottom of the page: "Airc Agent is using this tab · **Take over** · **Stop**" (at
+the bottom, so the site's own header, its menu, search and cookie bar, stays in view). A small pulse shows where the agent
+clicks. If the task is about the page you're on ("summarise this page", "fill in this form"), the agent
 works in that tab itself. The pane beside it shows each step as one line with the site's icon, and asks for your OK.
 
 - **While it works,** your clicks and typing on that page are paused ("Take over to use this page"); scrolling to look is
-  fine (the agent looks again before its next click). **Take over** gives you the tab at once and pauses the task; **Hand
-  back** lets the agent go on from the page as you left it (what you typed, where you scrolled, its history). **Stop** ends
+  fine (the agent looks again before its next click). **Take over** gives you the tab at once and pauses the task (the bar
+  shrinks to a small ✦ **Hand back** ■ pill, so the whole page is yours); **Hand back** lets the agent go on from the page as you left it (what you typed, where you scrolled, its history). **Stop** ends
   the task; its tabs stay as your ordinary tabs.
 - **Switch tabs whenever you like.** The agent keeps going in its tab, and the pane shows a small live picture of it until
   you come back; click the picture, the tab's row in Today or the task's row in the Agents folder to bring it back. When
@@ -41,13 +42,22 @@ works in that tab itself. The pane beside it shows each step as one line with th
 - **Each Space keeps its own task in the pane.** Switch Spaces and the pane shows the task you last had there (or a new,
   empty one); come back and yours is still there, with whatever you'd typed. Tasks keep running whichever Space you're in.
 
+A long task stays readable: while it works, the pane shows the last three steps under "12 earlier steps" (click to see
+them all), and once the agent writes a sentence, the steps before it fold into one line ("6 steps · Clicked ‘Compare’").
+The pane follows the newest step while you're at the bottom; scroll up to read and it stays where you are, with a
+**↓** pill naming the newest step to jump back. The pane's live picture of the page hides by itself when the pane is too
+short for it.
+
 While it works, each step says what it acts on: "Clicking ‘Add to bag’", "Typing in ‘Search’" (the names of buttons
 and fields only, never what it types; a password field's step says "(hidden)"), and the same step again shows once
 with a count ("Clicking ‘Next’ ×3"). When it's done, the steps fold into "Done in … · N steps", and
-the sites it used are chips under the answer. When it stops because a page needs you (it asks you to sign in, say),
-the steps fold into "Waiting for you" instead, and a card above the field says **Needs you · Sign in to …**: sign in
-on the page (it's the tab in front; **Show page** brings it back), then press **Continue**, and the agent goes on in the
-same tab. Airc doesn't put a "needs you" notice over the page you're already looking at. The task also shows in the sidebar's **Agents** folder; when it waits for
+the sites it used are chips under the answer. If you allowed it to pay, send, post or delete something, the answer leads
+with a receipt: what it did and where ("Paid · shop.example.com"), the order number, total and date its answer names, a
+picture of the page it ended on, and **Open page** and **Copy**. When it stops because a page needs you (it asks you to
+sign in, say), the steps fold into "Waiting for you" instead, and a card above the field says **Needs you · Sign in to
+…**: sign in on the page (it's the tab in front; **Show page** brings it back), then press **Continue**, and the agent
+goes on in the same tab. Airc doesn't put a "needs you" notice over the page you're already looking at; one for another
+task comes in at the bottom of the page. The task also shows in the sidebar's **Agents** folder; when it waits for
 your OK and the pane is closed, its row says so and asks there. **◷** in the pane lists all tasks (`airc://agents`, one
 ✦ tab per Space, reused).
 Opening a task from its row, a Recent tasks card or ⌘T while its page is still a tab of the window shows that tab with
@@ -130,10 +140,10 @@ field, starts a site's search ("yt", Tab) and accepts a completion, as in Arc; i
 keeps what you typed. Under the field, the chips say what the task gets:
 
 - **+** attaches one of this Space's tabs (type **@** to attach the page you're on);
-- **This Mac**: it runs here, in a background window of your Space's profile;
-- **Asks first**: it asks you before it pays, sends, posts or deletes anything, and never sees your passwords;
-- on the right, who runs it (your ChatGPT subscription through Codex, your own Claude Code, or an API key) and **Quick**
-  or **Thorough** (how hard it thinks; neither has a step limit).
+- **This Mac** and **Asks first** are labels, not menus (hover them for the details): it runs here, in your Space's
+  profile, and it asks you before it pays, sends, posts or deletes anything, and never sees your passwords;
+- on the right, two menus: who runs it (your ChatGPT subscription through Codex, your own Claude Code, or an API key; with
+  an API key, also which model) and **Quick** or **Thorough** (how hard it thinks; neither has a step limit).
 
 Press **Return** and the task starts in its own tab. Below the chips, **Recent tasks** shows this Space's newest tasks as
 cards: one that works says "Working for 3m 48s" with its last steps and its page live; a finished one says when it ended,

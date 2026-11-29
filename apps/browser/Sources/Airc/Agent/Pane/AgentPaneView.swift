@@ -146,10 +146,58 @@ struct AgentPaneView: View {
             // a click on it brings the page back.
             if run.state.isActive || run.approval != nil, model.takenOver == nil, run.runWindowID != nil,
                !(mainRevision >= 0 && model.controller.map { AgentMainView.shared.runShown(model.run, in: $0) } == true) {
-                AgentPaneLiveCard(model: model).padding(.horizontal, 14).padding(.top, 10)
+                // agentpolish (agentuxreview #9): in a short pane the card is its caption strip only, so the transcript
+                // keeps the room.
+                AgentPaneLiveCard(model: model, roomy: paneHeight >= Self.roomForLivePicture).padding(.horizontal, 14).padding(.top, 10)
             }
             transcript
         }
+        .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { paneHeight = $0 }
+    }
+
+    #if AIRC_TESTING
+    static let testScrollToTop = Notification.Name("AircAgentPaneTestScrollToTop")
+    #endif
+    /// The conversation's height under which the live card hides its picture by itself (the picture is ~200 pt of it).
+    static let roomForLivePicture: CGFloat = 560
+    @State private var paneHeight: CGFloat = 1000
+    /// agentpolish (agentuxreview #9): the transcript follows the latest step only while the person is at its bottom;
+    /// scrolling up stops it, and the Latest pill (or scrolling back down) starts it again.
+    @State private var follow = true
+    @State private var scrollFrame: PaneScrollFrame?
+    @State private var viewport: CGFloat = 0
+    /// Something new came in while the person was reading further up.
+    @State private var missed = false
+
+    private func toBottom(_ proxy: ScrollViewProxy, animated: Bool) {
+        guard follow else { missed = true; return }
+        if animated, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            withAnimation(.spring(response: 0.32, dampingFraction: 0.92)) { proxy.scrollTo("bottom", anchor: .bottom) }
+        } else {
+            proxy.scrollTo("bottom", anchor: .bottom)
+        }
+    }
+
+    /// The person scrolled (the content's top moved down while its height stayed): up stops following, the bottom
+    /// starts it again. A fold or a new step changes the height, so it never counts as the person's scroll.
+    private func scrolled(_ f: PaneScrollFrame) {
+        defer { scrollFrame = f }
+        let atBottom = f.maxY <= viewport + 28
+        if atBottom {
+            if !follow { follow = true }
+            if missed { missed = false }
+            return
+        }
+        guard let last = scrollFrame, abs(f.height - last.height) < 1 else { return }
+        if f.minY > last.minY + 2, follow { follow = false }
+    }
+
+    /// The Latest pill: what's new below (the running step, else the answer).
+    private var latestCaption: String {
+        if run.approval != nil { return "Waiting for your OK" }
+        if run.state.isActive, let s = run.steps.last(where: { $0.kind == .action }) { return s.text }
+        if run.steps.last?.kind == .final { return "Answer" }
+        return "Latest"
     }
 
     private var transcript: some View {
@@ -177,16 +225,61 @@ struct AgentPaneView: View {
                     Color.clear.frame(height: 1).id("bottom")
                 }
                 .padding(.horizontal, 14).padding(.vertical, 12)
+                .background(GeometryReader { g in
+                    Color.clear.preference(key: PaneScrollFrame.Key.self, value: PaneScrollFrame(g.frame(in: .named(PaneScrollFrame.space))))
+                })
             }
+            .coordinateSpace(name: PaneScrollFrame.space)
+            .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { viewport = $0 }
+            .onPreferenceChange(PaneScrollFrame.Key.self) { if let f = $0 { scrolled(f) } }
             // Chat-like: a short transcript sits on the composer, so the banner is right under the last step and above
             // the field (nosteplimit).
             .defaultScrollAnchor(.bottom)
-            .onChange(of: run.steps.count) { _, _ in withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo("bottom") } }
-            .onChange(of: run.pendingNotes.count) { _, _ in withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo("bottom") } }
-            .onChange(of: run.partial.count / 80) { _, _ in proxy.scrollTo("bottom") }
-            .onChange(of: run.state) { _, _ in withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo("bottom") } }
+            .onChange(of: run.steps.count) { _, _ in
+                // The person's own message: back to the bottom, whatever they were reading.
+                if run.steps.last?.kind == .user { follow = true; missed = false }
+                toBottom(proxy, animated: true)
+            }
+            // agentflow's pending message is the person's own too: back to the bottom.
+            .onChange(of: run.pendingNotes.count) { _, _ in follow = true; missed = false; toBottom(proxy, animated: true) }
+            .onChange(of: run.partial.count / 80) { _, _ in toBottom(proxy, animated: false) }
+            .onChange(of: run.state) { _, _ in toBottom(proxy, animated: true) }
+            .onChange(of: run.approval) { _, a in if a != nil { toBottom(proxy, animated: true) } }
+            .overlay(alignment: .bottom) {
+                if !follow, missed || run.state.isActive {
+                    Button {
+                        follow = true
+                        missed = false
+                        toBottom(proxy, animated: true)
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "arrow.down").font(.system(size: 9.5, weight: .bold))
+                            Text(latestCaption).aircFont(AircFont.caption).lineLimit(1).truncationMode(.tail)
+                        }
+                        .foregroundStyle(theme.surfaceText.color)
+                        .padding(.horizontal, 10).frame(height: 26).frame(maxWidth: 240)
+                        .background(Capsule(style: .continuous).fill(.regularMaterial))
+                        .overlay(Capsule(style: .continuous).strokeBorder(theme.surfaceBorder.color))
+                        .shadow(color: .black.opacity(0.1), radius: 6, y: 2)
+                        .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.bottom, 8)
+                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+                    .help("Go to the latest step")
+                    .testAnchor("agentpane.latest")
+                }
+            }
+            .animation(.easeOut(duration: 0.18), value: follow)
+            #if AIRC_TESTING
+            // Checks: the person scrolls to the top (where a wheel posted to the app doesn't reach the pane).
+            .onReceive(NotificationCenter.default.publisher(for: Self.testScrollToTop)) { _ in
+                if let first = model.items.first { proxy.scrollTo(first.id, anchor: .top) }
+            }
+            #endif
         }
         .frame(maxHeight: .infinity)
+        .onChange(of: model.run.taskID) { _, _ in follow = true; missed = false; scrollFrame = nil }
     }
 
     private func problem(_ p: AgentPaneModel.Problem) -> some View {
@@ -314,9 +407,8 @@ struct AgentPaneItemView: View {
             .testAnchor("agentpane.prompt")
         case .text(_, let text, let final):
             AgentPaneMarkdown(text: text).testAnchor(final ? "agentpane.answer" : "agentpane.say")
-        case .steps(_, let rows, let running):
-            AgentPaneStepRail(rows: rows, runningLast: running && model.run.state == .running)
-                .testAnchor("agentpane.steps")
+        case .steps(let id, let rows, let running):
+            AgentPaneStepGroup(id: id, rows: rows, running: running, model: model)
         case .summary(let id, let line, let rows):
             VStack(alignment: .leading, spacing: 6) {
                 Button {
@@ -345,6 +437,8 @@ struct AgentPaneItemView: View {
                         .testAnchor("agentpane.memory.undo")
                 }
             }
+        case .receipt(let id, let receipt, let url):
+            AgentPaneReceiptCard(answerID: id, receipt: receipt, url: url, model: model)
         case .sites(_, let sites):
             AgentPaneFlow(spacing: 6) {
                 ForEach(sites, id: \.self) { s in
@@ -363,6 +457,168 @@ struct AgentPaneItemView: View {
                 }
             }
         }
+    }
+}
+
+/// The transcript's content frame in the scroll view (agentpolish: who scrolled, and whether it's at the bottom).
+struct PaneScrollFrame: Equatable {
+    var minY: CGFloat
+    var maxY: CGFloat
+    var height: CGFloat { maxY - minY }
+    init(_ r: CGRect) { minY = r.minY; maxY = r.maxY }
+    static let space = "agentpane.transcript"
+    struct Key: PreferenceKey {
+        static let defaultValue: PaneScrollFrame? = nil
+        static func reduce(value: inout PaneScrollFrame?, nextValue: () -> PaneScrollFrame?) { value = nextValue() ?? value }
+    }
+}
+
+/// agentpolish (agentuxreview #9): a group of steps while the task runs. The running group shows its last
+/// `AgentPaneStepGroup.shown` rows under "N earlier steps"; a group the agent has written past folds into one line
+/// ("6 steps · Clicked ‘Compare’"), as a finished task's steps do. Either opens on a click.
+struct AgentPaneStepGroup: View {
+    let id: UUID
+    let rows: [AgentPaneItem.StepRow]
+    let running: Bool
+    @ObservedObject var model: AgentPaneModel
+    @Environment(\.aircTheme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// Rows the running group shows; more fold under "N earlier steps".
+    static let shown = 3
+    /// A finished group of this many rows or fewer stays open (folding one row saves nothing).
+    static let openUpTo = 2
+
+    private var expanded: Bool { model.expanded.contains(id) }
+    /// Steps in rows (a merged row counts its steps: "Read 3 pages").
+    static func count(_ rows: ArraySlice<AgentPaneItem.StepRow>) -> Int { rows.reduce(0) { $0 + $1.count } }
+
+    var body: some View {
+        Group {
+            if running {
+                let hidden = rows.count > Self.shown + 1 && !expanded ? rows.count - Self.shown : 0
+                VStack(alignment: .leading, spacing: 4) {
+                    if rows.count > Self.shown + 1 {
+                        toggle(expanded ? "Fewer steps" : "\(Self.count(rows.prefix(rows.count - Self.shown))) earlier steps", anchor: "agentpane.steps.earlier")
+                    }
+                    AgentPaneStepRail(rows: Array(rows.dropFirst(hidden)), runningLast: model.run.state == .running)
+                }
+                .testAnchor("agentpane.steps")
+            } else if rows.count <= Self.openUpTo {
+                AgentPaneStepRail(rows: rows, runningLast: false).testAnchor("agentpane.steps")
+            } else {
+                VStack(alignment: .leading, spacing: 4) {
+                    toggle(foldedLine, anchor: "agentpane.steps.fold")
+                    if expanded { AgentPaneStepRail(rows: rows, runningLast: false).padding(.leading, 2).testAnchor("agentpane.steps.expanded") }
+                }
+                .testAnchor("agentpane.steps.folded")
+            }
+        }
+    }
+
+    /// "6 steps · Clicked ‘Compare’": how many, and the last thing it did.
+    private var foldedLine: String {
+        let n = Self.count(rows[...])
+        var last = rows.last?.caption ?? ""
+        if last.hasSuffix("…") { last.removeLast() }
+        return "\(n) step\(n == 1 ? "" : "s")" + (last.isEmpty ? "" : " · " + last)
+    }
+
+    private func toggle(_ line: String, anchor: String) -> some View {
+        Button {
+            withAnimation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.88)) {
+                if expanded { model.expanded.remove(id) } else { model.expanded.insert(id) }
+            }
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: expanded ? "chevron.down" : "chevron.right").font(.system(size: 9, weight: .semibold)).frame(width: 10)
+                Text(line).aircFont(AircFont.callout).lineLimit(1).truncationMode(.tail)
+            }
+            .foregroundStyle(theme.surfaceTextSecondary.color)
+            .padding(.leading, 3)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(line + (expanded ? ", expanded" : ", collapsed"))
+        .testAnchor(anchor)
+    }
+}
+
+/// agentpolish (agentuxreview, delight #1): "a receipt, not a paragraph". Above the answer of a task that did something
+/// the person allowed (paid, sent, posted): what it did and where, the facts its answer names (order number, total,
+/// date), the page it ended on, and Open page / Copy.
+struct AgentPaneReceiptCard: View {
+    let answerID: UUID
+    let receipt: AgentReceipt
+    let url: URL?
+    @ObservedObject var model: AgentPaneModel
+    @ObservedObject private var thumbs = AgentTaskThumbs.shared
+    @Environment(\.aircTheme) private var theme
+
+    /// The task's card picture (its last page), only on the latest run's receipt: an older run ended on another page.
+    private var picture: AgentTaskThumbs.Shot? {
+        _ = thumbs.revision
+        guard model.run.steps.last(where: { $0.kind == .final })?.id == answerID,
+              let task = AgentTaskRecorder.shared.recordID(model.run), let shot = thumbs.task(task) else { return nil }
+        // Only a picture of the page it ended on (a copy taken a moment early showed the checkout under "Paid"); a
+        // picture read back from disk has no address and isn't shown.
+        guard let at = shot.url, let url, at.host == url.host, at.path == url.path else { return nil }
+        return shot
+    }
+
+    private var host: String? { receipt.site ?? url?.host.map(AgentPaneTimeline.trimmed) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let p = picture {
+                Image(decorative: p.image, scale: 1).resizable().aspectRatio(contentMode: .fill)
+                    .frame(maxWidth: .infinity).frame(height: 116, alignment: .top).clipped()
+                    .overlay(alignment: .bottom) { Rectangle().fill(theme.surfaceBorder.color).frame(height: 1) }
+                    .accessibilityHidden(true)
+                    .testAnchor("agentpane.receipt.picture")
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 7) {
+                    Image(systemName: "checkmark.circle.fill").font(.system(size: 13, weight: .semibold)).foregroundStyle(theme.accent.color)
+                    Text(receipt.done).aircFont(AircFont.body).fontWeight(.semibold).foregroundStyle(theme.surfaceText.color)
+                    if let host {
+                        HStack(spacing: 4) {
+                            AgentPaneSiteIcon(host: host, size: 12)
+                            Text(host).aircFont(AircFont.callout).foregroundStyle(theme.surfaceTextSecondary.color).lineLimit(1).truncationMode(.middle)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }
+                if !receipt.facts.isEmpty {
+                    Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 3) {
+                        ForEach(receipt.facts, id: \.label) { f in
+                            GridRow {
+                                Text(f.label).aircFont(AircFont.callout).foregroundStyle(theme.surfaceTextTertiary.color)
+                                Text(f.value).aircFont(AircFont.callout).fontWeight(.medium).foregroundStyle(theme.surfaceText.color)
+                                    .textSelection(.enabled).lineLimit(1).truncationMode(.middle)
+                            }
+                        }
+                    }
+                    .testAnchor("agentpane.receipt.facts")
+                }
+                HStack(spacing: 6) {
+                    if let url {
+                        Button("Open page") { model.openReceiptPage(url) }.buttonStyle(.airc(.secondary, size: .small))
+                            .help("Show the page it ended on").testAnchor("agentpane.receipt.open")
+                    }
+                    Button("Copy") { model.copyReceipt(receipt) }.buttonStyle(.airc(.secondary, size: .small))
+                        .help("Copy what it did and the details").testAnchor("agentpane.receipt.copy")
+                    Spacer(minLength: 0)
+                }
+            }
+            .padding(10)
+        }
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(theme.tileFill.color))
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(theme.surfaceBorder.color))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(receipt.copyText.replacingOccurrences(of: "\n", with: ", "))
+        .testAnchor("agentpane.receipt")
     }
 }
 

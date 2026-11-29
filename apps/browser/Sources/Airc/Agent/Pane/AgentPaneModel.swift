@@ -103,6 +103,9 @@ enum AgentPaneItem: Identifiable, Equatable {
     case memory(UUID, AgentStep)
     /// The sites a finished run used, under its answer (the answer's id).
     case sites(UUID, [Site])
+    /// agentpolish (delight #1): what a finished run did after the person allowed it, above its answer (the answer's id).
+    /// `url`: the page the run ended on (Open page).
+    case receipt(UUID, AgentReceipt, url: URL?)
 
     struct Site: Equatable, Hashable { let host: String; let url: URL? }
 
@@ -111,6 +114,7 @@ enum AgentPaneItem: Identifiable, Equatable {
         case .prompt(let id, _), .text(let id, _, _), .steps(let id, _, _), .summary(let id, _, _), .note(let id, _, _, _),
              .memory(let id, _): return id.uuidString
         case .sites(let id, _): return "sites-" + id.uuidString
+        case .receipt(let id, _, _): return "receipt-" + id.uuidString
         }
     }
 
@@ -130,15 +134,19 @@ enum AgentPaneItem: Identifiable, Equatable {
             var folded = false
             var group: [StepRow] = []
             var groupID: UUID?
-            func flush() {
+            // agentpolish (agentuxreview #9): a group the agent has written a sentence after is finished (the pane folds
+            // it); only the last group of a live run is the running one.
+            func flush(finished: Bool = false) {
                 guard let id = groupID, !group.isEmpty else { return }
-                items.append(.steps(id, collapseReads(group, keepLast: live), running: live))
+                items.append(.steps(id, collapseReads(group, keepLast: live && !finished), running: live && !finished))
                 group = []
                 groupID = nil
             }
             for s in run {
                 switch s.kind {
                 case .user:
+                    // A note sent while it worked comes after the steps before it (and finishes their group).
+                    flush(finished: true)
                     items.append(.prompt(s.id, promptText(s.text)))
                 case .action:
                     if live {
@@ -151,7 +159,7 @@ enum AgentPaneItem: Identifiable, Equatable {
                                                                 waiting: waiting && n == runs.count - 1), rows))
                     }
                 default:
-                    flush()
+                    flush(finished: true)
                     switch s.kind {
                     case .say: items.append(.text(s.id, s.text, final: false))
                     case .final: items.append(.text(s.id, s.text, final: true))
@@ -161,6 +169,12 @@ enum AgentPaneItem: Identifiable, Equatable {
                 }
             }
             flush()
+            // What the run did after the person allowed it, above its answer (agentpolish, delight #1).
+            if !live, let last = run.last(where: { $0.kind == .final }),
+               let r = AgentReceipt.make(decisions: run.filter { $0.kind == .decision }.map(\.text), answer: last.text),
+               let i = items.lastIndex(where: { $0.id == last.id.uuidString }) {
+                items.insert(.receipt(last.id, r, url: actions.reversed().lazy.compactMap { timeline.url($0.id) }.first), at: i)
+            }
             // The sites the run used, under its answer (once it's over).
             if !live, let last = run.last(where: { $0.kind == .final }) {
                 var seen = Set<String>()
@@ -1036,5 +1050,16 @@ final class AgentPaneModel: ObservableObject {
         guard let t = run.steps.last(where: { $0.kind == .final })?.text else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(t, forType: .string)
+    }
+
+    /// The receipt's Open page (agentpolish): the task's own tab when it's still there, else the page in a new tab.
+    func openReceiptPage(_ url: URL) {
+        if AgentMainView.shared.bringBack(run) { return }
+        controller?.navigate(to: url, newTab: true)
+    }
+
+    func copyReceipt(_ r: AgentReceipt) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(r.copyText, forType: .string)
     }
 }

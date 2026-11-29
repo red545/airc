@@ -406,7 +406,7 @@ enum AgentAttention {
         if !shownThere {
             let name = who(it)
             let text = it.kind == .approval ? "\(name) needs your OK · \(it.title)" : "\(name) needs you · \(it.title)"
-            c.toast.show(text, palette: c.currentPalette, in: c.card.frame, duration: 8, action: ("Show", { go(it, from: "toast") }),
+            c.toast.show(text, palette: c.currentPalette, in: AgentMainChromeView.toastContainer(in: c), duration: 8, action: ("Show", { go(it, from: "toast") }),
                          symbol: it.kind == .approval ? "hand.raised.fill" : "person.crop.circle.badge.exclamationmark")
             AgentCenter.shared.onEvent?("attention-toast \(it.id)")
         }

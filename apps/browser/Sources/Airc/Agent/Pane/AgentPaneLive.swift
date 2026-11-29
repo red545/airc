@@ -12,6 +12,9 @@ struct AgentPaneLiveCard: View {
     @ObservedObject var model: AgentPaneModel
     private var run: AgentRunCenter { model.run }
     @Environment(\.aircTheme) private var theme
+    /// agentpolish (agentuxreview #9): false in a short pane: the caption strip only (the person's own toggle wins when
+    /// they hid the picture; a short pane shows it again once it has the room).
+    var roomy = true
     @AppStorage("AircAgentPaneLiveCollapsed") private var collapsed = false
     /// The Agents folder row of the agent's page: the folder's rows aren't observable, so this follows its notification
     /// (a Take over button disabled from before the row existed never came back for a real click).
@@ -19,7 +22,7 @@ struct AgentPaneLiveCard: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if !collapsed {
+            if !collapsed, roomy {
                 AgentPaneLivePicture(model: model)
                     .aspectRatio(16.0 / 10.0, contentMode: .fit)
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
@@ -35,13 +38,15 @@ struct AgentPaneLiveCard: View {
                 Text(caption).aircFont(AircFont.caption).foregroundStyle(theme.surfaceTextSecondary.color).lineLimit(1).truncationMode(.tail)
                     .testAnchor("agentpane.live.caption")
                 Spacer(minLength: 4)
-                Button { collapsed.toggle() } label: {
-                    Image(systemName: collapsed ? "chevron.down" : "chevron.up").font(.system(size: 9, weight: .semibold))
-                        .frame(width: 18, height: 18).contentShape(Rectangle())
+                if roomy {
+                    Button { collapsed.toggle() } label: {
+                        Image(systemName: collapsed ? "chevron.down" : "chevron.up").font(.system(size: 9, weight: .semibold))
+                            .frame(width: 18, height: 18).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).foregroundStyle(theme.surfaceTextTertiary.color)
+                    .help(collapsed ? "Show the page" : "Hide the page")
+                    .testAnchor("agentpane.live.collapse")
                 }
-                .buttonStyle(.plain).foregroundStyle(theme.surfaceTextTertiary.color)
-                .help(collapsed ? "Show the page" : "Hide the page")
-                .testAnchor("agentpane.live.collapse")
                 Button("Take over") { model.takeOver() }.buttonStyle(.airc(.secondary, size: .small))
                     .disabled(rowID == nil)
                     .help("Use the page yourself; the agent waits until you hand it back")

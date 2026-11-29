@@ -4,8 +4,8 @@ import AircDesign
 import SwiftUI
 
 /// What the main view shows over a page the Airc Agent works in (agentmainview, docs/design/agent-ux.md §5): a soft glow
-/// in the Space's accent colour around the page, a slim bar at the top ("Airc Agent is using this tab · Take over ·
-/// Stop"), a pulse where the agent clicks, and, while it drives, a shield that keeps the person's clicks and typing off
+/// in the Space's accent colour around the page, a slim bar at the bottom ("Airc Agent is using this tab · Take over ·
+/// Stop"; agentpolish: at the top it covered the site's own header, its nav, search and cookie bars), a pulse where the agent clicks, and, while it drives, a shield that keeps the person's clicks and typing off
 /// the page ("Take over to use this page"). It lies over the page inside the card, so nothing moves when it appears.
 final class AgentMainChromeView: NSView {
     enum Mode: Equatable {
@@ -23,6 +23,8 @@ final class AgentMainChromeView: NSView {
         /// The buttons' frames in the bar's own space (top left), for the clicks AgentMainChromeView dispatches itself.
         var hitRects: [String: CGRect] = [:]
         @Published var pressed: String?
+        /// The capsule's size (its buttons' frames in `hitRects` are in its own space).
+        var capsule: CGSize = .zero
         var onTakeOver: () -> Void = {}
         var onStop: () -> Void = {}
         var onHandBack: () -> Void = {}
@@ -116,6 +118,9 @@ final class AgentMainChromeView: NSView {
         guard m != mode else { return }
         let was = mode
         mode = m
+        // The pill's buttons replace the bar's (and back): the new ones report their frames once drawn. Other mode
+        // changes keep the same buttons, whose frames are reported only when they move, so those keep theirs.
+        if (was == .takenOver) != (m == .takenOver) { bar.hitRects = [:] }
         bar.mode = m
         isHidden = m == .off
         barHost.isHidden = m == .off
@@ -129,6 +134,8 @@ final class AgentMainChromeView: NSView {
         fade(glow, to: target, animated: animated && was != .off)
         if case .working = m {} else { glow.removeAnimation(forKey: "breathe") }
         needsLayout = true
+        // The bar's SwiftUI content changes width with the mode (the compact pill after Take over) on its next update.
+        DispatchQueue.main.async { [weak self] in self?.needsLayout = true }
         reclaimKeys()
     }
 
@@ -208,11 +215,29 @@ final class AgentMainChromeView: NSView {
         edgeLine.path = CGPath(roundedRect: bounds.insetBy(dx: 0.75, dy: 0.75), cornerWidth: max(0, cornerRadius - 0.75),
                                cornerHeight: max(0, cornerRadius - 0.75), transform: nil)
         CATransaction.commit()
-        // A fixed height (bar + room for the hint), the content pinned to its top: the bar never moves while the hint
-        // comes and goes (a click on it must land where it was).
+        // A fixed height (room for the hint + bar), the bar pinned to its bottom: the bar never moves while the hint
+        // comes and goes above it (a click on it must land where it was). agentpolish (agentuxreview #12): at the bottom
+        // of the page, so the site's own header (nav, search, sign-in, cookie bars) stays visible and, after Take over,
+        // usable; the page itself never moves or resizes.
         let size = barHost.fittingSize
-        let w = min(bounds.width - 24, max(size.width, 200))
-        barHost.frame = NSRect(x: ((bounds.width - w) / 2).rounded(), y: 10, width: w, height: 66)
+        let w = min(bounds.width - 24, max(size.width, mode == .takenOver ? 120 : 200))
+        barHost.frame = NSRect(x: ((bounds.width - w) / 2).rounded(), y: max(0, bounds.height - Self.barBottomInset - Self.barHostHeight),
+                               width: w, height: Self.barHostHeight)
+    }
+
+    /// The bar's room: the hint above it, the 34 pt bar at the bottom, `barBottomInset` above the card's bottom edge.
+    static let barHostHeight: CGFloat = 66
+    static let barBottomInset: CGFloat = 12
+    static let barHeight: CGFloat = 34
+
+    /// agentpolish (agentuxreview #12): the container for the agent's own toasts in a window (`ToastView.show(in:)`
+    /// puts a toast `topInset` below its top): they come in at the bottom of the card, just above where the agent's bar
+    /// sits, not over the site's header.
+    /// Centred on the page itself (the card's frame also spans the Agent pane beside it).
+    static func toastContainer(in c: WindowController) -> NSRect {
+        let page = c.card.hostView.flatMap { v in v.window == nil ? nil : c.root.convert(v.bounds, from: v) } ?? c.card.frame
+        let h = AircMetrics.Toast.topInset + AircMetrics.Toast.height + barBottomInset + barHeight + 10
+        return NSRect(x: page.minX, y: page.maxY - h, width: page.width, height: h)
     }
 
     // MARK: The shield
@@ -228,11 +253,13 @@ final class AgentMainChromeView: NSView {
     override var acceptsFirstResponder: Bool { shields || landed }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
-    private var barStrip: NSRect { NSRect(x: barHost.frame.minX, y: barHost.frame.minY, width: barHost.frame.width, height: 36) }
+    private var barStrip: NSRect { NSRect(x: barHost.frame.minX, y: barHost.frame.maxY - Self.barHeight - 1, width: barHost.frame.width, height: Self.barHeight + 2) }
 
     /// The bar button under a point of this view (its key in BarModel.hitRects), if any.
     private func barButton(at p: NSPoint) -> String? {
-        let local = CGPoint(x: p.x - barHost.frame.minX, y: p.y - barHost.frame.minY)
+        // The capsule: centred in the host, at its bottom.
+        let cap = bar.capsule
+        let local = CGPoint(x: p.x - barHost.frame.minX - (barHost.frame.width - cap.width) / 2, y: p.y - (barHost.frame.maxY - cap.height))
         return bar.hitRects.first { $0.value.insetBy(dx: -2, dy: -3).contains(local) }?.key
     }
 
@@ -248,6 +275,9 @@ final class AgentMainChromeView: NSView {
     override func mouseDown(with event: NSEvent) {
         landed = false
         let p = convert(event.locationInWindow, from: nil)
+        #if AIRC_TESTING
+        barTrace = "down \(Int(p.x)),\(Int(p.y)) strip \(barStrip.integral) host \(barHost.frame.integral) key \(barButton(at: p) ?? "none") rects \(bar.hitRects.mapValues { $0.integral }) mode \(mode)"
+        #endif
         if !barHost.isHidden, barStrip.contains(p) {
             bar.pressed = barButton(at: p)
             return
@@ -352,6 +382,8 @@ final class AgentMainChromeView: NSView {
     /// Checks: the glow's resting opacity and whether it breathes.
     var glowState: (opacity: Float, breathing: Bool) { (glow.opacity, glow.animation(forKey: "breathe") != nil) }
     var barFrame: NSRect { barHost.isHidden ? .zero : barHost.frame }
+    /// The last click on the chrome: where, the bar's strip and buttons then.
+    var barTrace = ""
     #endif
 }
 
@@ -362,40 +394,53 @@ struct AgentMainBar: View {
 
     var body: some View {
         VStack(spacing: 6) {
-            HStack(spacing: 8) {
-                Image(systemName: "sparkle").font(.system(size: 11, weight: .semibold)).foregroundStyle(theme.accent.color)
-                Text(title).aircFont(AircFont.caption).foregroundStyle(theme.surfaceText.color).lineLimit(1)
-                    .testAnchor("agentmain.bar.title")
-                Spacer(minLength: 6)
-                switch model.mode {
-                case .takenOver:
-                    Button("Hand back") { model.onHandBack() }.buttonStyle(.airc(.primary, size: .small)).testAnchor("agentmain.handback")
-                        .modifier(BarHit(key: "handback", model: model))
-                default:
-                    Button("Take over") { model.onTakeOver() }.buttonStyle(.airc(.secondary, size: .small)).testAnchor("agentmain.takeover")
-                        .help("Use this page yourself; the agent waits until you hand it back")
-                        .modifier(BarHit(key: "takeover", model: model))
-                }
-                Button("Stop") { model.onStop() }.buttonStyle(.airc(.secondary, size: .small)).testAnchor("agentmain.stop")
-                    .help("Stop the task")
-                    .modifier(BarHit(key: "stop", model: model))
-            }
-            .padding(.leading, 12).padding(.trailing, 5).frame(height: 34)
-            .background(Capsule(style: .continuous).fill(.regularMaterial))
-            .overlay(Capsule(style: .continuous).strokeBorder(theme.surfaceBorder.color))
-            .shadow(color: .black.opacity(0.12), radius: 8, y: 2)
-            .fixedSize()
             if let h = model.hint {
                 Text(h).aircFont(AircFont.caption).foregroundStyle(theme.surfaceText.color)
                     .padding(.horizontal, 10).frame(height: 24)
                     .background(Capsule(style: .continuous).fill(.regularMaterial))
                     .overlay(Capsule(style: .continuous).strokeBorder(theme.accent.color.opacity(0.5)))
-                    .transition(.opacity.combined(with: .move(edge: .top)))
+                    .transition(.opacity.combined(with: .move(edge: .bottom)))
                     .testAnchor("agentmain.hint")
             }
+            HStack(spacing: 8) {
+                switch model.mode {
+                case .takenOver:
+                    // agentpolish: the person uses the page now: a compact pill (who waits is in its tooltip and the
+                    // pane), so it covers as little of the page as it can.
+                    Image(systemName: "sparkle").font(.system(size: 11, weight: .semibold)).foregroundStyle(theme.accent.color)
+                        .help(title).accessibilityLabel(title)
+                        .testAnchor("agentmain.bar.title")
+                    Button("Hand back") { model.onHandBack() }.buttonStyle(.airc(.primary, size: .small)).testAnchor("agentmain.handback")
+                        .help("Let \(model.name) go on from here")
+                        .modifier(BarHit(key: "handback", pill: true, model: model))
+                    Button { model.onStop() } label: { Image(systemName: "stop.fill").font(.system(size: 9, weight: .bold)) }
+                        .buttonStyle(.airc(.secondary, size: .small)).testAnchor("agentmain.stop")
+                        .help("Stop the task").accessibilityLabel("Stop the task")
+                        .modifier(BarHit(key: "stop", pill: true, model: model))
+                default:
+                    Image(systemName: "sparkle").font(.system(size: 11, weight: .semibold)).foregroundStyle(theme.accent.color)
+                    Text(title).aircFont(AircFont.caption).foregroundStyle(theme.surfaceText.color).lineLimit(1)
+                        .testAnchor("agentmain.bar.title")
+                    Spacer(minLength: 6)
+                    Button("Take over") { model.onTakeOver() }.buttonStyle(.airc(.secondary, size: .small)).testAnchor("agentmain.takeover")
+                        .help("Use this page yourself; the agent waits until you hand it back")
+                        .modifier(BarHit(key: "takeover", pill: false, model: model))
+                    Button("Stop") { model.onStop() }.buttonStyle(.airc(.secondary, size: .small)).testAnchor("agentmain.stop")
+                        .help("Stop the task")
+                        .modifier(BarHit(key: "stop", pill: false, model: model))
+                }
+            }
+            .padding(.leading, 12).padding(.trailing, 5).frame(height: AgentMainChromeView.barHeight)
+            // The buttons' frames are in the capsule's own space (it doesn't change when the host view resizes); the
+            // chrome view places the capsule from its size (centred, at the bottom of the host).
+            .coordinateSpace(name: AgentMainBar.space)
+            .onGeometryChange(for: CGSize.self, of: { $0.size }) { model.capsule = $0 }
+            .background(Capsule(style: .continuous).fill(.regularMaterial))
+            .overlay(Capsule(style: .continuous).strokeBorder(theme.surfaceBorder.color))
+            .shadow(color: .black.opacity(0.12), radius: 8, y: 2)
+            .fixedSize()
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .coordinateSpace(name: AgentMainBar.space)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         .testAnchor("agentmain.bar")
     }
 
@@ -405,12 +450,17 @@ struct AgentMainBar: View {
     /// title bar didn't get them), and a pressed look while held.
     struct BarHit: ViewModifier {
         let key: String
+        /// In the taken-over pill (else the working bar).
+        let pill: Bool
         @ObservedObject var model: AgentMainChromeView.BarModel
+        // Stop is in both the working bar and the pill (agentpolish): only the one of the shown mode writes its frame,
+        // and a disappearing one never removes it (`set(_:)` clears the frames when the pill comes or goes).
         func body(content: Content) -> some View {
             content
                 .opacity(model.pressed == key ? 0.6 : 1)
-                .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .named(AgentMainBar.space)) }) { model.hitRects[key] = $0 }
-                .onDisappear { model.hitRects[key] = nil }
+                .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .named(AgentMainBar.space)) }) { r in
+                    if (model.mode == .takenOver) == pill { model.hitRects[key] = r }
+                }
         }
     }
 
