@@ -556,6 +556,7 @@ def run(args):
     subprocess.run(['scp', '-q', *map(str, (HERE / 'smokes').glob('*.sh')), f'buildmac:arcfork/work/{args.work}/infra/release/smokes/'], check=True)
     mac(f'bash {w}/infra/release/smokes/mac-helper.sh mark {w}/build/runs/smoke-crash-mark')
     t0 = time.time()
+    deferred = set()
     with log.open('a') as L:
         for r in items:
             if args.tier == 'tail' and (STATUS / 'release-staging').exists() and not args.during_staging:
@@ -578,11 +579,20 @@ def run(args):
                 while held(args.during_staging):
                     time.sleep(30)
                 need = r['idle'] if r['idle'] is not None else 6
-                idle = mac(f'bash {w}/infra/release/smokes/mac-helper.sh idle {need} 900').stdout.strip()
+                idle_wait = mac(f'bash {w}/infra/release/smokes/mac-helper.sh idle {need} 900')
+                idle = idle_wait.stdout.strip()
+                if idle_wait.returncode and need > 60 and args.tier == 'tail' and r['id'] not in deferred:
+                    # tailreds6: a full-screen case that needs minutes of HID idle went unrun in three tails in a row
+                    # (other agents' real input on the shared Mac): once, it goes to the end of the tail instead.
+                    deferred.add(r['id']); items.append(r); rc = None
+                    print(f"{now()} smoke {args.tier} {r['id']}: {idle}; deferred to the end of the tail", file=L, flush=True)
+                    break
                 rc = subprocess.run(SSH + [cmd], stdout=L, stderr=subprocess.STDOUT).returncode
                 if rc != 75:
                     break
                 print(f'{now()} lock refused ({r["id"]}), retry in 60 s', file=L, flush=True); time.sleep(60)
+            if rc is None:
+                continue
             d = out / args.tier / name
             d.mkdir(parents=True, exist_ok=True)
             subprocess.run(['rsync', '-az', '--exclude=home', '--exclude=Data', '--exclude=Chromium', f'buildmac:{remote_out.replace("~/", "")}/', f'{d}/'])

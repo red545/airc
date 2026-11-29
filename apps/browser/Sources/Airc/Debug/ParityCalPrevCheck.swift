@@ -385,6 +385,8 @@ extension SnapshotRunner {
         var fx: CalPrevFixtures?
         var home = "", profile = "", gcalItem = "", gcal2Item = "", outItem = ""
         var gcalURL = "", gcal2URL = "", outURL = ""
+        /// WebKit: the check's own CONNECT proxy for calprev.co.uk (the private window's store needs it too).
+        var calprevProxy: ProxyConfiguration?
         var realClicks = 0, postedClicks = 0, realHovers = 0, postedHovers = 0
         var lastHovered: NSView?
         let page = { self.c.pageView(for: self.c.currentSpaceID) }
@@ -545,6 +547,7 @@ extension SnapshotRunner {
                         proxy.matchDomains = ["calprev.co.uk"]
                         proxy.allowFailover = false
                         wk.dataStore.proxyConfigurations = [proxy]
+                        calprevProxy = proxy
                     }
                     done()
                 }, failed: { self.check(false, label("profile loads")); done() })
@@ -1159,11 +1162,17 @@ extension SnapshotRunner {
 
         var privateWindow: PrivateWindowController?
         var readsAtPrivate = 0
+        var requestsAtPrivate = 0
         step { [self] done in
             guard let app else { return done() }
             load(gcalItem, "http://\(CalPrevFixtures.outlookHost):\(fx?.port ?? 0)/plain.html")
             PrivateBrowsing.shared.open(app: app) { w in
                 privateWindow = w
+                // tailreds6: WebKit's private session is a store of its own (makePrivateProfile), made after the fixture
+                // step gave the profile's store the check's proxy. Without it the private page went to the fixture guard
+                // ("fixture host leaked", 0.1.68 tail) and the case below held without any page to read.
+                if let wk = w?.profile as? WebKitProfile, let calprevProxy { wk.dataStore.proxyConfigurations = [calprevProxy] }
+                requestsAtPrivate = fx?.requests.count ?? 0
                 _ = w?.openPage(URL(string: gcalURL))
                 done()
             }
@@ -1176,6 +1185,8 @@ extension SnapshotRunner {
         }
         wait(2.5)
         run { [self] in
+            let privateLoads = (fx?.requests.dropFirst(requestsAtPrivate) ?? []).filter { $0.host.hasPrefix(CalPrevFixtures.googleHost) }
+            check(!privateLoads.isEmpty, label("the private window's calendar page loads from the fixture (\(privateLoads.count) requests)"))
             check(privateWindow != nil && readsOf(gcalURL) == readsAtPrivate && center.state(account(gcalURL)) == .needsPage,
                   label("a private window's page of the account is never read; the card waits for a normal one (\(String(describing: center.state(account(gcalURL)))))"))
             privateWindow?.closeWindow()
