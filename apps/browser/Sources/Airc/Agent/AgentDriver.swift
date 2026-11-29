@@ -152,7 +152,9 @@ protocol AgentPageDriver: AnyObject {
     /// AgentPageScripts.guards in the shown document (idempotent): after a load, and before a press.
     func installGuards(_ tab: EngineTab, completion: @escaping () -> Void)
     /// Watch (AgentWatchView): the page's latest picture, at most `maxPixels`, as cheaply as the engine can (a copy of
-    /// its surface, no encoding). Nil when there's none yet. Never changes the page or the agent's input state.
+    /// its surface, no encoding). Nil when there's none yet, or (WebKit) when the copy was taken during a navigation
+    /// and may be older than the last one (agentframes2): callers keep their last picture. Never changes the
+    /// page or the agent's input state.
     func watchFrame(_ tab: EngineTab, maxPixels: CGSize, completion: @escaping (CGImage?) -> Void)
     /// Take over: the page leaves agent mode (no kept-visible session, the engine's own focus and occlusion again) and
     /// becomes the person's.

@@ -642,7 +642,7 @@
    ],
    "engines": {
     "chromium": 8,
-    "webkit": 8
+    "webkit": 11
    },
    "seconds": {
     "chromium": 16,
@@ -651,6 +651,7 @@
    "paths": [
     "S/Sidebar/AgentWatchView.swift",
     "S/Agent/Pane/AgentPaneLive.swift",
+    "S/Agent/AgentDriver+WebKit.swift",
     "engine/patches/*042*"
    ]
   },
@@ -666,7 +667,7 @@
    ],
    "engines": {
     "chromium": 9,
-    "webkit": 9
+    "webkit": 12
    },
    "seconds": {
     "chromium": 17,
@@ -674,7 +675,8 @@
    },
    "paths": [
     "S/Sidebar/AgentWatchView.swift",
-    "S/Agent/Pane/AgentPaneLive.swift"
+    "S/Agent/Pane/AgentPaneLive.swift",
+    "S/Agent/AgentDriver+WebKit.swift"
    ]
   },
   {

@@ -88,16 +88,95 @@ final class WebKitAgentDriver: AgentPageDriver {
         forget(tab)
     }
 
-    private func forget(_ tab: EngineTab) { idleRest?.forget(tab) }
+    private func forget(_ tab: EngineTab) {
+        idleRest?.forget(tab)
+        forgetNavigations(tab)
+    }
+
+    // MARK: Copies during a navigation (agentframes2)
+
+    /// Each watched page's latest main-frame navigation: when it started (`isLoading` turning on, or a new load while
+    /// one runs, which resets `estimatedProgress`) and when its load ended (nil while it runs).
+    private var navigations: [ObjectIdentifier: (start: CFTimeInterval, end: CFTimeInterval?)] = [:]
+    private var navigationWatches: [ObjectIdentifier: [NSKeyValueObservation]] = [:]
+    /// A copy is dropped if it overlaps [start, end + settle], at most `longest` after the start (a slow page's copies
+    /// come back after that: the card never stands still for a whole long load).
+    static let navigationSettle: CFTimeInterval = 0.1
+    static let navigationLongest: CFTimeInterval = 1.5
+    #if AIRC_TESTING
+    /// Off only for the A/B (AIRC_NAVCOPY_OFF=1): copies taken during a navigation are shown as before.
+    static var dropsCopiesDuringNavigation = ProcessInfo.processInfo.environment["AIRC_NAVCOPY_OFF"] != "1"
+    /// Every copy's request and answer (CACurrentMediaTime), whether it overlapped a navigation, and whether it was
+    /// dropped: agentpane2's flicker case checks that no such copy reaches a picture.
+    struct CopyRecord { let asked: CFTimeInterval; let answered: CFTimeInterval; let duringNavigation: Bool; let dropped: Bool }
+    static var copyLog: [CopyRecord] = []
+    static var navigationLog: [CFTimeInterval] = []
+    #else
+    static let dropsCopiesDuringNavigation = true
+    #endif
+
+    private func watchNavigations(_ tab: EngineTab, _ v: WKWebView) {
+        let id = ObjectIdentifier(tab)
+        guard navigationWatches[id] == nil else { return }
+        let started: () -> Void = { [weak self] in
+            let now = CACurrentMediaTime()
+            self?.navigations[id] = (now, nil)
+            #if AIRC_TESTING
+            Self.navigationLog.append(now)
+            if Self.navigationLog.count > 4000 { Self.navigationLog.removeFirst(2000) }
+            #endif
+        }
+        let ended: () -> Void = { [weak self] in
+            guard let self, let n = self.navigations[id], n.end == nil else { return }
+            self.navigations[id] = (n.start, CACurrentMediaTime())
+        }
+        navigationWatches[id] = [
+            v.observe(\.isLoading, options: [.old, .new]) { _, c in
+                if c.newValue == true, c.oldValue != true { MainActor.assumeIsolated { started() } }
+                if c.newValue == false, c.oldValue == true { MainActor.assumeIsolated { ended() } }
+            },
+            v.observe(\.estimatedProgress, options: [.old, .new]) { w, c in
+                if let o = c.oldValue, let n = c.newValue, n < o, w.isLoading { MainActor.assumeIsolated { started() } }
+            },
+        ]
+    }
+
+    private func forgetNavigations(_ tab: EngineTab) {
+        let id = ObjectIdentifier(tab)
+        navigationWatches.removeValue(forKey: id)?.forEach { $0.invalidate() }
+        navigations[id] = nil
+    }
+
+    /// tailreds6 (agentpane2 flicker60, 1 in ~195 WebKit runs): a snapshot asked 23 ms after the agent's same-page
+    /// navigate started, and answered as its 36 ms load ended, came back with a picture ~0.8 s old, which the card then
+    /// showed after newer ones. A copy that overlaps a navigation (its start to its load's end, plus a moment for the
+    /// new page's first frame) is dropped (nil: the card, Watch and the task cards keep their last good picture); on a
+    /// loopback page that is one copy, the next comes a period later.
+    private func duringNavigation(_ tab: EngineTab, asked: CFTimeInterval, answered: CFTimeInterval) -> Bool {
+        guard let n = navigations[ObjectIdentifier(tab)] else { return false }
+        let until = min(n.end ?? .infinity, n.start + Self.navigationLongest) + Self.navigationSettle
+        return n.start <= answered && asked <= until
+    }
 
     func watchFrame(_ tab: EngineTab, maxPixels: CGSize, completion: @escaping (CGImage?) -> Void) {
         guard let v = web(tab), !tab.isClosed else { return completion(nil) }
         need(tab)
+        watchNavigations(tab, v)
         var answered = false
-        let once: (CGImage?) -> Void = { image in
+        let asked = CACurrentMediaTime()
+        let once: (CGImage?) -> Void = { [weak self] image in
             guard !answered else { return }
             answered = true
-            completion(image)
+            let now = CACurrentMediaTime()
+            let during = self?.duringNavigation(tab, asked: asked, answered: now) ?? false
+            let drop = during && image != nil && Self.dropsCopiesDuringNavigation
+            #if AIRC_TESTING
+            if image != nil {
+                Self.copyLog.append(CopyRecord(asked: asked, answered: now, duringNavigation: during, dropped: drop))
+                if Self.copyLog.count > 4000 { Self.copyLog.removeFirst(2000) }
+            }
+            #endif
+            completion(drop ? nil : image)
         }
         let scale = v.window?.backingScaleFactor ?? 2
         let width = min(v.bounds.width, maxPixels.width / scale)

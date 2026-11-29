@@ -29,6 +29,12 @@ extension AgentPane2Check {
             .tool("left_click", ["coordinate": [300, 400]]), .tool("wait", ["duration": 1]),
             .tool("scroll", ["scroll_direction": "up", "scroll_amount": 3, "coordinate": [300, 400]]), .tool("wait", ["duration": 1]),
             .tool("navigate", ["url": "\(b)/flicker.html?again"]), .tool("wait", ["duration": 1.5]),
+            // agentframes2: same-page navigations at copy cadence, so a WebKit copy during a navigation (tailreds6: a
+            // picture ~0.8 s old, 1 in ~195 runs) is met in every run, not by chance.
+            .tool("navigate", ["url": "\(b)/flicker.html?n3"]), .tool("wait", ["duration": 0.45]),
+            .tool("navigate", ["url": "\(b)/flicker.html?n4"]), .tool("wait", ["duration": 0.55]),
+            .tool("navigate", ["url": "\(b)/flicker.html?n5"]), .tool("wait", ["duration": 0.35]),
+            .tool("navigate", ["url": "\(b)/flicker.html?n6"]), .tool("wait", ["duration": 0.3]),
             .tool("left_click", ["coordinate": [200, 205]]), .tool("wait", ["duration": 0.5]),
             .tool("scroll", ["scroll_direction": "down", "scroll_amount": 2, "coordinate": [300, 400]]),
             .tool("wait", ["duration": 30]), .text("Never reached."),
@@ -77,6 +83,10 @@ extension AgentPane2Check {
                 check(viewport.width >= 540, "flicker: the fixture's counter fits the agent's viewport (\(Int(viewport.width)) px wide, counter to 520)")
                 note("agentpane2 \(engine): flicker: card \(NSStringFromRect(v.convert(v.bounds, to: nil))) in window #\(w.windowNumber) (key \(w.isKeyWindow)), mode \(v.mode), capture \(NSStringFromRect(rect))")
                 trace.start()
+                let watchStart = CACurrentMediaTime()
+                var navigates = 0
+                let countNavigates = run.onEvent
+                run.onEvent = { e in countNavigates?(e); if e == "tool navigate" { navigates += 1 } }
                 probe.start(seconds: 10) { [self] in
                     run.onEvent = previous
                     trace.stop()
@@ -108,7 +118,23 @@ extension AgentPane2Check {
                         check(all.updates >= 0.8 * AgentPaneLiveView.copiesPerSecond && all.maxGap <= 2.5 * max(all.medianGap, 1000 / AgentPaneLiveView.copiesPerSecond),
                               "flicker: WebKit copies come at a steady rate (\(String(format: "%.1f updates/s, gap median %.0f ms, max %.0f ms", all.updates, all.medianGap, all.maxGap)))")
                     }
-                    stopRun(done)
+                    let navigatesInWindow = navigates
+                    guard engine == "webkit" else { return stopRun(done) }
+                    // A navigate step at the window's end starts its load a moment later.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [self] in
+                        let navigates = navigatesInWindow
+                        // agentframes2: every copy that overlapped a navigation is dropped (the card keeps its last
+                        // picture). The navigations themselves must be seen, and met, or the drop proves nothing.
+                        let copies = WebKitAgentDriver.copyLog.filter { $0.asked >= watchStart }
+                        let during = copies.filter(\.duringNavigation)
+                        let shown = during.filter { !$0.dropped }.count
+                        let seen = WebKitAgentDriver.navigationLog.filter { $0 >= watchStart }.count
+                        note("agentpane2 \(engine): flicker: copies \(copies.count), during a navigation \(during.count), dropped \(during.count - shown); navigation starts seen \(seen) for \(navigates) navigate steps")
+                        check(seen >= navigates && navigates >= 4, "flicker: WebKit's driver sees every navigation start (\(seen) for \(navigates) navigate steps in the window)")
+                        check(during.count >= 1, "flicker: copies were taken during the navigations (\(during.count)): the case meets the race")
+                        check(shown == 0, "flicker: no WebKit copy taken during a navigation reaches the card (\(shown) of \(during.count) shown)")
+                        stopRun(done)
+                    }
                 }
             }
             }

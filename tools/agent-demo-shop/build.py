@@ -9,6 +9,7 @@ render/products.py). The app serves site/ on loopback (Debug/MarketingAgentDemo.
 The agent's script clicks fixed points, so every control it uses sits at the same place at a 1280 × 800 viewport;
 `#m` on any page puts those controls' centres (elements with data-m) in the title, for measure.py.
 """
+import base64
 import html
 import os
 
@@ -65,10 +66,20 @@ REVIEWS = {
     ],
 }
 
-FONTS = """
-@font-face{font-family:Inter;src:url(/assets/fonts/inter-latin-wght.woff2) format("woff2");font-weight:100 900;font-display:block}
-@font-face{font-family:"Instrument Serif";src:url(/assets/fonts/InstrumentSerif-Regular.ttf) format("truetype");font-display:block}
-@font-face{font-family:"Instrument Serif";font-style:italic;src:url(/assets/fonts/InstrumentSerif-Italic.ttf) format("truetype");font-display:block}
+# agentframes2: the fonts are inside the stylesheet (data: URLs), so a page's first frame already has its text. As
+# separate files (served no-store on loopback, refetched by every page), font-display:block left each page's first
+# frame with its boxes and photos but no text yet: aidemo7/aidemo8 cut such half-drawn frames from 3 of 5 page changes.
+# Chromium loads a data: URL font at once (static data), and the stylesheet blocks rendering anyway. The .woff2/.ttf
+# files stay under assets/fonts with their licences.
+def font_url(name, kind):
+    with open(os.path.join(SITE, "assets", "fonts", name), "rb") as f:
+        return f"url(data:font/{kind};base64,{base64.b64encode(f.read()).decode()}) format(\"{'woff2' if kind == 'woff2' else 'truetype'}\")"
+
+
+FONTS = f"""
+@font-face{{font-family:Inter;src:{font_url("inter-latin-wght.woff2", "woff2")};font-weight:100 900;font-display:block}}
+@font-face{{font-family:"Instrument Serif";src:{font_url("InstrumentSerif-Regular.ttf", "ttf")};font-display:block}}
+@font-face{{font-family:"Instrument Serif";font-style:italic;src:{font_url("InstrumentSerif-Italic.ttf", "ttf")};font-display:block}}
 """
 
 CSS = FONTS + """
