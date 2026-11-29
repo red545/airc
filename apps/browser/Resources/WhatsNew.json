@@ -2,6 +2,41 @@
   "schema": 1,
   "releases": [
     {
+      "version": "0.1.69",
+      "highlights": [
+        {
+          "title": "Long runs stay readable",
+          "lead": "Long agent runs stay readable",
+          "detail": "Finished steps fold into one line, and the pane follows new steps only while you are at the bottom. Scroll up to read; ↓ takes you back.",
+          "icon": "list.bullet.indent"
+        },
+        {
+          "title": "Agent bar at the bottom",
+          "lead": "The agent bar moved to the bottom of the page",
+          "detail": "The bar over a tab the agent uses sits at the bottom of the page, so the site's header stays usable. After Take over it shrinks to a small Hand back button.",
+          "icon": "rectangle.bottomthird.inset.filled"
+        },
+        {
+          "title": "Microphone asks you first",
+          "lead": "Sites can no longer make macOS ask for your microphone before Airc asks you",
+          "detail": "With the Safari engine, a page can no longer make macOS ask for your microphone before Airc asks you. Chromium follows in the next update.",
+          "icon": "mic.slash"
+        },
+        {
+          "title": "A receipt for what it did",
+          "lead": "A receipt for what the agent did",
+          "detail": "After you allow the agent to pay, send or post, its answer starts with a receipt card with the order number and total, Open page and Copy.",
+          "icon": "doc.text"
+        },
+        {
+          "title": "Clearer Ask choices",
+          "lead": "Clearer choices in Ask",
+          "detail": "In Ask, This Mac and Asks first are plain labels, and with an API key you pick the model in the menu for who runs the task.",
+          "icon": "slider.horizontal.3"
+        }
+      ]
+    },
+    {
       "version": "0.1.68",
       "highlights": [
         {

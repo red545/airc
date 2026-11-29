@@ -916,5 +916,35 @@
     "detail": "Clicking a task that needs you from a full-screen window takes you to its Space, and starting a task no longer flashes an empty frame.",
     "action": "none",
     "image": null
+  },
+  "Long agent runs stay readable": {
+    "title": "Long runs stay readable",
+    "detail": "Finished steps fold into one line, and the pane follows new steps only while you are at the bottom. Scroll up to read; ↓ takes you back.",
+    "action": "none",
+    "image": null
+  },
+  "The agent bar moved to the bottom of the page": {
+    "title": "Agent bar at the bottom",
+    "detail": "The bar over a tab the agent uses sits at the bottom of the page, so the site's header stays usable. After Take over it shrinks to a small Hand back button.",
+    "action": "none",
+    "image": null
+  },
+  "Sites can no longer make macOS ask for your microphone before Airc asks you": {
+    "title": "Microphone asks you first",
+    "detail": "With the Safari engine, a page can no longer make macOS ask for your microphone before Airc asks you. Chromium follows in the next update.",
+    "action": "none",
+    "image": null
+  },
+  "A receipt for what the agent did": {
+    "title": "A receipt for what it did",
+    "detail": "After you allow the agent to pay, send or post, its answer starts with a receipt card with the order number and total, Open page and Copy.",
+    "action": "none",
+    "image": null
+  },
+  "Clearer choices in Ask": {
+    "title": "Clearer Ask choices",
+    "detail": "In Ask, This Mac and Asks first are plain labels, and with an API key you pick the model in the menu for who runs the task.",
+    "action": "none",
+    "image": null
   }
 }

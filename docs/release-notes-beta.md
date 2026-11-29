@@ -1,16 +1,38 @@
-# Airc 0.1.68 public beta
+# Airc 0.1.69 public beta
 
 Airc is an Arc-style browser with a native macOS interface on Chromium 156.0.8078.109.
-This update lets you type to the Airc Agent while it works, keeps follow-ups in the task's tab, and has the agent say
-what it does, when it needs you and what went wrong in plain words. It includes everything from 0.1.67. The release
-manifest records the exact build, source and checksums.
+This update keeps long Airc Agent runs readable, moves the agent bar to the bottom of the page, stops sites from
+making macOS ask for your microphone before Airc asks you (Safari engine), gives you a receipt after the agent pays,
+sends or posts, and makes the choices in Ask clearer. It includes everything from 0.1.68. The release manifest
+records the exact build, source and checksums.
 
 - **Mac:** Apple silicon only, macOS 14 or later. Tested on macOS 26.
 - **Installing:** open the signed, notarized DMG and drag Airc to Applications.
 - **Updates:** Stable checks automatically. Choose Nightly in Settings → General to try newer builds.
   Switching back never downgrades your data.
 
-## New since 0.1.67
+## New since 0.1.68
+
+- **Long agent runs stay readable.** While the Airc Agent works, the steps before each thing it writes fold into one
+  line, such as "6 steps · Clicked ‘Compare’"; click it to see them. While steps are still coming, you see the last
+  three under "12 earlier steps". The pane follows the newest step only while you are at the bottom: scroll up to
+  read and it stays where you are, and the ↓ button takes you back.
+- **The agent bar moved to the bottom of the page.** The "Airc Agent is using this tab · Take over · Stop" bar now
+  sits at the bottom of the page, so the site's own header, menu and search stay usable, and the page never moves.
+  After Take over it shrinks to a small Hand back button. When another task needs you, its note comes in at the
+  bottom of the page too.
+- **Sites can no longer make macOS ask for your microphone before Airc asks you.** With the Safari engine (WebKit), a
+  page or an ad in it could make macOS show "Airc would like to access the microphone" as it loaded, before Airc
+  asked you anything. Now macOS asks only after you choose Allow in Airc. The same fix for the Chromium engine
+  follows in the next update.
+- **A receipt for what the agent did.** When you let the agent pay, send, post or delete something, its answer starts
+  with a receipt: what it did and where, the order number, total and date its answer names, a picture of the page it
+  ended on, and Open page and Copy buttons.
+- **Clearer choices in Ask.** Under the field in Ask (⌘T, then Tab), "This Mac" and "Asks first" are plain labels
+  now; point at them for the details. The menu for who runs the task also lets you pick the model when you use an API
+  key.
+
+## Included from 0.1.68
 
 - **Type while the agent works: your message goes in at its next step.** Press Return while the Airc Agent is working
   and your message waits under its steps, marked "Sends at the next step". The agent reads it at its next step. Click
@@ -1003,3 +1025,5 @@ Source: `1432c7e839263ba8cdc5992b5fba92ef85938e12`. Build: `202611280036`. Chann
 Source: `d029dfcd70bcf5d8f0a93237d4d73fad5b934ad3`. Build: `202611280700`. Channel: stable. Engine: official.
 
 Source: `bc610d1c0cce03a03783cb25ae1fc12303cd5bd4`. Build: `202611290001`. Channel: stable. Engine: official.
+
+Source: `03118c7c3be2c95931fdc4a4fca83d306d2fbf75`. Build: `202611290904`. Channel: stable. Engine: official.

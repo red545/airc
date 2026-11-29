@@ -1,0 +1,40 @@
+# Airc 0.1.69 (release081; cut release/0.1.69-cut). LIVE 2026-11-29 09:50Z, public tag v0.1.69. Claims from its
+# approved notes. It made the demo video (bar on top, every step) and the old ⌘T Ask chips outdated: the demo is held
+# for a 0.1.69 re-take; the ⌘T Ask card was re-rendered from 207634da.
+slug = "2026-11-29-release-0.1.69"
+title = "Airc 0.1.69: a receipt for what the agent did"
+kind = "release"
+since = "0.1.69"
+shots_rev = "207634da"
+tag = "New in Airc 0.1.69"
+end_title = "Airc 0.1.69"
+end_line = "Free for Mac · aircbrowser.com"
+summary = """
+One post on a card of the cut's agent-pane-receipt shot, cropped to the pane (the page behind is a bare demo page).
+"""
+order = """
+1. 2 Dec 10:30 UTC (the demo video's slot, held for a re-take).
+"""
+checked = """
+- Notes: when you let the agent pay, send, post or delete something, its answer starts with a receipt: what it did and
+  where, the order number, total and date its answer names, a picture of the page it ended on, Open page and Copy.
+  Long runs fold finished steps into one line; the agent bar moved to the bottom of the page (the site's header stays
+  usable); This Mac and Asks first are plain labels.
+- Don't claim: the Chromium microphone fix (WebKit only in 0.1.69), agentreplay, agentcheckfix, gesturefeel.
+- Shot: agent-pane-receipt (Corner Shop, a demo shop; model chip Anthropic · Claude Opus 5.5, not named in the post).
+"""
+
+[[image]]
+id = "receipt"
+shot = "agent-pane-receipt"
+title = "A receipt for what the agent did."
+line = "Order number, total and date, right in its answer."
+clip = [1030, 420, 400, 350]
+alt = "Airc's agent pane after a task paid on a demo shop: “Allowed: Pay on cornershop.aircbrowser.com”, then a receipt card reading Paid, cornershop.aircbrowser.com, Order CS-20817, Total €23.40, Arrives Thursday, December 4, with Open page and Copy buttons, and the agent's answer below it. A demo shop."
+
+[[post]]
+label = "A receipt for what the agent did"
+media = ["receipt:16x9"]
+text = """
+When Airc Agent pays, sends or posts for you, its answer now starts with a receipt: what it did and where, the order number, total and date, plus Open page and Copy. And it still asks you first. Beta, new in Airc 0.1.69.
+"""
