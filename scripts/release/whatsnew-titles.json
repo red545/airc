@@ -946,5 +946,29 @@
     "detail": "In Ask, This Mac and Asks first are plain labels, and with an API key you pick the model in the menu for who runs the task.",
     "action": "none",
     "image": null
+  },
+  "Sites can no longer make macOS ask for your microphone before Airc asks you — now with the Chromium engine too": {
+    "title": "Microphone: Chromium too",
+    "detail": "With the Chromium engine too, a page can no longer make macOS ask for your microphone before you allow it in Airc's own card.",
+    "action": "none",
+    "image": null
+  },
+  "Developer Tools open at the bottom of the page": {
+    "title": "DevTools at the bottom",
+    "detail": "With the Chromium engine, Developer Tools now open at the bottom of the page. A side you picked before stays.",
+    "action": "none",
+    "image": null
+  },
+  "The passkey note says why": {
+    "title": "Why a passkey is missing",
+    "detail": "When a page with the Safari engine asks for a passkey, Airc's note now says why it can't offer one yet and to sign in another way.",
+    "action": "none",
+    "image": null
+  },
+  "Interrupted swipes and slides keep their speed": {
+    "title": "Motion keeps its speed",
+    "detail": "Interrupting a Space swipe, ⌃→ or ⌘S mid-slide now bends from the current speed instead of snapping. A quick double swipe moves two Spaces.",
+    "action": "none",
+    "image": null
   }
 }

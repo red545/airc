@@ -1,17 +1,34 @@
-# Airc 0.1.69 public beta
+# Airc 0.1.70 public beta
 
 Airc is an Arc-style browser with a native macOS interface on Chromium 156.0.8078.109.
-This update keeps long Airc Agent runs readable, moves the agent bar to the bottom of the page, stops sites from
-making macOS ask for your microphone before Airc asks you (Safari engine), gives you a receipt after the agent pays,
-sends or posts, and makes the choices in Ask clearer. It includes everything from 0.1.68. The release manifest
-records the exact build, source and checksums.
+This update stops sites from making macOS ask for your microphone before Airc asks you with the Chromium engine too,
+opens Developer Tools at the bottom of the page, says why a passkey is missing on Safari-engine pages, and keeps
+interrupted swipes and slides at their speed. It includes everything from 0.1.69. The release manifest records the
+exact build, source and checksums.
 
 - **Mac:** Apple silicon only, macOS 14 or later. Tested on macOS 26.
 - **Installing:** open the signed, notarized DMG and drag Airc to Applications.
 - **Updates:** Stable checks automatically. Choose Nightly in Settings → General to try newer builds.
   Switching back never downgrades your data.
 
-## New since 0.1.68
+## New since 0.1.69
+
+- **Sites can no longer make macOS ask for your microphone before Airc asks you — now with the Chromium engine too.**
+  With the Chromium engine, a page or an ad in it could make macOS show "Airc would like to access the microphone" as
+  it loaded, before Airc asked you anything. Now Airc doesn't touch your microphone until you choose Allow in Airc's
+  own card, so macOS can only ask after that. The Safari engine got the same fix in 0.1.69.
+- **Developer Tools open at the bottom of the page.** With the Chromium engine, Developer Tools (right-click, then
+  Inspect) now open docked at the bottom of the page instead of on the right. If you already picked a side, Airc
+  keeps it; you can still move them from DevTools' ⋮ menu.
+- **The passkey note says why.** With the Safari engine, when a site asks for a passkey Airc can't offer yet, its
+  note now says why: Airc needs Apple's approval for passkeys there. Sign in another way, for example with your
+  password or your phone.
+- **Interrupted swipes and slides keep their speed.** When you swipe to another Space and swipe again, press ⌃→
+  again, or press ⌘S again while the sidebar is still sliding, the motion now bends from the speed it has instead of
+  stopping dead or snapping. A quick double swipe lands two Spaces on, and the floating sidebar turns back when the
+  pointer returns.
+
+## Included from 0.1.69
 
 - **Long agent runs stay readable.** While the Airc Agent works, the steps before each thing it writes fold into one
   line, such as "6 steps · Clicked ‘Compare’"; click it to see them. While steps are still coming, you see the last
@@ -1027,3 +1044,5 @@ Source: `d029dfcd70bcf5d8f0a93237d4d73fad5b934ad3`. Build: `202611280700`. Chann
 Source: `bc610d1c0cce03a03783cb25ae1fc12303cd5bd4`. Build: `202611290001`. Channel: stable. Engine: official.
 
 Source: `03118c7c3be2c95931fdc4a4fca83d306d2fbf75`. Build: `202611290904`. Channel: stable. Engine: official.
+
+Source: `a2f73629b504eaec9475ebdf41d8f7566e5ab405`. Build: `202611291446`. Channel: stable. Engine: official.

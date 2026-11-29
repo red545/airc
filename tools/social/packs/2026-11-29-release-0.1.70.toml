@@ -1,0 +1,25 @@
+# Airc 0.1.70 (lead, 2026-11-29). LIVE 15:52Z, public tag v0.1.70. Claims from its approved notes.
+slug = "2026-11-29-release-0.1.70"
+title = "Airc 0.1.70: no microphone prompt before Airc asks"
+kind = "release"
+since = "0.1.70"
+tag = ""
+summary = """
+One short text post: sites can no longer make macOS ask for your microphone before Airc asks you, on both engines.
+"""
+order = """
+1. The next free 10:30 UTC.
+"""
+checked = """
+- Notes: with the Chromium engine, a page or an ad could make macOS show "Airc would like to access the microphone" as
+  it loaded; now Airc doesn't touch the microphone until you choose Allow in Airc's own card. The Safari engine got the
+  same fix in 0.1.69. So "both engines" is true from 0.1.70.
+- Not posted: DevTools at the bottom (the queued 0.1.39 DevTools post already says bottom or side), passkey note,
+  swipe speed.
+"""
+
+[[post]]
+label = "No microphone prompt before Airc asks"
+text = """
+A site or an ad can no longer make macOS ask for your microphone before Airc asks you. Airc doesn't touch the mic until you choose Allow in its own card, with both the Chromium and Safari engines. Airc 0.1.70.
+"""
