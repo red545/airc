@@ -189,7 +189,7 @@ command-bar-connect-claude|Connect Claude|⌘T “connect claude”: Connect Cla
 agent-panel|Ask Airc|The Airc Agent panel (⌥⌘A) on a checkout: the task, its steps and “Pay on cornershop…?” saying what Airc will press and the basket'"'"'s total, with Deny and Allow Once, before anything is paid (synthetic shop, scripted model)
 agent-pane|Ask Airc, in the window|The Airc Agent at work in the main view: its page is the selected tab, full size, with a soft glow and the bar “Airc Agent is using this tab · Take over · Stop”; the pane beside it with one-line steps and the composer (synthetic shop, scripted model)
 agent-pane-dark|Ask Airc, dark|The same agent pane in dark mode
-agent-pane-approval|Waiting for your OK|The agent pane pinning “Pay on cornershop…?” above the composer with a picture of the button Airc will press, outlined, then Deny and Allow once, before anything is paid
+agent-pane-approval|Waiting for your OK|The agent pane pinning “Pay on cornershop…?” above the composer with Deny and Allow once, before anything is paid
 agent-pane-approval-dark|Waiting for your OK, dark|The same approval in dark mode
 agent-pane-receipt|A receipt, not a paragraph|Allowed to pay, the agent'"'"'s answer leads with a receipt: Paid on cornershop…, the order number, total and delivery date its answer names, and Open page / Copy (synthetic shop, scripted model)
 agent-pane-receipt-dark|A receipt, dark|The same receipt in a dark Space
@@ -199,9 +199,8 @@ agent-tasks-ask|Ask from the Command Bar|⌘T, then Tab: Ask mode with the chips
 agent-tasks-ask-dark|Ask from the Command Bar, dark|The same Ask mode and Recent tasks in a dark Space
 agent-task-view|A task, full width|A task in its own tab: the steps on a timeline (a search of your history with what it found, the page each step opened), the agent'"'"'s page floating live beside them, and the composer with its chips and Stop; the sidebar lists each task once, the running one with a spinner
 agent-task-view-dark|A task, full width, dark|The same task view in a dark Space
-agent-task-approval|Waiting for your OK, in the task|The task view asking “Pay on cornershop…?” above the composer, saying what Airc will press and the basket'"'"'s total, with a picture of that button outlined, Deny and Allow once, before anything is paid
+agent-task-approval|Waiting for your OK, in the task|The task view asking “Pay on cornershop…?” above the composer, saying what Airc will press and the basket'"'"'s total, with Deny and Allow once, before anything is paid
 agent-task-approval-dark|Waiting for your OK, in the task, dark|The same approval in a dark Space
-agent-task-replay|Step through a task|A finished task'"'"'s Step through over its task view: the page as it was at step 3 (“Opened …”), the step'"'"'s label, a strip of every step'"'"'s small picture, Previous and Next (synthetic sites, scripted model)
 agent-button|The Airc Agent button|The ✦ button in the sidebar'"'"'s toolbar row, with the one-time hint “Ask Airc to do things for you”
 agent-button-dark|The Airc Agent button, dark|The same button and hint in a dark Space
 agents-approval|Allow ‘Claude’ to use Airc?|The one-time question when a new app connects: the profiles it can use and who signed it

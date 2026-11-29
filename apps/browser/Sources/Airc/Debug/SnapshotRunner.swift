@@ -356,7 +356,6 @@ final class SnapshotRunner {
         case "agentpane2": agentPane2Scenario()   // the pane's Install…, Sign in… and Hand back on fake CLIs (AgentPane2Check.swift)
         case "agentlong": agentLongScenario()   // nosteplimit: no step limit by default, the optional cap, the end banner (AgentLongTaskCheck.swift)
         case "agentcopy": agentCopyScenario()   // agentuxreview #3–#8: step labels, needs you, plain errors, approval words, first run (AgentCopyCheck.swift)
-        case "agentreplay": agentReplayScenario()   // agentuxreview delights #2/#3: step through a task, the approval card's crop (AgentReplayCheck.swift)
         case "agenttasks": agentTasksScenario()   // asidepass: Ask mode, task view, sidebar task rows, Recent tasks (AgentTasksCheck.swift)
         case "agentrecall", "agentrecall-relaunch": agentRecallScenario(relaunch: script.hasSuffix("-relaunch"))   // history recall, task pictures across a relaunch (AgentRecallCheck.swift)
         case "agentlights": agentLightsScenario()   // the traffic lights stay clear and clickable while an outside agent works; the ✦ pill (AgentLightsCheck.swift)

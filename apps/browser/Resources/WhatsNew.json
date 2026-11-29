@@ -2,6 +2,35 @@
   "schema": 1,
   "releases": [
     {
+      "version": "0.1.70",
+      "highlights": [
+        {
+          "title": "Microphone: Chromium too",
+          "lead": "Sites can no longer make macOS ask for your microphone before Airc asks you — now with the Chromium engine too",
+          "detail": "With the Chromium engine too, a page can no longer make macOS ask for your microphone before you allow it in Airc's own card.",
+          "icon": "mic.slash"
+        },
+        {
+          "title": "DevTools at the bottom",
+          "lead": "Developer Tools open at the bottom of the page",
+          "detail": "With the Chromium engine, Developer Tools now open at the bottom of the page. A side you picked before stays.",
+          "icon": "hammer"
+        },
+        {
+          "title": "Why a passkey is missing",
+          "lead": "The passkey note says why",
+          "detail": "When a page with the Safari engine asks for a passkey, Airc's note now says why it can't offer one yet and to sign in another way.",
+          "icon": "person.badge.key"
+        },
+        {
+          "title": "Motion keeps its speed",
+          "lead": "Interrupted swipes and slides keep their speed",
+          "detail": "Interrupting a Space swipe, ⌃→ or ⌘S mid-slide now bends from the current speed instead of snapping. A quick double swipe moves two Spaces.",
+          "icon": "hand.draw"
+        }
+      ]
+    },
+    {
       "version": "0.1.69",
       "highlights": [
         {

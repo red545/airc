@@ -255,15 +255,6 @@ focus when it appears if the composer is empty). Typing in the composer and send
 once ("Not like that: …"). 5 minutes unanswered = Deny (agent.md), but the task then waits ("Denied after 5 minutes.
 Tell it how to go on.") instead of failing.
 
-**Approval picture (agentreplay, agentuxreview delight #2).** Before the card asks, `AgentBridge.approvalCrop` reads
-the frame of exactly what the call will press (the control under a click's point, climbed to its button or link as the
-risk probe does; for Return in a form, the form's submit button, else the focused field) and the page's view size in one
-evaluate, copies the agent's page (`watchFrame`, both engines), and crops the control with room around it (≥ ~300×120
-page pixels, kept inside the view) into its own small bitmap. The card shows it above its words (agentcopy's sentence and
-summary are unchanged) with the control outlined in amber. 0.8 s at most (else the card asks without it); nothing for an
-address or a control mostly outside the view. It lives only on the request (`AgentApprovalRequest.crop`): never on disk,
-never logged; the log line says only its size and how long it took.
-
 **Backend permission prompts.** Claude Code / Codex asking to run their own tools (shell, file edits) must not happen:
 agentcli restricts them to the Airc MCP tools. If a backend still sends a permission request, it's auto-denied and
 logged as a warning line; the person is never asked about tools Airc doesn't control.
@@ -285,21 +276,6 @@ a normal window today; the reverse move is new and needs a small change on both 
 
 **Stop.** Stop ■, Esc Esc, ⌘., the row's ⋯ › Stop, Watch's Stop. Stops at once (the backend kills or interrupts its
 turn), keeps everything done so far, and the task stays open for a follow-up ("Stopped by you").
-
-**Step through (agentreplay, agentuxreview delight #3).** A finished task's steps one at a time, each with a picture of
-its page and its label in the past tense ("Clicked ‘Compare’"), over the task view (▶ on a run's header, **Step through**
-under the answer, or on hover of its Recent tasks card, which opens the task view with it). ← → / Previous / Next / the
-strip of small pictures walk it; Esc closes. Pictures: `AgentTaskThumbs` copies the page as the next step starts (the
-next step's input waits for its target lookup, so the copy is asked for first; the model's thinking in between lets the
-page settle), once per page-changing step (click, type, key, scroll, drag, tab, a saved login); Opening steps keep their
-1.6 s copy, and the run's end copies the last one with the card. Reads, looks, finds, waits and history searches keep
-none and show the step before's (AgentReplay.frames, "page unchanged"); a change without a picture never shows an older
-one. Typed secrets: from a step typed into a password, card or code field (AgentRedaction's "(hidden)" caption) or a
-filled saved login, nothing of that page is copied (steps or card) until the agent opens another page; the step-through
-says "No picture: something private was typed on this page". Bounds: the store's caps (24 per task, the oldest steps
-first, 96 KB each, 24 MB in all), deleted with the task, never synced, nothing for a private window's task (it has no
-record); in memory at most 30 step pictures (≤ 720×450, ~1.3 MB decoded each), the oldest dropped first and read back
-from disk when shown; the strip draws only pictures already in memory. Nothing runs while no agent works.
 
 ## 7. Sidebar and history
 
@@ -451,13 +427,6 @@ The pane needs these from every backend (API, Claude Code, Codex), as one Swift 
   (fixture key and fixture page password absent). Real driver clicks for buttons; no Terminal launch in tests (the
   `.command` path is checked by its file content).
 - Snapshots for the marketing set: pane running (M1), approval (M2), first-run (M3 B), sidebar with task rows.
-- `--script agentreplay` (agentreplay, both engines, real input): a 9-step task on a fixture whose colour changes with
-  each page-changing step: 7 own pictures of the right colour, none for the wait and the read, ≤ the caps on disk and in
-  memory; Step through from the task view (real click), → through every step with its label and picture (real keys), →
-  at the end stays, ← back, Esc closes; from a Recent tasks card (hover + click); a typed password: no step or card
-  picture of that page in memory or on disk, the step-through says why; the approval card's crop: its frame equals the
-  Pay button's (read separately), the button's colour inside the outline and the page's around it, the on-screen
-  outline within 2 pt of the button in the picture, in the pane and the task view; idle CPU before and after.
 - AircKit unit tests: task store encode/decode and the never-stored rules, title shortening, row ordering by state.
 - `--script agentparallel` (agentparallel, both engines, real input; `AIRC_AGENTPARALLEL_ONLY=three,stop,approvals,
   windows,idle,queue,ratelimit`): FakeModelServer scripts per task (a marker in each prompt), one tally page per task;
