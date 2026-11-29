@@ -301,10 +301,12 @@ extension SnapshotRunner {
         }
         run { [self] in if c.siteControls == nil { c.toggleSiteControls() } }
         step { [self] done in
-            waitUntil({ self.c.siteControls?.model.boost != nil }, timeout: 2) {
+            // The switch's anchor is recorded at SwiftUI's next layout pass, after the model has the Boost.
+            waitUntil({ self.c.siteControls?.model.boost?.enabled == true && TestAnchors.frames["site.boostState"] != nil }, timeout: 3) {
                 let m = self.c.siteControls?.model
                 self.check(m?.boost?.enabled == true && TestAnchors.frames["site.boostState"] != nil,
-                           "boosts (\(tag)): Site Controls shows the site as Boosted, with a switch")
+                           "boosts (\(tag)): Site Controls shows the site as Boosted, with a switch (boost \(m?.boost.map { "\($0.enabled)" } ?? "nil"), "
+                           + "switch \(TestAnchors.frames["site.boostState"] != nil))")
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: done)
             }
         }

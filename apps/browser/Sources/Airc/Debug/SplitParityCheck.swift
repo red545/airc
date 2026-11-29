@@ -75,7 +75,13 @@ extension SnapshotRunner {
     /// hardware input for `idleNeeded` seconds, our window on the active Space and not covered, the screen unlocked.
     /// Waits up to `wait` seconds for that (less once a wait has run out this run). `then(nil)` when it holds, else the
     /// evidence for a FAIL-ENV.
+    ///
+    /// In a dedicated UI session (AIRC_UI_DEDICATED_SESSION=1: the UI-lock holder, e.g. the background suite, owns the
+    /// screen) the earlier cases' own UI-driver input (pointer parking, real clicks: HID events) is what keeps the HID
+    /// idle low, so 120 s would make every case right after one FAIL-ENV. There only a hand on the Mac *now* (the last
+    /// 5 s, as EventTests' inputBlocked) counts; screen lock, Space and occlusion are checked as before.
     func whenOwnerAway(idleNeeded: Double = 120, wait: Double = 10, _ then: @escaping (String?) -> Void) {
+        let idleNeeded = ProcessInfo.processInfo.environment["AIRC_UI_DEDICATED_SESSION"] == "1" ? min(idleNeeded, 5) : idleNeeded
         let deadline = Date().addingTimeInterval(Self.ownerAwayMissed ? 2 : wait)
         func evidence() -> String? {
             let idle = CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: CGEventType(rawValue: ~0)!)

@@ -218,6 +218,9 @@ extension SnapshotRunner {
                       let b = try? c.store.openTab(url: base + "/b.html", inSpace: work.id, activate: false, title: "Work") else {
                     return check(false, "prefs-\(pass)-write: two Spaces with a tab each")
                 }
+                // The read run can start hours later (the background suite yields between cases): Today tabs mustn't
+                // auto-archive in between (12 hours by default; the read run puts it back).
+                try? c.store.updateProfile(c.store.profile(ofSpace: c.currentSpaceID).id) { $0.archiveAfter = .never }
                 c.reloadAll(animated: false)
                 c.show(a.id, focus: false)
                 let w2 = app.openNewWindow(from: c, spaceID: work.id, tab: .id(b.id), commandBar: false)
@@ -277,6 +280,7 @@ extension SnapshotRunner {
             // Leave the data as a first launch would find it.
             AppPersonalization.update { $0.appIcon = .holographic }
             app.settings.values.startupWindows = .lastSession
+            for id in app.store.state.profiles.keys { try? app.store.updateProfile(id) { $0.archiveAfter = .default } }
         }
         capture("prefs-\(pass)-read")
     }

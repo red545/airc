@@ -954,7 +954,12 @@ extension LittleArcController: PromptHost {
         return store.profile(pid)?.name
     }
     func promptOwns(_ page: EngineTab) -> Bool { page === self.page }
-    func promptToast(_ text: String) { toast.show(text, palette: palette, in: card.frame) }
+    /// A window that just opened (the global shortcut's) has no layout pass yet, and the toast never lands without a
+    /// card: lay the card out first, so a note right after opening (P06b's "allow Accessibility") is shown.
+    func promptToast(_ text: String) {
+        if card.frame.width < 120 || card.frame.height < 60 { layout() }
+        toast.show(text, palette: palette, in: card.frame)
+    }
 }
 
 extension NSWindow {

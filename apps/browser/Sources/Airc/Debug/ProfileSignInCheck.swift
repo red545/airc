@@ -56,6 +56,22 @@ extension SnapshotRunner {
         signInFind(c.pageView(for: spaceID), AircSignInCardView.self)
     }
 
+    /// The answer changes the store, whose reload takes the card's row out with a 0.1 s fade (SpacePage.render): the
+    /// row has left the page's rows at once, its view leaves the page when the fade ends. Wait for that (up to 1 s).
+    func signInCardGone(_ spaceID: @escaping () -> String) {
+        step { [self] done in
+            waitUntil({ MainActor.assumeIsolated { self.signInCard(spaceID()) == nil } }, timeout: 1) { done() }
+        }
+    }
+
+    /// What "removes the card" saw: the profile's state, whether the Space's model still asks for the card, and the
+    /// card view (with its row's place) if one is still in the page.
+    @MainActor func signInCardState(_ profileID: String, _ spaceID: String) -> String {
+        let row = signInCard(spaceID).flatMap { v in sequence(first: v as NSView, next: { $0.superview }).first { $0 is SidebarRowView } }
+        return "state \(c.store.profile(profileID).map { "\($0.signInState)" } ?? "nil"), model \(c.showsSignInCard(spaceID: spaceID)), "
+            + "view \(row.map { "hidden \($0.isHiddenOrHasHiddenAncestor) alpha \($0.alphaValue) y \(Int($0.frame.minY))" } ?? (signInCard(spaceID) == nil ? "none" : "no row"))"
+    }
+
     /// The card button's centre in window points: from the hosting view's accessibility tree, else from the card's
     /// layout (AircSidebarCard: 12/10 pt insets, the ✕ 7 pt in from the top right).
     @MainActor func signInButtonPoint(_ card: AircSignInCardView, _ title: String) -> (NSPoint, String)? {
@@ -285,10 +301,11 @@ extension SnapshotRunner {
             guard let email = k.signIn else {
                 // ✕ before signing in: gone for good.
                 signInPress(tag, sid, "Dismiss")
+                signInCardGone(sid)
                 profileSignInMain { [self] in
                     c.reloadAll(animated: false)
                     check(c.store.profile(pid())?.signInState == .dismissed && !c.showsSignInCard(spaceID: sid()) && signInCard(sid()) == nil,
-                          "profilesignin \(tag): ✕ removes the card")
+                          "profilesignin \(tag): ✕ removes the card (\(signInCardState(pid(), sid())))")
                     try? c.store.receiveGoogleSignIn(pid(), account: GoogleAccount(name: "Late", email: "late@example.com"), index: 0)
                     c.reloadAll(animated: false)
                     check(c.store.profile(pid())?.signInState == .dismissed && c.store.profile(pid())?.googleAccount == nil
@@ -352,12 +369,13 @@ extension SnapshotRunner {
                 check(c.store.favorites(ofProfile: pid()).isEmpty, "profilesignin \(tag): nothing is pinned before an answer")
             }
             signInPress(tag, sid, k.answer)
+            signInCardGone(sid)
             profileSignInMain { [self] in
                 c.reloadAll(animated: false)
                 let added = k.answer == AircSignInCopy.add
                 check(!c.showsSignInCard(spaceID: sid()) && signInCard(sid()) == nil
                       && c.store.profile(pid())?.signInState == (added ? .added : .declined),
-                      "profilesignin \(tag): \(k.answer) removes the card")
+                      "profilesignin \(tag): \(k.answer) removes the card (\(signInCardState(pid(), sid())))")
                 let urls = c.store.favorites(ofProfile: pid()).compactMap(\.savedURL)
                 let want = added ? GoogleSuggestedFavorites.sites.map { GoogleSuggestedFavorites.url($0, email: email, index: k.index) } : []
                 check(urls == want, "profilesignin \(tag): \(added ? "Add pins Gmail, Calendar and Drive as u/\(k.index)" : "Skip pins nothing") (\(urls))")

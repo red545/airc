@@ -155,6 +155,11 @@ extension SnapshotRunner {
         // Real input (AIRC_REAL_KEYS=1, a dedicated session under the UI lock): a scripted run never activates the app,
         // so the check does, and records FAIL-ENV with the evidence when the window still isn't key.
         var realInput = false
+        // A right click that comes through after D gave up (a loaded Mac: both tries' menus can arrive late) must not
+        // leave a native menu tracking: its nested loop would hold the quit until the watchdog. Cancelled up to the quit
+        // (the observer lives as long as this test process).
+        var dOver = false
+        var nativeMenus: [NSMenu] = []
         step { [self] done in
             guard UIDriverClient.available else { return done() }
             NSApp.activate(ignoringOtherApps: true)
@@ -186,7 +191,14 @@ extension SnapshotRunner {
                 #if canImport(AircCore)
                 if let cr = tab as? ChromiumTab, let engine = self.app?.engine as? ChromiumEngine {
                     var seen = false
+                    _ = NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: .main) { note in
+                        // The hook answers the first menu without showing it; any native one after that is a late duplicate.
+                        guard let menu = note.object as? NSMenu else { return }
+                        guard seen || dOver else { return nativeMenus.append(menu) }
+                        DispatchQueue.main.async { menu.cancelTracking() }
+                    }
                     cr.testPageMenu = { menu in
+                        if dOver { return nil }
                         seen = true
                         let items = menu["items"] as? [[String: Any]] ?? []
                         let labels = items.compactMap { $0["label"] as? String }
@@ -205,9 +217,16 @@ extension SnapshotRunner {
                     // One retry: the first right click can land before the page takes input.
                     func rightClick(_ attempt: Int) {
                         click("mousePressed") { click("mouseReleased") {
-                            self.waitUntil({ seen }, timeout: 4) {
+                            self.waitUntil({ seen }, timeout: 8) {
                                 if !seen && attempt == 1 { self.note("\(tag) D: no menu on the first right click, retrying"); return rightClick(2) }
                                 self.check(seen, "\(tag) D: the native menu opened (attempt \(attempt))")
+                                if !seen {
+                                    // No hook answered: a menu on screen means the engine's test hook is off (the
+                                    // scratch gate: <data>/Chromium must exist at launch). Close it, or the quit waits.
+                                    dOver = true
+                                    self.note("\(tag) D: native menus on screen without the hook: \(nativeMenus.count)")
+                                    nativeMenus.forEach { $0.cancelTracking() }
+                                }
                                 seen ? after() : done()
                             }
                         } }
@@ -358,16 +377,19 @@ extension SnapshotRunner {
             if case .success(let s) = settings.values.siteSearch.add(name: "Loopback Find", keyword: "lf",
                                                                      template: "http://127.0.0.1:\(port)/find?q=%s", to: home) {
                 settings.values.siteSearch.setDefault(s.id, for: home)
+                // The main window's menu leads with Copy Quote Link for a selection (C06); the search item replaces the engine's.
                 let items = c.tab(c.engineTab(for: selTab)!, pageMenu: ["selection": "a&b"])
-                let url = SelectionSearchMenu.query(fromID: items.first?["id"] ?? "").flatMap { SelectionSearch.url($0, search: c.store.profile(home)!.defaultSearch) }
-                check(items.first?["title"] == "Search Loopback Find for “a&b”" && url?.absoluteString == "http://127.0.0.1:\(port)/find?q=a%26b",
-                      "\(tag) G: with a site search the default, the menu searches it (\(items.first?["title"] ?? "-"), \(url?.absoluteString ?? "-"))")
+                let search = items.first { $0["replaces"] == "search" }
+                let url = SelectionSearchMenu.query(fromID: search?["id"] ?? "").flatMap { SelectionSearch.url($0, search: c.store.profile(home)!.defaultSearch) }
+                check(search?["title"] == "Search Loopback Find for “a&b”" && url?.absoluteString == "http://127.0.0.1:\(port)/find?q=a%26b",
+                      "\(tag) G: with a site search the default, the menu searches it (\(search?["title"] ?? "-"), \(url?.absoluteString ?? "-"); menu \(items.compactMap { $0["title"] }))")
                 check(c.commandBarSuggestions == nil, "\(tag) G: and the Command Bar asks no engine for suggestions")
                 settings.values.siteSearch.remove(s.id, from: home)
             }
         }
 
         run { [self] in
+            dOver = true
             SearchEngineStandIn.origin = nil
             server?.stop()
             note("\(tag): done")

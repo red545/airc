@@ -507,12 +507,9 @@ if [[ -n "$SNAPSHOTS" ]]; then
     fi
     launch --script boostsplus --ephemeral --data-dir "$home/BoostsPlus" "--host-resolver-rules=MAP example.com 127.0.0.1" --disable-features=HttpsUpgrades
     # BST-1: Boosts on loopback pages (BoostsCheck.swift): no flash, Zap, other sites untouched, custom JS on its site only.
-    # On Chromium, two tenants of duckdns.org (a private public suffix) are loopback too, by the engine's resolver rule.
-    if [[ $engine == chromium ]]; then
-      launch --script boosts --ephemeral --data-dir "$home/Boosts" "--host-resolver-rules=MAP *.duckdns.org 127.0.0.1"
-    else
-      launch --script boosts --ephemeral --data-dir "$home/Boosts"
-    fi
+    # Two tenants of duckdns.org (a private public suffix) are loopback too, by the resolver rule (WebKit: the test
+    # build's loopback proxy applies it since wkfixturehosts; without it their https tries count as fixture leaks).
+    launch --script boosts --ephemeral --data-dir "$home/Boosts" "--host-resolver-rules=MAP *.duckdns.org 127.0.0.1"
     # BST-3: frames, @import, the size as the page's zoom on a 100vh layout, links, updates, Try It On and the gallery
     # (BoostsTwoCheck.swift). On Chromium a registrable domain is loopback by the resolver rule, and Boost links never resolve.
     if [[ $engine == chromium ]]; then

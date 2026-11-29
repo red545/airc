@@ -361,10 +361,18 @@ extension SnapshotRunner {
         }
         step { [self] done in
             guard serviceTook else { return done() }
-            page()?.evaluate("document.getElementById('name').value") { v in
-                self.check((v as? String) == "Hello from a service world FOUND", "parityk05 (\(tag)): …into the field (\(v ?? "nil"))")
-                done()
+            // Chromium inserts the service's text through the renderer, after readSelection returns: poll (up to 3 s).
+            let want = "Hello from a service world FOUND", deadline = Date().addingTimeInterval(3)
+            func poll() {
+                page()?.evaluate("document.getElementById('name').value") { v in
+                    if (v as? String) != want, Date() < deadline {
+                        return DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { poll() }
+                    }
+                    self.check((v as? String) == want, "parityk05 (\(tag)): …into the field (\(v ?? "nil"))")
+                    done()
+                }
             }
+            poll()
         }
 
         run {
