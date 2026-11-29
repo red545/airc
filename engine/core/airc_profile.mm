@@ -29,6 +29,7 @@
 #include "components/autofill/core/common/autofill_prefs.h"
 #include "components/password_manager/core/common/password_manager_pref_names.h"
 #include "components/prefs/pref_service.h"
+#include "components/prefs/scoped_user_pref_update.h"
 #include "content/public/browser/browsing_data_remover.h"
 #include "content/public/browser/spare_render_process_host_manager.h"
 #include "extensions/browser/extension_registry.h"
@@ -193,6 +194,30 @@ bool IsProfileDeleting(const Profile* profile) {
   BOOL _offTheRecord;
 }
 
+namespace {
+// Airc's default: DevTools dock at the bottom of the page. Chrome's frontend starts a profile that never
+// chose a side on the right ("currentDockState" defaults to "right"), so a regular profile with no side in either of
+// DevTools' preference dictionaries gets "bottom" once. A side the person picks (⋮ › Dock side, ⌘⇧D) is theirs and
+// stays. Off-the-record profiles read their original profile's.
+void SeedDevToolsDockSide(Profile* profile) {
+  if (profile->IsOffTheRecord()) {
+    return;
+  }
+  PrefService* prefs = profile->GetPrefs();
+  if (!prefs->FindPreference(prefs::kDevToolsPreferences)) {
+    return;
+  }
+  for (const char* name : {prefs::kDevToolsPreferences, prefs::kDevToolsSyncedPreferencesSyncEnabled,
+                           prefs::kDevToolsSyncedPreferencesSyncDisabled}) {
+    if (prefs->FindPreference(name) && prefs->GetDict(name).FindString("currentDockState")) {
+      return;  // The person's side (or one seeded before).
+    }
+  }
+  ScopedDictPrefUpdate update(prefs, prefs::kDevToolsPreferences);
+  update->Set("currentDockState", "\"bottom\"");  // DevTools keeps every value as a JSON string.
+}
+}  // namespace
+
 + (AircProfile*)wrapperFor:(Profile*)profile {
   if (!profile || airc::IsProfileDying(profile)) {
     return nil;
@@ -205,6 +230,7 @@ bool IsProfileDeleting(const Profile* profile) {
     wrapper->_name = NS(profile->GetBaseName().value());
     wrapper->_path = NS(profile->GetPath().value());
     wrapper->_observer = std::make_unique<ProfileGoneObserver>(profile, wrapper);
+    SeedDevToolsDockSide(profile);
   }
   return wrapper;
 }

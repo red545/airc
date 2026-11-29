@@ -35,7 +35,7 @@ the private page itself. The Command Bar finds each by name.
 ## Developer Tools in the window
 
 Developer Tools open **docked in the window you're inspecting**, beside the page in its card, as in Chrome: at the
-bottom or the right, with every panel (Elements, Console, Sources, Network, Performance, Memory, Application, Security,
+bottom until you pick another side, with every panel (Elements, Console, Sources, Network, Performance, Memory, Application, Security,
 Lighthouse). Panels that don't fit go under the tab strip's **»**.
 
 - **⌥⌘I** opens or closes them, **⌥⌘J** opens the Console, **⌥⌘C** picks an element on the page. Right-click (or

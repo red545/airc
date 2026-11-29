@@ -395,10 +395,7 @@ final class DevToolsDockCheck {
         check(opened && l.sameHost && l.tools == l.host && ["right", "bottom", "left"].contains(l.side),
               "context-menu Inspect docks DevTools in the page's own window (\(l.side))")
         check(NSApp.windows.filter({ $0.isVisible && $0.title == "Developer Tools" }).isEmpty, "no separate Developer Tools window")
-        // A new profile (this run's scratch data) has no side yet. Chrome's frontend starts on the right; the bottom
-        // default needs the engine to seed the profile's DevTools side (artifacts/devtoolsdock, engine ASK), so this
-        // is a note until that engine is linked.
-        note("devtools \(engine): a new profile's first side: \(l.side)")
+        check(l.side == "bottom", "a new profile's DevTools open at the bottom (\(l.side))")
         await sleep(0.8)
         let p = await panelState()
         let picked = await element(".elements-disclosure li.selected")

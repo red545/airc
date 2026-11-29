@@ -29,6 +29,7 @@ import agentPoster from "../assets/agent/poster.png";
 import cropButton from "../assets/agent/crop-button.png";
 import cropLive from "../assets/agent/crop-live.png";
 import cropApproval from "../assets/agent/crop-approval.png";
+import agentDemo from "../data/agent-demo.json";
 
 // What works: the manifest (src/data/features.json) joined with the latest nightly run (src/data/status.json, written by
 // scripts/sync-status.mjs). A feature with a passing check shows as passing; one with no check yet says so.
@@ -44,42 +45,30 @@ const chromiumMajor = status.chromium.split(".")[0];
 const agentsOn = await agentsShown();
 const followOn = await followAlongShown();
 const remoteOn = await remoteShown();
-// The Airc Agent: a recording of the real app (artifacts aidemo7: the agent in the main view, re-taken on 0.1.68 (cfc498f2), on Steepwell, the
-// made-up shop in tools/agent-demo-shop).
-const agentVideo = {
-  width: 1600,
-  height: 1000,
-  seconds: 42.4,
-  alt: "A recording of Airc on a made-up coffee shop: ⌘T opens the Command Bar, Ask is picked, and the task “Compare the Pour and Rapid kettles and buy the better one for pour over coffee. Ask me before you pay.” is typed. The task’s page opens as a tab in Today, with a glow and the bar “Codex is using this tab · Take over · Stop”, while the pane beside it lists each step. The agent searches the shop and puts both kettles side by side; the pointer rests on Take over and Stop. It says why the Pour is better for pour-over, adds it to the bag and goes to payment. At Pay, Airc stops and asks in the pane, saying it will press “Pay €79.00” for the Pour gooseneck kettle, total €79.00. Allow once is clicked, the order is placed and the agent says what it bought and why.",
-};
-// Where each part of the recording starts, in seconds (aidemo7's chapters.json, homepage cut).
-const agentChapters = [
-  { at: 0, label: "Ask from ⌘T" },
-  { at: 5.3, label: "Say what you need" },
-  { at: 9.0, label: "It works in your tab" },
-  { at: 19.0, label: "Take over any time" },
-  { at: 29.9, label: "It asks before it pays" },
-  { at: 36.9, label: "Done" },
-];
+// The Airc Agent: a recording of the real app on Steepwell, the made-up shop in tools/agent-demo-shop. Length, chapters
+// and alt texts come with the recording from infra/marketing/agent-demo/retake.sh (post.py writes src/data/agent-demo.json).
+const agentVideo = { width: agentDemo.width, height: agentDemo.height, seconds: agentDemo.seconds, alt: agentDemo.alt };
+// Where each part of the recording starts, in seconds (homepage cut).
+const agentChapters = agentDemo.chapters;
 const agentPoints = [
   {
     key: "button",
     img: cropButton,
-    alt: "Airc's Command Bar in Ask mode, with the ✦ and the task being typed: “Compare the Pour and Rapid kettle…”.",
+    alt: agentDemo.points.button,
     title: "Ask from anywhere.",
     body: "Press ⌘T and pick Ask, or click ✦ next to Back and Forward. Use your ChatGPT subscription through Codex, or your own Claude Code. An API key works too.",
   },
   {
     key: "live",
     img: cropLive,
-    alt: "The agent's tab in Airc's main view: the made-up shop's two kettles side by side, with a soft glow around the page and the bar “Codex is using this tab · Take over · Stop” at its top.",
+    alt: agentDemo.points.live,
     title: "Works in your tab.",
     body: "The task's page opens as a tab in your window, with a glow and a bar. Take over any time, or stop it. Switch away and it keeps going.",
   },
   {
     key: "ask",
     img: cropApproval,
-    alt: "Airc's question in the pane: “Pay on steepwell.aircbrowser.com?”, then “Airc will press “Pay €79.00”.” and “Pour gooseneck kettle · Total €79.00”, with Deny and Allow once.",
+    alt: agentDemo.points.ask,
     title: "Asks before it pays.",
     body: "Paying, sending, posting and deleting wait for your OK. Allow it once, or press Esc to deny.",
   },

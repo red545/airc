@@ -326,5 +326,9 @@
   "content/browser/renderer_host/render_widget_host_view_mac.mm": {
     "before": "17b9ac1271936dc3dcc2840544c556edf680cd5c54642115c5c8c24fd6b650df",
     "after": "14ecbd7dfbdb11dc5643cb1a53e05e552a5f482e032b25afbd52557ef83fe826"
+  },
+  "content/browser/renderer_host/media/media_devices_dispatcher_host.cc": {
+    "before": "d413bc1069ee4862fd6838f1af605ed15762a637b9562f19e392db48773cbb57",
+    "after": "a8f43fbb96d6157e9e3a7119bb62d6713eda7c5914acd7e52e5f2ed27560b62d"
   }
 }

@@ -1,0 +1,42 @@
+--- a/content/browser/renderer_host/media/media_devices_dispatcher_host.cc
++++ b/content/browser/renderer_host/media/media_devices_dispatcher_host.cc
+@@ -799,14 +799,31 @@
+     return;
+   }
+ 
+-  num_pending_audio_input_parameters_ =
+-      current_audio_input_capabilities_.size();
+-  for (size_t i = 0; i < num_pending_audio_input_parameters_; ++i) {
+-    media_stream_manager_->audio_system()->GetInputStreamParameters(
+-        current_audio_input_capabilities_[i].device_id,
+-        base::BindOnce(&MediaDevicesDispatcherHost::GotAudioInputParameters,
+-                       weak_factory_.GetWeakPtr(), i));
+-  }
++  // Airc (micprompt): no input device is read before the frame may use the
++  // microphone. On macOS 26 reading them makes coreaudiod show the system
++  // microphone prompt, before the site's own permission prompt. Unallowed
++  // frames get what the fake-device path gets.
++  MediaDevicesPermissionChecker().CheckPermission(
++      MediaDeviceType::kMediaAudioInput, render_frame_host_id_,
++      base::BindOnce(
++          [](base::WeakPtr<MediaDevicesDispatcherHost> self, bool allowed) {
++            if (!self) {
++              return;
++            }
++            if (!allowed) {
++              self->FinalizeGetAudioInputCapabilities();
++              return;
++            }
++            self->num_pending_audio_input_parameters_ =
++                self->current_audio_input_capabilities_.size();
++            for (size_t i = 0; i < self->num_pending_audio_input_parameters_; ++i) {
++              self->media_stream_manager_->audio_system()->GetInputStreamParameters(
++                  self->current_audio_input_capabilities_[i].device_id,
++                  base::BindOnce(&MediaDevicesDispatcherHost::GotAudioInputParameters,
++                                 self->weak_factory_.GetWeakPtr(), i));
++            }
++          },
++          weak_factory_.GetWeakPtr()));
+ }
+ 
+ void MediaDevicesDispatcherHost::GotAudioInputParameters(

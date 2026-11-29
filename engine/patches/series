@@ -175,3 +175,5 @@
 # FILE content/browser/renderer_host/browser_compositor_view_mac.mm | On a hide of an opted-in view, the RecyclableCompositorMac is suspended and destroyed 250 ms later instead of at once, so its CAContext keeps the last frame until the new view's CALayerHost exists (the agent pane's live card mirrors the old context until then); held ones are cleared at shutdown. | Seam: stock destroys the compositor in TransitionToState; no delegate or observer can defer it.
 # FILE content/browser/renderer_host/render_widget_host_view_mac.mm | WasOccluded asks g_airc_holds_frames_on_hide (Airc core: AircTab.holdsFramesOnHide on the page's WebContents) before hiding. | Seam: RenderWidgetHostViewMac has no embedder hook at hide.
 042-hidden-frame-hold.patch
+# FILE content/browser/renderer_host/media/media_devices_dispatcher_host.cc | Do not read microphone input parameters before the frame has permission: on macOS this can raise a system prompt before site consent. | Seam: capability enumeration reads audio parameters privately before the embedder permission request; use the existing frame permission checker.
+043-media-input-consent.patch
