@@ -49,18 +49,37 @@ without you.
 uses it after Touch ID or your password. Each profile has its own passkeys, and deleting a profile deletes them. They
 don't sync to your other Macs.
 
-**Not yet:** passkeys in iCloud Keychain (Apple Passwords). Airc needs Apple's permission for that first.
-Until then, a passkey on your iPhone works through **Use a phone or tablet** in the same window: scan the code with the
-phone. It uses Bluetooth.
+**Passkeys you already have in Apple Passwords (iCloud Keychain).** Airc can't use these yet. macOS shares them only
+with browsers Apple has approved for it (Chrome is), and Airc doesn't have that approval yet. That's why a site such as
+Google offers **Use your phone or tablet** and a QR code instead of your Mac's passkey. Until then you have three ways
+in:
+
+- **Make a passkey in Airc once.** Sign in to the site another way, then add a passkey in Airc. For Google:
+  **myaccount.google.com › Security › Passkeys › Create a passkey**, then choose **Your Airc profile** and use Touch ID.
+  Next time Google offers that passkey with Touch ID. It's a second passkey for the same account, kept in this Airc
+  profile; your Apple Passwords one stays as it is.
+- **Use your iPhone.** Choose **Use your phone or tablet** and scan the code with the iPhone's camera. The iPhone uses
+  its Apple Passwords passkey and Face ID. The Mac and the iPhone talk over Bluetooth, so keep it on.
+- **Use 1Password** if your passkeys are there (below).
+
+When Apple approves Airc, an update adds **iCloud Keychain** to the same window, and you can pick your Apple Passwords
+passkeys with Touch ID.
+
+**Passkeys in 1Password.** Install the 1Password extension in Airc and sign in to it
+([extensions.md](extensions.md), "1Password"). 1Password then answers the site's passkey request itself, before Airc's
+window: its card says **Sign in with a passkey**, and you unlock it with Touch ID once you've connected the 1Password
+app (**1Password › Settings › Browser › Add Browser…**, choose Airc). **Use a security key or another passkey** on that
+card hands the request to Airc's window. This needs no Apple approval.
 
 ## On the WebKit engine
 
 Chrome extensions need the Chromium engine. On WebKit the step says so, and only **Airc's own** and **Not now** do
 anything.
 
-Passkeys don't work in WebKit pages yet: macOS gives them only to browsers Apple has approved. Sites see no passkey
-support there and offer their other ways to sign in. In Airc-Chromium that includes the streaming sites that play in
-WebKit pages ([protected-media.md](protected-media.md)).
+Passkeys don't work in WebKit pages yet: macOS gives them only to browsers Apple has approved, and Airc doesn't have
+that approval yet (see "Passkeys" above). Sites see no passkey support there and offer their other ways to sign in; when
+a page asks anyway, Airc says **Passkeys aren't available on this page yet**. In Airc-Chromium that includes the
+streaming sites that play in WebKit pages ([protected-media.md](protected-media.md)).
 
 ## Privacy
 

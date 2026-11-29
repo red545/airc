@@ -18,6 +18,8 @@ final class BlockedPopupNotice {
     private var passkeyObserver: NSObjectProtocol?
     private var lastPasskeyNotice: [ObjectIdentifier: Date] = [:]
     static let passkeyText = "Passkeys aren’t available on this page yet"
+    /// Why, in a few words: macOS gives passkeys to WebKit pages only in browsers Apple has approved (WebKitPasskeyNotice).
+    static let passkeyDetail = "Airc needs Apple’s approval for passkeys here. Sign in another way."
 
     func start() {
         guard observer == nil else { return }
@@ -28,7 +30,7 @@ final class BlockedPopupNotice {
             let key = ObjectIdentifier(tab)
             if let last = self.lastPasskeyNotice[key], Date().timeIntervalSince(last) < 10 { return }
             self.lastPasskeyNotice[key] = Date()
-            self.show(Self.passkeyText, detail: "Use another way to sign in", action: nil, for: tab, evenWithIndicator: true)
+            self.show(Self.passkeyText, detail: Self.passkeyDetail, action: nil, for: tab, evenWithIndicator: true)
         }
         _ = SiteControlsCenter.shared   // the engine reports blocked pop-ups once the center exists
         observer = NotificationCenter.default.addObserver(forName: SiteControlsCenter.didChange, object: nil, queue: .main) { [weak self] n in

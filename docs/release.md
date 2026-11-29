@@ -97,6 +97,11 @@ and passes its path via `--ed-key-file`. Overrides: `SPARKLE_ROOT` and
    [the passkeys setup](../engine/PASSKEYS.md#icloud-keychain-owner-step), then regenerate the profile.
    The signer adds `com.apple.developer.web-browser.public-key-credential` only if that profile grants `true`.
    `passkeys-template.entitlements.plist` is documentation, not an automatic entitlement grant.
+   Who asks: the membership's **Account Holder** (Apple's capability-request help names only that role; on an
+   individual membership that's its one member). Before and after the profile changes, run
+   `scripts/release/passkeys-dryrun.sh` on the build Mac with the signing config sourced: it signs a scratch app
+   with the public bundle ID three ways (a fake copy of the profile that grants the capability, the real profile,
+   and a hand-made extra) and expects: main app only, absent, refused. It never launches or ships the scratch app.
    Manual `AIRC_PASSKEY_ENTITLEMENTS` extras must also fit the embedded profile; ad-hoc use is refused.
 5. Select hosting and authorize public launch separately. The planned production
    feed is not live. Use a private HTTPS feed override until launch.
