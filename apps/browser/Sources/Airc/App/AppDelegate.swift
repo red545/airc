@@ -255,6 +255,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
         }
+        CaptureConsent.install()   // before any page: WebKit's macOS camera/microphone requests wait for Airc's card
         promptCenter = PromptCenter(engine: engine)
         BlockedPopupNotice.shared.start()   // a blocked pop-up where the address field's icon can't be seen
         installLinkRouter()

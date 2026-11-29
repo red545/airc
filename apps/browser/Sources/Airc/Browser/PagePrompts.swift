@@ -667,6 +667,8 @@ final class PromptCenter {
     init(engine: BrowserEngine) {
         // WebKit pages (the WebKit engine, and the Chromium build's protected-media pages) ask for app links here too.
         WebKitExternalApps.request = { [weak self] page, prompt in self?.deliver(prompt, page: page, attempt: 0) }
+        // WebKit pages' camera and microphone (CaptureConsent.swift): Airc's card before macOS's prompt.
+        CaptureConsent.request = { [weak self] page, prompt in self?.deliver(prompt, page: page, attempt: 0) }
         #if canImport(AircCore)
         guard let chromium = engine as? ChromiumEngine else { return }
         chromium.externalAppRequested = { [weak self] page, request in
@@ -742,6 +744,9 @@ final class PromptCenter {
         #if AIRC_TESTING
         answered.append((prompt.label, answer))
         #endif
+        if case .permission(let p) = prompt, CaptureConsent.owns(p.id) {
+            return CaptureConsent.resolve(p.id, answer: answer)
+        }
         if case .externalApp(let e) = prompt {
             var open = false, remember = false
             if case .open(let r) = answer { open = true; remember = r && e.canRemember }

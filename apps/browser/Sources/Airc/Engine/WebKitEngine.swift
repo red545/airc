@@ -117,6 +117,10 @@ final class WebKitProfile: EngineProfile {
         self.dataStore = dataStore
         self.privateSession = privateSession
         icons = privateSession ? FaviconCache(memoryOnly: true) : .shared
+        // micprompt: first, so every other wrapper (the media bridge binds getUserMedia) calls through it.
+        userContent.addUserScript(WKUserScript(source: CaptureConsent.askScript, injectionTime: .atDocumentStart,
+                                               forMainFrameOnly: false))
+        userContent.add(router, name: CaptureConsent.messageName)
         userContent.addUserScript(WKUserScript(source: Self.keysScript, injectionTime: .atDocumentStart,
                                                forMainFrameOnly: false))
         userContent.add(router, name: "aircKeys")
@@ -280,6 +284,10 @@ final class ScriptRouter: NSObject, WKScriptMessageHandler {
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         guard let wv = message.webView, let tab = tabs.object(forKey: wv) else { return }
+        if message.name == CaptureConsent.messageName, let raw = message.body as? String, let kind = CaptureConsent.Kind(rawValue: raw),
+           let origin = CaptureConsent.origin(of: message.frameInfo.securityOrigin) {
+            CaptureConsent.pageAsked(kind, tab: tab, origin: origin)
+        }
         if message.name == "aircAudio", let playing = message.body as? Bool {
             tab.setAudible(playing)
         }
@@ -1037,6 +1045,12 @@ final class WebKitTab: NSObject, EngineTab, WKNavigationDelegate, WKUIDelegate {
         } else {
             completionHandler(false)
         }
+    }
+
+    /// Camera and microphone: Airc's card (CaptureConsent.swift), never WebKit's own alert.
+    func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin, initiatedByFrame frame: WKFrameInfo,
+                 type: WKMediaCaptureType, decisionHandler: @escaping (WKPermissionDecision) -> Void) {
+        CaptureConsent.decide(tab: isClosed ? nil : self, frame: frame, type: type, decisionHandler)
     }
 
     func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,

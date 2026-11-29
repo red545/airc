@@ -73,3 +73,69 @@ index 2d47c020..3844e6cb 100644
    return wrapper;
  }
 ```
+
+## No audio input device is read before the microphone is allowed (micprompt, 2026-11-29)
+
+Why (privacy): getUserMedia({audio}) asks the browser for every audio input device's capabilities **before** the
+permission prompt (Blink's UserMediaProcessor → MediaDevicesDispatcherHost::GetAudioInputCapabilities), and the
+browser reads each device's input stream parameters in the audio service (AudioManagerMac::GetInputStreamParameters:
+channels, sample rate, noise reduction, echo cancellation). On the build Mac (macOS 26.6) that put **macOS's own
+microphone prompt** up (tccd AUTHREQ_PROMPTING, requested by coreaudiod) 100 ms after a synthetic page called
+getUserMedia on load, before Airc's site card, which never showed: the page's request hung behind the system prompt
+(micprompt, run mp-c-after, 2026-11-29T01:06:25Z; the bg suite's showcase on techcrunch.com, 2026-11-28T10:51:26Z, was
+the same). It shows once per new build (a later launch of the same binary didn't), so it is in every release. Chromium
+already skips the reads with `--use-fake-device-for-media-stream` (the reason the checks never saw it).
+
+What: in MediaDevicesDispatcherHost::GotAudioInputEnumeration, read the parameters only when the frame may already use
+the microphone (MediaDevicesPermissionChecker, the check enumerateDevices uses for labels); otherwise answer with
+UnavailableDeviceParams, exactly what the fake-device path answers. After the person allows the site, the stream
+opens the device as before (its parameters are read then). Constraint processing for a not-yet-allowed site sees
+unknown parameters (Blink's defaults), as with fake devices.
+
+After the relink, in the same change: `--script micprompt` on Chromium must stay green on a **fresh** build (the prompt
+shows on a build's first launch: run it right after the relink, first launch of the new bundle), and
+infra/micprobe/run.sh must report "macOS prompts for this build: 0".
+
+```diff
+--- a/content/browser/renderer_host/media/media_devices_dispatcher_host.cc
++++ b/content/browser/renderer_host/media/media_devices_dispatcher_host.cc
+@@ -799,13 +799,29 @@ void MediaDevicesDispatcherHost::GotAudioInputEnumeration(
+     FinalizeGetAudioInputCapabilities();
+     return;
+   }
+ 
+-  num_pending_audio_input_parameters_ =
+-      current_audio_input_capabilities_.size();
+-  for (size_t i = 0; i < num_pending_audio_input_parameters_; ++i) {
+-    media_stream_manager_->audio_system()->GetInputStreamParameters(
+-        current_audio_input_capabilities_[i].device_id,
+-        base::BindOnce(&MediaDevicesDispatcherHost::GotAudioInputParameters,
+-                       weak_factory_.GetWeakPtr(), i));
+-  }
++  // Airc (micprompt): no input device is read before the frame may use the
++  // microphone. On macOS 26 reading them makes coreaudiod show the system
++  // microphone prompt, before the site's own permission prompt. Unallowed
++  // frames get what the fake-device path gets.
++  MediaDevicesPermissionChecker().CheckPermission(
++      MediaDeviceType::kMediaAudioInput, render_frame_host_id_,
++      base::BindOnce(
++          [](base::WeakPtr<MediaDevicesDispatcherHost> self, bool allowed) {
++            if (!self) {
++              return;
++            }
++            if (!allowed) {
++              self->FinalizeGetAudioInputCapabilities();
++              return;
++            }
++            self->num_pending_audio_input_parameters_ =
++                self->current_audio_input_capabilities_.size();
++            for (size_t i = 0; i < self->num_pending_audio_input_parameters_; ++i) {
++              self->media_stream_manager_->audio_system()->GetInputStreamParameters(
++                  self->current_audio_input_capabilities_[i].device_id,
++                  base::BindOnce(&MediaDevicesDispatcherHost::GotAudioInputParameters,
++                                 self->weak_factory_.GetWeakPtr(), i));
++            }
++          },
++          weak_factory_.GetWeakPtr()));
+ }
+```

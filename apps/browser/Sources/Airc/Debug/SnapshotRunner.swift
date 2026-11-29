@@ -162,6 +162,7 @@ final class SnapshotRunner {
         case "devtoolscommands": devToolsCommandsScenario()
         case "devtools": devToolsDockScenario()   // DevTools docked in the window they inspect, both engines (DevToolsDockCheck.swift)
         case "sitecontrols": siteControlsScenario()
+        case "micprompt": micPromptScenario()   // no macOS capture prompt before Airc's own site allow, both engines (MicPromptCheck.swift)
         case "calendar": calendarScenario()
         case "updatebutton": updateButtonScenario()
         case "boosts": boostsScenario()

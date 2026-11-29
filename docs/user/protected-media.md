@@ -121,6 +121,11 @@ The sidebar's media tray and its buttons (through the page's Media Session), fin
 WebKit in place, as in the main window), splits with one engine per pane, Peek, the toast, Boosts (colours, fonts and
 CSS from the first paint, edits live) and Site Controls (with the page's location use and what macOS keeps from Airc).
 
+Camera and microphone ask the same way too: when a WebKit page (or an ad in it) wants them, Airc's own card asks first,
+and macOS's "Airc would like to access the microphone" comes only after you choose Allow. Never allow, closing the
+card, a tab in the background or an agent's window never reach macOS. A choice lasts until you quit Airc (WebKit keeps
+no per-site settings).
+
 ## Media controls
 
 Safari-engine pages share the media tray with Chromium pages. The title and artwork come from the page’s Media
