@@ -465,6 +465,26 @@
    "note": "release074's extra rule: no SKIP line and all five plain-rule hosts proven (the runner checks this)."
   },
   {
+   "id": "fixturehosts-bg",
+   "kind": "nf",
+   "script": "fixturehosts",
+   "mode": "bg",
+   "engines": {
+    "chromium": 11,
+    "webkit": 10
+   },
+   "limit": 300,
+   "seconds": {
+    "chromium": 20,
+    "webkit": 20
+   },
+   "paths": [
+    "S/Engine/FixtureHosts.swift",
+    "S/Engine/FaviconCache.swift"
+   ],
+   "note": "wkfixturehosts round 2 counts (C 11, W 10; release080 reruns C 12, W 11). nf-check.sh passes the suite's --host-resolver-rules for *.airc-fixture.co.uk (build-app.sh), without which every fixture line fails."
+  },
+  {
    "id": "agentpane2-posted",
    "kind": "agents",
    "script": "agentpane2",
