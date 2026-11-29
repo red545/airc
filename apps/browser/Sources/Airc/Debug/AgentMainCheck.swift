@@ -27,18 +27,18 @@ extension SnapshotRunner {
         if AgentMainCheck.runs("start") { step { done in m.caseStart(done) } }
         if AgentMainCheck.runs("switch") { step { done in m.caseSwitch(done) } }
         if AgentMainCheck.runs("two") { step { done in m.caseTwo(done) } }
-        if AgentMainCheck.runs("long") { step { done in m.caseLong(done) } }
+        if AgentMainCheck.runs("long") { step { done in m.onPersonPage { m.caseLong(done) } } }
         if AgentMainCheck.runs("dark") { step { done in m.caseDark(done) } }
         // agentmainfix (AgentMainParked.swift): a parked page keeps its full frame rate.
         if AgentMainCheck.runs("parked") { step { done in m.caseParked(done) } }
         // agentmainfix (AgentMainRows.swift): finished tasks leave their page's row and card picture, no about:blank rows.
         if AgentMainCheck.runs("rows") { step { done in m.caseRows(done) } }
         // aidemo4: a new task's tab before its first page: no white page, the row titled with the task (AgentMainBlank.swift).
-        if AgentMainCheck.runs("blank") { step { done in m.caseBlank(done) } }
+        if AgentMainCheck.runs("blank") { step { done in m.onPersonPage { m.caseBlank(done) } } }
         // agentpanescope: the same on the ⌘T Ask → Codex path (shotask2's about:blank row).
         if AgentMainCheck.runs("blankask") { step { done in m.caseBlankAsk(done) } }
         // agentblankframes: the agent clicks links (aidemo6's empty-card frames came on its clicks to a new page).
-        if AgentMainCheck.runs("links") { step { done in m.caseLinks(done) } }
+        if AgentMainCheck.runs("links") { step { done in m.onPersonPage { m.caseLinks(done) } } }
         run { m.finish() }
     }
 }
@@ -74,6 +74,12 @@ final class AgentMainCheck {
         <input id=q autocomplete=off><div class=pad></div>
         <script>window.downs=0;addEventListener('mousedown',function(){window.downs++},true);</script>
         """
+    /// agentcheckfix: the person's own page before a sampled case (onPersonPage): content on a colour no case looks for
+    /// (not white: the blank checks judge white; not the card's fill; not the agent pages' pink, blue, teal or purple).
+    static let person = "<title>Your page (fixture)</title><style>html,body{margin:0;background:#c98a1b;font:20px sans-serif;color:#1d1406}" +
+        "h1{margin:40px}p{margin:0 40px}#bar{position:absolute;top:220px;left:0;width:140px;height:40px;background:#fff6;animation:m 1s linear infinite alternate}" +
+        "@keyframes m{to{left:480px}}</style><h1>Your page</h1><p>Something the person was reading.</p><div id=bar></div>"
+
     static func colour(_ name: String, _ css: String) -> String {
         "<title>\(name)</title><style>html,body{margin:0;background:\(css);height:100%}#bar{position:absolute;top:30px;left:0;width:160px;height:40px;background:#fff8;animation:m .9s linear infinite alternate}@keyframes m{to{left:500px}}</style><div id=bar></div>"
     }
@@ -91,7 +97,8 @@ final class AgentMainCheck {
         k.label = "agentmain"
         k.extraPages = ["/am-shop.html": Self.shop, "/am-a.html": Self.colour("Page A", "#e0306a"),
                         "/am-b.html": Self.colour("Page B", "#2f6fdf"), "/am-moving.html": Self.colour("Moving", "#7a3fd0"),
-                        "/am-la.html": Self.linked("Link A", "#e0306a", to: "/am-lb.html"), "/am-lb.html": Self.linked("Link B", "#2f6fdf", to: "/am-la.html")]
+                        "/am-la.html": Self.linked("Link A", "#e0306a", to: "/am-lb.html"), "/am-lb.html": Self.linked("Link B", "#2f6fdf", to: "/am-la.html"),
+                        "/am-person.html": Self.person]
     }
 
     func check(_ ok: Bool, _ what: String) { k.check(ok, what) }

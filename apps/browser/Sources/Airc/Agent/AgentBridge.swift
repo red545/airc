@@ -63,7 +63,23 @@ final class AgentBridge {
     func openWindow(_ done: @escaping (String?) -> Void) {
         if let w = window {
             w.taskID = taskID
-            if pendingHandBack != nil { applyHandBack() } else { AgentMainView.shared.runResumed(w) }
+            if pendingHandBack != nil {
+                applyHandBack()
+            } else if Self.followUpPageFix, w.activeTab.map({ $0.isClosed }) ?? true {
+                // agentcheckfix: the window lost its last page. An answer-only run's blank tab goes when it ends
+                // (AgentMainView.dropBlankPages), while a done run keeps its window. A follow-up then had no page: every
+                // tool failed at once ("The window has no tab"), and a page it opened itself never reached the main
+                // view. It gets a new blank page, placed like a new task's (its Today row, "Starting…").
+                // As open_window: placed once the engine has prepared the page.
+                w.openTab(nil) { [weak self, weak w] _ in
+                    guard let self, let w, self.window === w, w.activeTab != nil else { return done("No agent window.") }
+                    AgentMainView.shared.windowOpened(w)
+                    done(nil)
+                }
+                return
+            } else {
+                AgentMainView.shared.runResumed(w)
+            }
             return done(nil)
         }
         center.ensureDriver()
@@ -83,6 +99,13 @@ final class AgentBridge {
             done(self.windowID == nil ? "No agent window." : nil)
         }
     }
+
+    /// Off only for an A/B of agentcheckfix's follow-up fix (test builds, AIRC_FOLLOWUP_FIX_OFF=1).
+    #if AIRC_TESTING
+    static var followUpPageFix = ProcessInfo.processInfo.environment["AIRC_FOLLOWUP_FIX_OFF"] != "1"
+    #else
+    static let followUpPageFix = true
+    #endif
 
     /// Ends the session: its window closes (Done, or Stopped in the Agents folder).
     func end(_ how: AgentTabRow.End) {

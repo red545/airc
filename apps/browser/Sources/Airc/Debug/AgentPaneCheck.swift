@@ -15,6 +15,7 @@ import AircKit
 extension SnapshotRunner {
     func agentPaneScenario() {
         let k = AgentPaneCheck(runner: self)
+        k.extraPages["/followup.html"] = AgentPaneCheck.followUpPage
         step { done in k.setUp(done) }
         step { done in k.caseConnect(done) }
         step { done in k.caseLayout(done) }
@@ -26,6 +27,7 @@ extension SnapshotRunner {
         step { done in k.caseRowPopover(done) }
         step { done in k.caseStop(done) }
         step { done in k.caseFlow(done) }   // agentflow (AgentFlowCheck.swift): send at the next step, follow-up after Stop
+        step { done in k.caseFollowUp(done) }   // agentcheckfix (AgentFollowUpCheck.swift): a follow-up after an answer-only task
         step { done in k.caseTakeOver(done) }
         step { done in k.caseError(done) }
         step { done in k.caseTasksPage(done) }

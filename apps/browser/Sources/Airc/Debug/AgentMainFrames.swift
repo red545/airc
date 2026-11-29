@@ -209,12 +209,16 @@ final class AgentMainFrameSampler {
         let near = grid.filter { abs($0.0 - mean.0) <= 10 && abs($0.1 - mean.1) <= 10 && abs($0.2 - mean.2) <= 10 }.count
         var empty = Double(near) >= 0.99 * Double(n)
         if empty {
-            // "Starting…" (the cover) in the middle: its text differs from the fill.
-            let cy = h / 2, cx = w / 2, dy = Int(12 * scale), dx = Int(90 * scale)
+            // "Starting…" (the cover) in its row: its text differs from the fill. agentcheckfix: also while it fades in
+            // and moves as the card narrows (agentpolish r7 and the 0.1.68 baseline, Chromium blankask 0.12–0.14 s: the
+            // text faint in the middle, at most 15–55 from the wash, or drawn whole off-centre): text is any pixel over
+            // 24 across the row, 40 pt in from the sides. Every frame flagged so far that isn't the cover (empty cards,
+            // white frames, bare pages, agentblankframes' A/B) has 0 there; the cover's 61–112 (measured on the saved frames).
+            let cy = h / 2, dy = Int(12 * scale)
             var text = 0
-            for y in max(0, cy - dy)..<min(h, cy + dy) { for x in max(0, cx - dx)..<min(w, cx + dx) {
+            for y in max(0, cy - dy)..<min(h, cy + dy) { for x in edge..<max(edge, w - edge) {
                 let p = at(x, y)
-                if abs(p.0 - mean.0) + abs(p.1 - mean.1) + abs(p.2 - mean.2) > 60 { text += 1 }
+                if abs(p.0 - mean.0) + abs(p.1 - mean.1) + abs(p.2 - mean.2) > 24 { text += 1 }
             } }
             if text >= 4 { empty = false }
         }
@@ -261,6 +265,37 @@ extension AgentMainCheck {
             finishFrames(frames, "links", "through \(clicks) link clicks", minimum: 150) { [self] in
                 if let id = entry?.tabID { c.closeTab(id) }
                 done()
+            }
+        }
+    }
+
+    /// agentcheckfix: a case sampled at frame rate starts from the person's own page in the main view. After another
+    /// case in the same launch the window can show no tab at all (two closes its tabs: the Space's empty card, the
+    /// outside app's pill fading; agentpolish r7/r8 and the 0.1.68 baseline "long: empty card at 0.000–0.1 s" in every
+    /// full launch) or the last task's finished page: frames of that case's teardown, not of this one. So: the person's
+    /// tab (the home tab, else their shown tab, else a new one) on a page with content in a colour no check looks for
+    /// (`person`: a white page there read as a white frame of the next task's tab while it was held at the switch), loaded
+    /// and drawn, and only then the sampler; from there every frame counts, the task's start included. The same in a
+    /// launch of the case alone (the release catalog's form).
+    func onPersonPage(_ then: @escaping () -> Void) {
+        // An A/B of this step (agentcheckfix): AIRC_AGENTMAIN_PERSONPAGE_OFF=1 starts the case where the last one left off.
+        if ProcessInfo.processInfo.environment["AIRC_AGENTMAIN_PERSONPAGE_OFF"] == "1" { return then() }
+        let person: (String) -> Bool = { [self] id in
+            c.store.tab(id)?.spaceID == c.currentSpaceID && c.engineTab(for: id).map { !$0.isClosed } == true && main.entry(tabID: id, in: c) == nil
+        }
+        let before = c.shownTabID ?? "none"
+        if let id = homeTabID, person(id) {
+            if c.shownTabID != id { c.show(id) }
+        } else if c.shownTabID.map(person) != true {
+            c.navigate(to: URL(string: "\(base)/am-person.html")!, newTab: true)
+        }
+        let shownPage = { self.c.shownTabID.flatMap { self.c.engineTab(for: $0) } }
+        wait({ self.c.shownTabID.map(person) == true && shownPage() != nil }, 10) { [self] in
+            if shownPage()?.url?.path != "/am-person.html" { c.navigate(to: URL(string: "\(base)/am-person.html")!, newTab: false) }
+            wait({ shownPage().map { $0.url?.path == "/am-person.html" && !$0.isLoading } == true }, 15) { [self] in
+                note("agentmain \(engine): the person's page in the main view before sampling (was \(before), now \(c.shownTabID ?? "none") \(shownPage()?.url?.path ?? "-"))")
+                // Its first frames drawn, the previous case's fades over.
+                after(0.8, then)
             }
         }
     }

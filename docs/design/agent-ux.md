@@ -190,6 +190,8 @@ windows and Watch, unchanged.
   A task about the page the person is on ("this page", "this form", "summarise…", with the page chip attached) works in
   that very tab. A follow-up or Continue goes on in the same tab, also after a Stop (agentflow: the stopped run's tab is
   kept in `released` until the next agent window opens, when the follow-up is asked in that tab's window and Space).
+  A task that only answered leaves no tab (its blank page goes when it ends); its follow-up gets a new page, placed as a
+  new task's (agentcheckfix: `AgentBridge.openWindow`; before, its steps all failed at once in a window with no page).
 - **Opening a task** (its row, a Recent tasks card, ⌘T, All tasks' rows go to the task view in that tab): while the
   task's page is a tab of the window (`AgentMainView.taskTab`), that tab with the pane on the task; otherwise its task
   view in the Space's one ✦ `airc://agents` tab (reused, never a second).
