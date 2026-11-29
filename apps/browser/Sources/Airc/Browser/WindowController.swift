@@ -1873,6 +1873,24 @@ final class WindowController: NSObject, NSWindowDelegate {
             positionTrafficLights()
             return
         }
+        // ⌘S again while it still slides (Q03): it turns round from where it is at the speed it has, over the same 110 /
+        // 100 ms, rather than snapping into reverse at the ease-out's full start speed. From rest this is the same
+        // ease-out cubic.
+        if let v = animator.velocity("sidebar"), v != 0 {
+            let speed = v * Double(sidebarSlideSpan)
+            animator.glide("sidebar", from: Double(from), to: Double(to), velocity: speed, duration: duration, clamp: 0...1,
+                           update: { [weak self] f in
+                guard let self else { return }
+                self.sidebarFraction = CGFloat(f)
+                self.layoutRoot()
+            }, completion: { [weak self] in
+                self?.sidebarSlideSpan = 1
+                self?.positionTrafficLights()
+            })
+            sidebarSlideSpan = 1
+            return
+        }
+        sidebarSlideSpan = to - from
         animator.curve("sidebar", duration: duration, easing: Easing.sidebar, update: { [weak self] p in
             guard let self else { return }
             self.sidebarFraction = from + (to - from) * CGFloat(p)
@@ -1881,6 +1899,10 @@ final class WindowController: NSObject, NSWindowDelegate {
             self?.positionTrafficLights()
         })
     }
+
+    /// What one unit of the running ⌘S animation's value is in sidebar fraction: the curve runs 0→1 over `to − from`, a
+    /// glide in fractions directly (so `animator.velocity("sidebar")` × this is fractions per second).
+    private var sidebarSlideSpan: CGFloat = 1
 
     /// Test builds can save it the old way (`AIRC_SIDEBAR_BASELINE=1`), to compare both in one binary (P02b).
     private static let defersSidebarState: Bool = {

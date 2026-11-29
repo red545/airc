@@ -113,6 +113,28 @@
    ]
   },
   {
+   "id": "gesturefeel-bg",
+   "kind": "nf",
+   "script": "gesturefeel",
+   "mode": "bg",
+   "engines": {
+    "chromium": 62,
+    "webkit": 62
+   },
+   "limit": 330,
+   "seconds": {
+    "chromium": 45,
+    "webkit": 45
+   },
+   "paths": [
+    "S/Sidebar/SidebarChrome.swift",
+    "S/Sidebar/SidebarReveal.swift",
+    "S/UI/Animator.swift",
+    "K/SidebarGestures.swift",
+    "K/Motion.swift"
+   ]
+  },
+  {
    "id": "cbfocus-tfg-A",
    "kind": "nf",
    "script": "cbfocus",

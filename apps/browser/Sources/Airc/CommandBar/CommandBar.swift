@@ -1953,6 +1953,11 @@ final class CommandBarView: NSView, NSTextFieldDelegate {
                 self?.host?.closeCommandBar(focusingPage: false)
                 AgentTasksPage.open(in: c)
             }
+            a.model.stepThrough = { [weak self, weak c] t in
+                guard let c else { return }
+                self?.host?.closeCommandBar(focusingPage: false)
+                AgentTasksPage.stepThrough(t.id, in: c)
+            }
             if a.model.attached.isEmpty, mode == .editURL, let page = AgentAskContext.shownPage(of: c) { a.model.attached = [page] }
         }
         if modeToggle.showsTabHint != tabSwitchesMode { modeToggle.showsTabHint = tabSwitchesMode }

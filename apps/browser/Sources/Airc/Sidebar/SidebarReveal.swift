@@ -17,6 +17,8 @@ final class SidebarRevealController {
     private var pending: DispatchWorkItem?
     private var monitor: Any?
     private var offset: CGFloat = 0   // 0 = shown, 1 = off to the side it comes from
+    /// Out (`isRevealed`) but sliding away: the pointer coming back over the panel brings it back from where it is.
+    private var isConcealing = false
     /// Menus being tracked now (the main menu, a context menu, a pop-up button's).
     private var menusOpen = 0
     private var menuObservers: [NSObjectProtocol] = []
@@ -32,6 +34,11 @@ final class SidebarRevealController {
     var testConditions: ((inout SidebarRevealGate.Conditions) -> Void)?
     private(set) var dwellVerdicts: [SidebarRevealGate.Refusal?] = []
     var isDwelling: Bool { pending.map { !$0.isCancelled } ?? false }
+    /// GestureFeelCheck.swift: where the panel is (0 out, 1 away), whether it's sliding away, and the pointer test a
+    /// scripted run feeds (its pointer is the owner's, so moves are handed in, in root-view points).
+    var testOffset: Double { Double(offset) }
+    var testConcealing: Bool { isConcealing }
+    func testPointerMoved(to p: NSPoint) { pointerMoved(at: p) }
     #endif
 
     final class EdgeView: NSView {
@@ -137,9 +144,13 @@ final class SidebarRevealController {
     }
 
     func reveal() {
-        guard let c = controller, !isRevealed else { return }
+        guard let c = controller else { return }
+        // Sliding away and the pointer is back: it turns round from where it is, at the speed it has (Q03).
+        if isRevealed, isConcealing { return comeBack() }
+        guard !isRevealed else { return }
         pending = nil
         isRevealed = true
+        isConcealing = false
         let space = c.store.space(c.currentSpaceID) ?? c.store.selectedSpace
         floatingBackground.show(c.palette(for: space).resolved)
         floating.layer?.borderColor = c.palette(for: space).separator.cgColor
@@ -149,23 +160,65 @@ final class SidebarRevealController {
         offset = 1
         layout()
         c.positionTrafficLights()
-        c.sidebar.animatorSpring(from: 1, to: 0, spring: Spring(AircSpring.reveal)) { [weak self] v in
-            self?.offset = CGFloat(v)
-            self?.layout()
-        } completion: { [weak self] in
-            guard let self, self.isRevealed, self.monitor != nil else { return }
-            self.isAtRest = true
-            self.controller?.positionTrafficLights()
-        }
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { [weak self] e in
             self?.pointerMoved(e)
             return e
         }
+        slide(to: 0)
+    }
+
+    /// Springs the panel to `target` (0 out, 1 away) from where it is, at the speed it already has. Reduce Motion: no
+    /// slide, it's there at once and the change cross-fades in 150 ms (as ⌘S does).
+    private func slide(to target: CGFloat) {
+        guard let c = controller else { return }
+        let showing = target == 0
+        let done: () -> Void = { [weak self] in
+            guard let self else { return }
+            if showing {
+                guard self.isRevealed, !self.isConcealing, self.monitor != nil else { return }
+                self.isAtRest = true
+                self.controller?.positionTrafficLights()
+            } else {
+                self.finish()
+            }
+        }
+        if onMain({ AircMotion.prefersReducedMotion }), !MotionBaseline.on {
+            c.sidebar.stopAnimatorSpring()
+            offset = target
+            layout()
+            c.root.layer?.add(AircMotion.crossfadeTransition(), forKey: kCATransition)
+            done()
+            return
+        }
+        c.sidebar.animatorSpring(from: Double(offset), to: Double(target), spring: Spring(showing ? AircSpring.reveal : AircSpring.conceal),
+                                 velocity: c.sidebar.animatorSpringVelocity) { [weak self] v in
+            self?.offset = CGFloat(v)
+            self?.layout()
+        } completion: { done() }
+    }
+
+    /// The pointer came back over the panel while it slid away.
+    private func comeBack() {
+        guard controller != nil, isRevealed, isConcealing, !MotionBaseline.on else { return }
+        isConcealing = false
+        pending = nil
+        slide(to: 0)
     }
 
     private func pointerMoved(_ e: NSEvent) {
         guard let c = controller, isRevealed, e.window === c.window else { return }
-        let p = c.root.convert(e.locationInWindow, from: nil)
+        pointerMoved(at: c.root.convert(e.locationInWindow, from: nil))
+    }
+
+    private func pointerMoved(at p: NSPoint) {
+        guard let c = controller, isRevealed else { return }
+        if isConcealing {
+            // Back over what's still showing of the panel (or the edge strip): it turns round.
+            let shown = floating.frame.intersection(c.root.bounds)
+            let strip = c.mirroredForSidebar(NSRect(x: 0, y: 0, width: DesignGaps.revealEdge, height: c.root.bounds.height))
+            if (!shown.isEmpty && shown.contains(p)) || strip.contains(p) { comeBack() }
+            return
+        }
         // The downloads card is wider than a narrow sidebar: the pointer on it (or on the update question) keeps it out.
         let cards = [MediaLibrary.shared.promptView as NSView?, UpdateCenter.shared.confirm as NSView?].compactMap { $0 }
         let away = c.sidebarOnRight ? p.x < floating.frame.minX - AircMetrics.Sidebar.floatingKeepAlive
@@ -174,17 +227,12 @@ final class SidebarRevealController {
     }
 
     func hide() {
-        guard let c = controller, isRevealed else { return }
-        if let monitor { NSEvent.removeMonitor(monitor) }
-        monitor = nil
+        guard let c = controller, isRevealed, !isConcealing else { return }
+        // The pointer monitor stays while it slides away, so the pointer coming back can bring it back.
+        isConcealing = true
         isAtRest = false
         c.positionTrafficLights()
-        c.sidebar.animatorSpring(from: Double(offset), to: 1, spring: Spring(AircSpring.conceal)) { [weak self] v in
-            self?.offset = CGFloat(v)
-            self?.layout()
-        } completion: { [weak self] in
-            self?.finish()
-        }
+        slide(to: 1)
     }
 
     /// ⌘S while revealed docks at once (Arc ref §2.10).
@@ -192,6 +240,7 @@ final class SidebarRevealController {
         guard let c = controller, isRevealed else { return }
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
+        c.sidebar.stopAnimatorSpring()
         finish()
         c.sidebarHidden = false
         c.sidebarFraction = 1
@@ -202,7 +251,11 @@ final class SidebarRevealController {
 
     private func finish() {
         guard let c = controller else { return }
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+        c.sidebar.stopAnimatorSpring()
         isRevealed = false
+        isConcealing = false
         isAtRest = false
         floating.isHidden = true
         c.sidebar.removeFromSuperview()
@@ -213,13 +266,24 @@ final class SidebarRevealController {
 }
 
 extension NSView {
-    /// A one-off spring on a value, driven per frame.
-    func animatorSpring(from: Double, to: Double, spring: Spring, update: @escaping (Double) -> Void,
+    /// A spring on one value, driven per frame. One per view: a new one replaces the running one (which never
+    /// completes), so two can't fight over the value. A display link keeps its animator alive, so an animator made per
+    /// call kept the old spring writing every frame next to the new one.
+    func animatorSpring(from: Double, to: Double, spring: Spring, velocity: Double = 0, update: @escaping (Double) -> Void,
                         completion: (() -> Void)? = nil) {
-        let a = FrameAnimator(view: self)
-        objc_setAssociatedObject(self, &animatorKey, a, .OBJC_ASSOCIATION_RETAIN)
-        a.spring("v", from: from, to: to, spring: spring, epsilon: 0.002, update: update, completion: completion)
+        let a = (MotionBaseline.on ? nil : objc_getAssociatedObject(self, &animatorKey) as? FrameAnimator) ?? {
+            let made = FrameAnimator(view: self)
+            objc_setAssociatedObject(self, &animatorKey, made, .OBJC_ASSOCIATION_RETAIN)
+            return made
+        }()
+        a.spring("v", from: from, to: to, velocity: velocity, spring: spring, epsilon: 0.002, update: update, completion: completion)
     }
+
+    /// The running `animatorSpring`'s speed now (units per second); 0 when none runs.
+    var animatorSpringVelocity: Double { (objc_getAssociatedObject(self, &animatorKey) as? FrameAnimator)?.velocity("v") ?? 0 }
+
+    /// Stops the running `animatorSpring` where it is, without its completion.
+    func stopAnimatorSpring() { (objc_getAssociatedObject(self, &animatorKey) as? FrameAnimator)?.cancel("v") }
 }
 
 private var animatorKey = 0

@@ -80,6 +80,13 @@ final class AgentTaskViewModel: ObservableObject {
     /// Step groups the person folded, and steps the person opened or closed (their inline result).
     @Published var folded: Set<String> = []
     @Published var toggled: Set<String> = []
+    /// agentreplay: the step the step-through shows (nil: closed), and the keys of the task's step pictures on disk.
+    @Published var replay: Int?
+    @Published var replayKeys: Set<String> = []
+    /// The task the step-through was opened on (another task in this tab: closed).
+    var replayTask: String?
+    /// A card's "Step through" for a task whose view isn't made yet (AgentTasksPage.stepThrough).
+    static var pendingReplay: String?
     @Published var theme: ResolvedTheme
     weak var controller: WindowController?
     let recorder = AgentTaskRecorder.shared
@@ -329,7 +336,11 @@ struct AgentTaskViewRoot: View {
             .animation(.spring(response: 0.35, dampingFraction: 0.86), value: model.live)
         }
         .background(theme.surface.color)
-        .onAppear { model.seen() }
+        // agentreplay: the step-through, over the task view.
+        .overlay { if model.replayShown != nil { AgentTaskReplay(model: model).transition(.opacity) } }
+        .animation(.easeOut(duration: 0.16), value: model.replayShown == nil)
+        .onChange(of: model.taskID) { _, _ in model.takePendingReplay() }
+        .onAppear { model.seen(); model.takePendingReplay() }
         .onChange(of: recorder.tasks.first(where: { $0.id == model.taskID })?.unread) { _, u in if u == true { model.seen() } }
         .testAnchor("agenttask")
     }
@@ -411,6 +422,10 @@ struct AgentTaskViewRoot: View {
     private var footer: some View {
         HStack(spacing: 6) {
             Button("Copy") { model.copyAnswer() }.buttonStyle(.airc(.secondary, size: .small)).testAnchor("agenttask.copy")
+            if model.canReplay {
+                Button { model.openReplay() } label: { Label("Step through", systemImage: "play.rectangle") }
+                    .buttonStyle(.airc(.secondary, size: .small)).help("Step through what the agent did").testAnchor("agenttask.replay.open")
+            }
             if let sites = model.record?.sites, !sites.isEmpty {
                 ForEach(sites.prefix(4), id: \.self) { s in
                     Button { model.openSite(s) } label: {
@@ -502,6 +517,13 @@ struct AgentTaskSteps: View {
                 .padding(.bottom, folded ? 0 : 6)
                 .accessibilityLabel(s + (folded ? ", folded" : ""))
                 .testAnchor("agenttask.summary")
+                // agentreplay: this run's steps, one at a time.
+                .overlay(alignment: .trailing) {
+                    if !line.running, !model.live, let first = line.steps.first {
+                        AgentStepThroughButton(action: { model.openReplay(at: first.key ?? first.id) }, compact: true)
+                            .offset(x: 30, y: folded ? 0 : -3).testAnchor("agenttask.summary.replay")
+                    }
+                }
             }
             if !folded {
                 ForEach(Array(line.steps.enumerated()), id: \.element.id) { n, step in
@@ -759,6 +781,8 @@ struct AgentTaskApproval: View {
                     .testAnchor("agenttask.approval.title")
                 Text([request.sentence, request.summary].compactMap { $0 }.joined(separator: " ")).aircFont(AircFont.caption).foregroundStyle(theme.surfaceTextSecondary.color)
                     .fixedSize(horizontal: false, vertical: true)
+                // agentreplay: what Airc will press, outlined.
+                if let crop = request.crop { AgentApprovalCrop(crop: crop, anchor: "agenttask.approval", maxHeight: 84).padding(.top, 4) }
             }
             Spacer(minLength: 8)
             Button("Deny") { run.answerApproval(allow: false) }.buttonStyle(.airc(.secondary, size: .small))

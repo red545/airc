@@ -193,7 +193,8 @@ final class SpacePagerView: NSView {
     var pageWidth: CGFloat { max(bounds.width, 1) }
     var currentPage: Int { Int(position.rounded()) }
     var isTrackingOrSettling: Bool { tracking || animator.isRunning("settle") || CACurrentMediaTime() < coreSettleEnd }
-    /// When a Core Animation settle (a click or key to a neighbouring Space) ends.
+    /// When a Core Animation settle (a click or key to a neighbouring Space) began and ends.
+    private var coreSettleBegan: CFTimeInterval = 0
     private var coreSettleEnd: CFTimeInterval = 0
 
     /// Speed pass (§2.12): only the current page and its two neighbours are in the window. AppKit walks the whole
@@ -329,33 +330,54 @@ final class SpacePagerView: NSView {
     /// The page views attached now (`--script frames` census and tests).
     var attachedPages: [SpacePageView] { pages.filter { $0.superview === strip } }
 
-    /// Clicks and shortcuts slide the new page in on the same spring.
-    func go(to page: Int, animated: Bool, velocity: Double = 0, completion: (() -> Void)? = nil) {
+    /// Clicks and shortcuts slide the new page in on the same spring. A slide that interrupts another one (a second ⌃→,
+    /// ⌃← halfway back, a click during a released swipe's settle) starts at the speed the pages already have on screen
+    /// (Q03), so they bend round instead of stopping dead and restarting; `velocity` (pages per second) is a released
+    /// swipe's own.
+    func go(to page: Int, animated: Bool, velocity: Double = 0, lead: Double = 0, completion: (() -> Void)? = nil) {
         let target = Double(max(0, min(page, pages.count - 1)))
         guard animated else {
             animator.cancel("settle")
             stopCoreSettle()
             held = []
             apply(target)
+            settleTarget = nil
             completion?()
             return
         }
         // A click or key to a neighbour: the colour cross-fades on its own, so nothing needs the position each frame.
         // The slide runs as a Core Animation spring in the render server, with no main-thread work per frame.
         let reduceMotion = onMain { AircMotion.prefersReducedMotion }
+        let carried = velocity != 0 ? velocity : onScreenVelocity
+        #if AIRC_TESTING
+        lastCarriedVelocity = carried
+        #endif
         if velocity == 0, abs(target - position) <= 1.001, let layer = strip.layer {
+            let shown = onScreenPosition
             animator.cancel("settle")
-            let from = layer.presentation()?.position ?? layer.position
+            // Where the slide has the pages now, solved from its spring (the presentation layer lags just after a slide
+            // starts, so a quick second key read it a frame or more behind and the pages jumped).
+            let from = MotionBaseline.on ? (layer.presentation()?.position ?? layer.position)
+                : (layer.springState(began: coreSettleBegan)?.position ?? layer.position)
             layer.removeAnimation(forKey: "springPosition")
-            // The page sliding out stays attached until the slide ends.
-            if !reduceMotion { hold(Array(Int(position.rounded(.down))...Int(position.rounded(.up)))) }
+            // The pages sliding out (and any a carried speed swings past) stay attached until the slide ends.
+            if !reduceMotion { hold(pagesSwept(from: shown, to: target, velocity: carried)) }
             apply(target)
-            if !reduceMotion { layer.springPosition(from: from, spring: Spring(AircSpring.settle)) }
-            let duration = reduceMotion ? 0 : AircSpring.settle.settlingDuration
-            coreSettleEnd = CACurrentMediaTime() + duration
+            var duration = 0.0
+            if !reduceMotion {
+                let a = layer.springPosition(from: from, spring: Spring(AircSpring.settle),
+                                             velocity: CGVector(dx: -CGFloat(carried) * pageWidth, dy: 0), beginsNow: true)
+                duration = a?.settlingDuration ?? AircSpring.settle.settlingDuration
+            }
+            settleTarget = reduceMotion ? nil : Int(target)
+            coreSettleBegan = CACurrentMediaTime()
+            coreSettleEnd = coreSettleBegan + duration
             let end = coreSettleEnd
             DispatchQueue.main.asyncAfter(deadline: .now() + duration) { [weak self] in
-                if let self, self.coreSettleEnd == end, !self.tracking, !self.animator.isRunning("settle") { self.release() }
+                if let self, self.coreSettleEnd == end, !self.tracking, !self.animator.isRunning("settle") {
+                    self.settleTarget = nil
+                    self.release()
+                }
                 completion?()
             }
             return
@@ -366,27 +388,77 @@ final class SpacePagerView: NSView {
             animator.cancel("settle")
             held = []
             apply(target)
+            settleTarget = nil
             strip.layer?.superlayer?.add(AircMotion.crossfadeTransition(), forKey: kCATransition)
             completion?()
             return
         }
         // A longer jump or a released swipe: every page it passes is attached once, up front, not mid-flight.
-        let lo = Int(min(position, target).rounded(.down)), hi = Int(max(position, target).rounded(.up))
-        hold(Array(lo...hi))
-        animator.spring("settle", from: position, to: target, velocity: velocity, spring: Spring(AircSpring.settle),
-                        epsilon: 0.0005, update: { [weak self] in self?.apply($0) }, completion: { [weak self] in
-            if let self, !self.tracking { self.release() }
+        hold(pagesSwept(from: position, to: target, velocity: carried))
+        settleTarget = Int(target)
+        animator.spring("settle", from: position, to: target, velocity: carried, spring: Spring(AircSpring.settle),
+                        lead: lead, epsilon: 0.0005, update: { [weak self] in self?.apply($0) }, completion: { [weak self] in
+            if let self, !self.tracking { self.settleTarget = nil; self.release() }
             completion?()
         })
     }
 
+    /// The fractional page on screen now: the Core Animation slide's (solved from its spring), or the per-frame position.
+    var onScreenPosition: Double {
+        guard MotionBaseline.on, let l = strip.layer, l.animation(forKey: "springPosition") != nil else {
+            return onScreenPosition(at: CACurrentMediaTime())
+        }
+        let dx = (l.presentation()?.position.x ?? l.position.x) - l.position.x
+        return position - Double(dx / pageWidth)
+    }
+
+    /// The fractional page the slide shows at media time `t` (a frame's display time); the per-frame position when no
+    /// Core Animation slide runs.
+    func onScreenPosition(at t: CFTimeInterval) -> Double {
+        guard let l = strip.layer, let state = l.springState(at: t, began: coreSettleBegan) else { return position }
+        return position - Double((state.position.x - l.position.x) / pageWidth)
+    }
+
+    /// How fast the pages move on screen now, in pages per second (positive toward later Spaces); 0 at rest or under a
+    /// finger (a finger's own speed is measured at release).
+    var onScreenVelocity: Double {
+        if tracking { return 0 }
+        if let v = animator.velocity("settle") { return v }
+        guard let l = strip.layer, CACurrentMediaTime() < coreSettleEnd else { return 0 }
+        return -Double(l.springVelocity(began: coreSettleBegan).dx / pageWidth)
+    }
+
+    /// The pages a settle spring from `from` to `to` at `velocity` shows on its way, overshoot included (a slide sent
+    /// back while it still moves forward carries on a little before it turns).
+    private func pagesSwept(from: Double, to: Double, velocity: Double) -> [Int] {
+        let spring = Spring(AircSpring.settle)
+        var lo = min(from, to), hi = max(from, to)
+        if velocity != 0 {
+            var t = 0.0
+            while t < 0.5 {
+                let x = to + spring.state(at: t, x0: from - to, v0: velocity).x
+                lo = min(lo, x); hi = max(hi, x)
+                t += 1.0 / 240
+            }
+        }
+        let first = max(0, Int(lo.rounded(.down))), last = min(max(pages.count - 1, 0), Int(hi.rounded(.up)))
+        return first <= last ? Array(first...last) : []
+    }
+
+    /// The page a running settle (a key, a click or a released swipe) is heading for; nil at rest.
+    private var settleTarget: Int?
+    #if AIRC_TESTING
+    /// GestureFeelCheck.swift: the speed (pages per second) the last animated `go` started with.
+    private(set) var lastCarriedVelocity: Double = 0
+    #endif
+
     /// A finger landed mid-settle: continue from where the page is on screen.
     private func stopCoreSettle() {
         guard let l = strip.layer, l.animation(forKey: "springPosition") != nil else { return }
-        let dx = (l.presentation()?.position.x ?? l.position.x) - l.position.x
+        let shown = onScreenPosition
         l.removeAnimation(forKey: "springPosition")
         coreSettleEnd = 0
-        apply(position - Double(dx / pageWidth))
+        apply(shown)
     }
 
     // MARK: Swipe
@@ -411,13 +483,21 @@ final class SpacePagerView: NSView {
                 ignoringGesture = true
                 return
             }
+            // A finger that catches a settle on its way to a Space (a quick second swipe) counts from that Space, so it
+            // can carry on to the next one instead of being held to the page it caught (Q03: rapid double swipe).
+            let heading = settleTarget
             animator.cancel("settle")
             stopCoreSettle()
+            settleTarget = nil
             controller?.pagerDidBeginTracking()
             tracking = true
-            startPage = Int(position.rounded())
-            // Both neighbours come in now, so the finger never waits for a page to be attached.
-            hold([startPage - 1, startPage, startPage + 1])
+            if let heading, !MotionBaseline.on, abs(Double(heading) - position) < 1 { startPage = heading }
+            else { startPage = Int(position.rounded()) }
+            // Both neighbours of where the pages are come in now, so the finger never waits for a page to be attached.
+            // (A swipe counted from the settle's target can reach one page further; that one attaches only if the
+            // finger brings it on screen: attaching it here put ~3 ms into the catch's frame.)
+            let caught = Int(position.rounded())
+            hold(MotionBaseline.on ? [startPage - 1, startPage, startPage + 1] : [caught - 1, caught, caught + 1])
             apply(position)
             rawPosition = position
             samples = []
@@ -458,16 +538,23 @@ final class SpacePagerView: NSView {
                 controller?.openLibrary()
                 return
             }
+            // The finger's speed as it lifted, counted since it last turned round (Q03: a swipe pulled back just before
+            // lifting settles at the speed it moved back with).
             let now = CACurrentMediaTime()
-            let recent = samples.filter { now - $0.t < 0.08 }
-            var velocity = 0.0
-            if let first = recent.first, let last = recent.last, last.t > first.t {
-                velocity = (last.p - first.p) / (last.t - first.t)
-            }
+            let velocity = SwipeRelease.velocity(samples: samples, now: now, sinceTurn: !MotionBaseline.on)
+            // The lift event comes a frame after the finger's last move: the settle starts as of that move, so the frame
+            // drawn now already moves on at the finger's speed instead of standing still (Q03).
+            // In whole frames: the move was drawn in one frame and the lift in a later one, however late either event
+            // was handled.
+            let frame = animator.frameDuration
+            let lead = MotionBaseline.on ? 0 : samples.last.map { last -> Double in
+                let gap = now - last.t
+                return gap < 0.3 * frame ? 0 : min(3, max(1, (gap / frame).rounded())) * frame
+            } ?? 0
             let target = SwipePaging.targetPage(startPage: startPage, position: rawPosition, velocity: velocity,
                                                 pageWidth: Double(pageWidth), pageCount: pages.count)
             controller?.pagerWillSettle(on: target)
-            go(to: target, animated: true, velocity: velocity) { [weak self] in
+            go(to: target, animated: true, velocity: velocity, lead: lead) { [weak self] in
                 self?.controller?.pagerDidSettle(on: target)
             }
         }

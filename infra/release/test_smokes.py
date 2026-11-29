@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Unit checks for smokes.py: judging, idle ordering, Debug mapping and blockers (no Mac needed)."""
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -211,6 +212,31 @@ class Blockers(unittest.TestCase):
         self.assertEqual(self.check(dict(state='red', reds=['webkit-x'], critical=[], ruled=['webkit-x'])), 0)
         self.assertEqual(self.check(dict(state='red', reds=['webkit-x'], critical=['webkit-x'], ruled=['webkit-x'])), 1)
         self.assertEqual(self.check(dict(state='yielded', reds=[], critical=[], results=[{}])), 0)
+
+
+class AppArgs(unittest.TestCase):
+    def test_extra_args_reach_the_agents_command(self):
+        with tempfile.NamedTemporaryFile('w', suffix='.txt', delete=False) as f:
+            f.write('chromium paritycalprev real 92 400 -rules AIRC_RELEASE_SMOKE=1 args=--host-resolver-rules=MAP%20*.calprev.co.uk%20127.0.0.1\n')
+            f.write('webkit paritycalprev real 92 400 - AIRC_RELEASE_SMOKE=1\n')
+        cases = {c['id']: c for c in smokes.load_extra(f.name)}
+        os.unlink(f.name)
+        self.assertEqual(cases['paritycalprev-real-rules']['app_args'], ['--host-resolver-rules=MAP *.calprev.co.uk 127.0.0.1'])
+        self.assertNotIn('app_args', cases['paritycalprev-real'])
+        r = next(smokes.runs(cases['paritycalprev-real-rules']))
+        _, cmd, _ = smokes.remote_command(r, 'w')
+        self.assertTrue(cmd.endswith("chromium-paritycalprev-real-rules '--host-resolver-rules=MAP *.calprev.co.uk 127.0.0.1'"), cmd)
+        _, cmd, _ = smokes.remote_command(next(smokes.runs(cases['paritycalprev-real'])), 'w')
+        self.assertTrue(cmd.endswith('webkit-paritycalprev-real'), cmd)
+
+    def test_args_need_an_agents_run_and_one_value_per_id(self):
+        for text in ('chromium devtools bg 50 400 - - args=--x\n',
+                     'chromium c real 9 400 - E=1 args=--x\nwebkit c real 9 400 - E=1\n'):
+            with tempfile.NamedTemporaryFile('w', suffix='.txt', delete=False) as f:
+                f.write(text)
+            with self.assertRaises(SystemExit):
+                smokes.load_extra(f.name)
+            os.unlink(f.name)
 
 
 class Catalog(unittest.TestCase):

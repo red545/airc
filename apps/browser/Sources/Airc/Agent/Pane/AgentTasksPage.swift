@@ -278,6 +278,15 @@ final class AgentTasksPage: CardDocument {
         return tabID
     }
 
+    /// agentreplay: a finished task's step-through: its task view (in the agents tab), the step-through open on it.
+    @discardableResult
+    static func stepThrough(_ id: String, in c: WindowController) -> String? {
+        AgentTaskViewModel.pendingReplay = id
+        let tab = openTask(id, in: c, view: true)
+        existing(tab).map { $0.task.takePendingReplay() }
+        return tab
+    }
+
     /// Back to the list (Show all) in the same tab.
     static func showList(in c: WindowController) {
         guard let t = c.store.state.tabs.values.first(where: { $0.spaceID == c.currentSpaceID && AgentTasksURL.isPage($0.url) }) else { return }

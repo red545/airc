@@ -186,6 +186,37 @@ extension SnapshotRunner {
                 AgentRunCenter.shared.newConversation()
             }
             wait(0.4)
+            // agentreplay: a finished task's Step through, on the step that opened the headphones page (light pass only:
+            // the dark pass's run of it found no finished task within 30 s in three takes, not diagnosed).
+            if !dark {
+            step { [self] done in
+                AgentRunCenter.shared.newConversation()
+                fake.begin("t5\(sfx)", [.tool("navigate", ["url": "\(site)/parks.html"]), .toolThenHold("read_page", ["mode": "text"], hold: 0.6),
+                                         .toolThenHold("navigate", ["url": "\(site)/audio.html"], hold: 0.2), .toolThenHold("wait", ["duration": 1], hold: 0.6),
+                                         .toolThenHold("scroll", ["coordinate": [400, 300], "scroll_direction": "down", "scroll_amount": 2], hold: 0.2),
+                                         .toolThenHold("read_page", ["mode": "text"], hold: 0.8),
+                                         .text("**Calm 2** (€199) lasts longest at 40 hours.")])
+                CommandBarView.startAgentTask("Which headphones last longest?", attached: [], in: c)
+                // Its own record, finished (AgentRunCenter.shared can still be the pass's earlier task right after the start).
+                let mine = { AgentTaskRecorder.shared.tasks.first { $0.title.hasPrefix("Which headphones") && $0.status == .done } }
+                waitUntil({ mine() != nil }, timeout: 30) { [self] in
+                    guard let id = mine()?.id else { note("marketing: MISSING agent-task-replay: no task"); return done() }
+                    passTasks.append(id)
+                    AgentTasksPage.openTask(id, in: c, view: true)
+                    AgentPaneController.pane(of: c)?.close()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [self] in
+                        guard let m = AgentTasksPage.existing(c.shownTabID)?.task else { note("marketing: MISSING agent-task-replay: no task view"); return done() }
+                        let frames = m.replayFrames
+                        m.openReplay(at: frames.indices.contains(2) ? frames[2].key : nil)
+                        done()
+                    }
+                }
+            }
+            wait(1.6)
+            mkWindowShot("agent-task-replay", dark: false)
+            run { AgentTasksPage.existing(self.c.shownTabID)?.task.closeReplay() }
+            wait(0.4)
+            }
             run { for id in passTasks { AgentTaskRecorder.shared.delete(id) }; passTasks = [] }
             wait(0.4)
             run { [self] in

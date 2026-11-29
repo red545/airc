@@ -92,3 +92,31 @@ public enum SwipeOverscroll {
         return (1 / (1 - points / limit) - 1) * limit / coefficient / SwipePaging.trackingRatio
     }
 }
+
+/// Q03: how fast the finger was moving the pages when it lifted, handed to the settle spring.
+public enum SwipeRelease {
+    /// Scroll events this recent count (seconds).
+    public static let window: Double = 0.08
+
+    /// Pages per second from the swipe's samples (`t` seconds, `p` fractional page), as of `now`. Only the samples since
+    /// the finger last turned round count: a swipe pulled back just before lifting settles at the speed it moved back
+    /// with, not at the average of both ways (a third of it for six frames back after three forward). `sinceTurn: false`
+    /// is the old average over the whole window.
+    public static func velocity(samples: [(t: Double, p: Double)], now: Double, sinceTurn: Bool = true) -> Double {
+        var recent = samples.filter { now - $0.t < window }
+        if sinceTurn, recent.count >= 3 {
+            var start = 0
+            var lastSign = 0.0
+            for i in 1..<recent.count {
+                let d = recent[i].p - recent[i - 1].p
+                guard d != 0 else { continue }
+                let s: Double = d > 0 ? 1 : -1
+                if lastSign != 0, s != lastSign { start = i - 1 }
+                lastSign = s
+            }
+            recent = Array(recent[start...])
+        }
+        guard let first = recent.first, let last = recent.last, last.t > first.t else { return 0 }
+        return (last.p - first.p) / (last.t - first.t)
+    }
+}

@@ -38,6 +38,8 @@ final class AgentTaskThumbs: ObservableObject {
     #endif
     static let maxPixels = CGSize(width: 720, height: 450)
     static let keep = 40
+    /// agentreplay: step pictures kept in memory at most (the rest are read back from disk when shown).
+    static let keepSteps = 30
     let store = AgentTaskPictureStore(folder: AppPaths.dataDirectory.appendingPathComponent("Agent/Tasks/Pictures", isDirectory: true))
     /// Disk reads and writes, one at a time, off the main thread.
     private let disk = DispatchQueue(label: "org.airc.agent-task-pictures", qos: .utility)
@@ -45,10 +47,17 @@ final class AgentTaskThumbs: ObservableObject {
     private var looked = Set<String>()
     /// Tasks deleted since launch: a late write or read for one is dropped.
     private var forgotten = Set<String>()
+    /// agentreplay: the task of each step picture in memory, and their order (oldest first).
+    private var stepTask: [String: String] = [:]
+    private var stepOrder: [String] = []
+    /// Steps already copied after they were done.
+    private var afterDone = Set<UUID>()
     #if AIRC_TESTING
     /// Checks: pictures written (task/key) and refused for a private window's task.
     private(set) var writes: [String] = []
     private(set) var privateSkips = 0
+    /// agentreplay: copies not made because a secret was typed into that page.
+    private(set) var hiddenSkips = 0
     #endif
 
     private init() {}
@@ -81,6 +90,10 @@ final class AgentTaskThumbs: ObservableObject {
         return nil
     }
 
+    /// agentreplay: a step picture already in memory (no disk read), and whether there is one.
+    func stepInMemory(_ key: String) -> Shot? { steps[key] }
+    func hasStep(_ key: String) -> Bool { steps[key] != nil }
+
     private func load(task: String, key: String) {
         let tag = task + "/" + key
         guard !forgotten.contains(task), looked.insert(tag).inserted else { return }
@@ -95,7 +108,7 @@ final class AgentTaskThumbs: ObservableObject {
                 guard let self, !self.forgotten.contains(task) else { return }
                 let shot = Shot(image: image, title: "", host: nil)
                 if key == AgentTaskPictureStore.card { if self.tasks[task] == nil { self.tasks[task] = shot } }
-                else if self.steps[key] == nil { self.steps[key] = shot }
+                else if self.steps[key] == nil { self.setStep(key, shot, task: task) }
                 self.trim()
                 self.revision += 1
             }
@@ -108,7 +121,7 @@ final class AgentTaskThumbs: ObservableObject {
         // may already be on its way back to the person's window): the card's picture now; the end copies once more.
         for s in all where s.kind == .final && !seen.contains(s.id) {
             seen.insert(s.id)
-            capture(step: nil, run: run)
+            captureEnd(all, run: run)
         }
         for s in all where s.kind == .action && !seen.contains(s.id) {
             seen.insert(s.id)
@@ -122,22 +135,79 @@ final class AgentTaskThumbs: ObservableObject {
     private func stateChanged(_ s: AgentRunCenter.State, _ run: AgentRunCenter) {
         let key = ObjectIdentifier(run)
         defer { wasActive[key] = s.isActive }
-        if wasActive[key] == true, !s.isActive { capture(step: nil, run: run) }
+        if wasActive[key] == true, !s.isActive { captureEnd(run.steps, run: run) }
+    }
+
+    /// The run's end (its answer, or it stopped): the card's picture, which is also the last page-changing step's.
+    private func captureEnd(_ all: [AgentStep], run: AgentRunCenter) {
+        let last = all.last { $0.kind == .action }
+        if let last, !last.text.hasPrefix("Opening"), AgentReplay.changesPage(last.text) { return capture(step: last.id, run: run, after: all) }
+        capture(step: nil, run: run, after: all)
+    }
+
+    /// agentreplay (step through): before a step's input goes in, the page as the step before left it (once per
+    /// page-changing step; reads and waits keep none). `done` once the copy is made, or after 0.5 s at most, so the
+    /// copy is never of the page after this step's input (r1: a frame copied in parallel showed the next step's page).
+    /// The model's thinking between steps lets the page settle.
+    func beforeStep(_ step: UUID, run: AgentRunCenter, _ done: @escaping () -> Void) {
+        let all = run.steps
+        guard let n = all.firstIndex(where: { $0.id == step }), let prev = all[..<n].last(where: { $0.kind == .action }),
+              !prev.text.hasPrefix("Opening"), AgentReplay.changesPage(prev.text), afterDone.insert(prev.id).inserted else { return done() }
+        var answered = false
+        let once = { if !answered { answered = true; done() } }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: once)
+        capture(step: prev.id, run: run, card: false, after: Array(all[..<n]), copied: once)
+    }
+
+    /// agentreplay: whether the page now shown had a password, card or code typed into it (or a saved login filled) since
+    /// the agent last opened a page: a picture of it could show what was typed, so none is kept (not for the step, not
+    /// for the card). The same page means the same address without its fragment; a step without one counts as it.
+    static func hidden(_ page: URL?, in all: [AgentStep], run: AgentRunCenter) -> Bool {
+        func doc(_ u: URL?) -> String? {
+            guard let u, var c = URLComponents(url: u, resolvingAgainstBaseURL: false) else { return nil }
+            c.fragment = nil
+            c.query = nil
+            return c.string
+        }
+        let now = doc(page)
+        for s in all.reversed() where s.kind == .action {
+            if AgentReplay.isSensitive(s.text) {
+                let at = doc(run.timeline.url(s.id))
+                if at == nil || now == nil || at == now { return true }
+            }
+            if s.text.hasPrefix("Opening") { return false }
+        }
+        return false
     }
 
     /// Copies the agent's shown page once (both engines' Watch frame copy, scaled down), and keeps it as a JPEG.
-    func capture(step: UUID?, run: AgentRunCenter) {
+    /// `card`: the copy is also the task card's picture (false: a step's only, agentreplay). `after`: the run's steps,
+    /// for the typed-secret rule (`hidden`).
+    /// `copied`: called once the engine handed back the copy (or there's nothing to copy).
+    func capture(step: UUID?, run: AgentRunCenter, card: Bool = true, after all: [AgentStep]? = nil, copied: (() -> Void)? = nil) {
         guard let wid = run.runWindowID, let w = AgentCenter.shared.windows[wid], let tab = w.activeTab,
-              let task = AgentTaskRecorder.shared.recordID(run) else { return }
+              let task = AgentTaskRecorder.shared.recordID(run) else { copied?(); return }
         let title = tab.title
         let url = tab.url
+        if Self.hidden(url, in: all ?? run.steps, run: run) {
+            #if AIRC_TESTING
+            hiddenSkips += 1
+            captureLog.append("task \(task) \(step == nil ? "card" : "step") \(url?.path ?? "-") hidden (typed secret)")
+            #endif
+            copied?()
+            return
+        }
         let host = url?.host.map(AgentPaneTimeline.trimmed)
         let privateWindow = run.privateWindow
         #if AIRC_TESTING
         let parked = AgentMainView.shared.entry(tab).flatMap { e in e.window.map { $0.isParked(tab) } }
         let asked = CACurrentMediaTime()
         #endif
-        w.driver.watchFrame(tab, maxPixels: Self.maxPixels) { [weak self] picture in
+        w.driver.watchFrame(tab, maxPixels: Self.maxPixels) { [weak self] raw in
+            copied?()
+            // agentreplay: WebKit's copy keeps only the width cap (a tall view came back 720×889, ~2.5 MB decoded): both
+            // engines' copies fit maxPixels.
+            let picture = raw.map(Self.fitting)
             #if AIRC_TESTING
             self?.captureLog.append("task \(task) \(step == nil ? "card" : "step") \(url?.path ?? "-") parked \(parked.map { "\($0)" } ?? "not hosted") view \(tab.view.window.map { NSStringFromClass(type(of: $0)) } ?? "no window") \(Int((CACurrentMediaTime() - asked) * 1000)) ms: \(picture.map { "\($0.width)x\($0.height) detail \(String(format: "%.2f", Self.detail($0))) blank \(Self.isBlank($0))" } ?? "none")")
             #endif
@@ -146,14 +216,14 @@ final class AgentTaskThumbs: ObservableObject {
             let shot = Shot(image: picture, title: title, host: host, url: url, detail: Self.detail(picture))
             // A copy caught mid-paint (the page's background, its boxes without their text) never replaces a good
             // picture of the same page: the last good frame stays (aidemo4's empty "Compare noise-cancelling…" card).
-            let keepCard = self.tasks[task].map { !Self.replaces(shot, $0) } ?? false
+            let keepCard = !card || (self.tasks[task].map { !Self.replaces(shot, $0) } ?? false)
             let keepStep = step.flatMap { self.steps[$0.uuidString] }.map { !Self.replaces(shot, $0) } ?? false
             #if AIRC_TESTING
-            if keepCard { self.keptOver.append(task) }
+            if keepCard, card { self.keptOver.append(task) }
             if keepStep, let step { self.keptOver.append(step.uuidString) }
             #endif
             if keepCard && (step == nil || keepStep) { return }
-            if let step, !keepStep { self.steps[step.uuidString] = shot }
+            if let step, !keepStep { self.setStep(step.uuidString, shot, task: task) }
             if !keepCard { self.tasks[task] = shot }
             self.trim(keepTask: task, keepStep: step?.uuidString)
             self.revision += 1
@@ -200,6 +270,13 @@ final class AgentTaskThumbs: ObservableObject {
         return nil
     }
 
+    /// `image` scaled down to fit maxPixels (unchanged when it already does).
+    static func fitting(_ image: CGImage) -> CGImage {
+        let f = min(1, maxPixels.width / CGFloat(image.width), maxPixels.height / CGFloat(image.height))
+        guard f < 0.999 else { return image }
+        return scaled(image, by: f) ?? image
+    }
+
     /// `image` redrawn into an 8-bit sRGB RGBA bitmap.
     static func bitmap(_ image: CGImage) -> CGImage? {
         guard let space = CGColorSpace(name: CGColorSpace.sRGB),
@@ -218,17 +295,49 @@ final class AgentTaskThumbs: ObservableObject {
         return ctx.makeImage()
     }
 
-    /// Memory stays small: the newest few dozen pictures (the files stay on disk).
+    /// agentreplay: a step's picture in memory, newest last (`trim` drops the oldest first).
+    private func setStep(_ key: String, _ shot: Shot, task: String) {
+        steps[key] = shot
+        stepTask[key] = task
+        stepOrder.removeAll { $0 == key }
+        stepOrder.append(key)
+    }
+
+    /// Memory stays small: the newest few dozen pictures (the files stay on disk). agentreplay: step pictures are
+    /// dropped oldest first, down to `keepSteps` (≤ 720×450 each, ~1.3 MB decoded: ≤ ~40 MB), and read back when shown.
     private func trim(keepTask: String? = nil, keepStep: String? = nil) {
         // What's dropped from memory may be read from disk again.
-        if steps.count > Self.keep * 4 { steps = keepStep.flatMap { k in steps[k].map { [k: $0] } } ?? [:]; looked.removeAll() }
+        while steps.count > Self.keepSteps, let k = stepOrder.first(where: { $0 != keepStep }) {
+            stepOrder.removeAll { $0 == k }
+            steps[k] = nil
+            if let t = stepTask.removeValue(forKey: k) { looked.remove(t + "/" + k) }
+        }
+        if steps.count > Self.keepSteps { stepOrder = stepOrder.filter { steps[$0] != nil } }
         if tasks.count > Self.keep { tasks = keepTask.flatMap { k in tasks[k].map { [k: $0] } } ?? [:]; looked.removeAll() }
     }
+
+    /// agentreplay: the keys a task has step pictures for (in memory and on disk), read off the main thread.
+    func pictureKeys(task: String, _ done: @escaping (Set<String>) -> Void) {
+        let store = store
+        let inMemory = Set(stepTask.filter { $0.value == task }.keys)
+        disk.async {
+            let keys = Set(store.keys(task: task)).subtracting([AgentTaskPictureStore.card]).union(inMemory)
+            DispatchQueue.main.async { done(keys) }
+        }
+    }
+
+    #if AIRC_TESTING
+    /// Checks: step pictures in memory now, and the bytes they take decoded.
+    var stepsInMemory: Int { steps.count }
+    var stepBytesInMemory: Int { steps.values.reduce(0) { $0 + $1.image.bytesPerRow * $1.image.height } }
+    #endif
 
     /// A deleted task: its pictures go from memory and disk.
     func forget(task: String) {
         forgotten.insert(task)
         tasks[task] = nil
+        for (k, t) in stepTask where t == task { steps[k] = nil; stepTask[k] = nil }
+        stepOrder.removeAll { steps[$0] == nil }
         let store = store
         disk.async { store.delete(task: task) }
         revision += 1
@@ -293,7 +402,7 @@ final class AgentTaskThumbs: ObservableObject {
     func setForTesting(task: String?, step: UUID?, image: CGImage, title: String, host: String?) {
         let shot = Shot(image: image, title: title, host: host)
         if let task { tasks[task] = shot }
-        if let step { steps[step.uuidString] = shot }
+        if let step { setStep(step.uuidString, shot, task: task ?? "") }
         revision += 1
     }
 
@@ -311,6 +420,8 @@ struct AgentRecentTasks: View {
     var limit = 3
     let open: (AgentTaskRecord) -> Void
     var showAll: (() -> Void)?
+    /// agentreplay: a finished task's "Step through".
+    var stepThrough: ((AgentTaskRecord) -> Void)?
     @ObservedObject private var recorder = AgentTaskRecorder.shared
     @Environment(\.aircTheme) private var theme
 
@@ -332,7 +443,7 @@ struct AgentRecentTasks: View {
                 }
                 HStack(alignment: .top, spacing: 10) {
                     ForEach(list) { t in
-                        AgentTaskCard(task: t) { open(t) }.frame(maxWidth: .infinity)
+                        AgentTaskCard(task: t, open: { open(t) }, stepThrough: stepThrough.map { s in { s(t) } }).frame(maxWidth: .infinity)
                     }
                     // Keep card widths steady with fewer than `limit` tasks.
                     ForEach(0..<max(0, limit - list.count), id: \.self) { _ in Color.clear.frame(maxWidth: .infinity, maxHeight: 1) }
@@ -348,6 +459,8 @@ struct AgentRecentTasks: View {
 struct AgentTaskCard: View {
     let task: AgentTaskRecord
     let open: () -> Void
+    /// agentreplay: shown over the picture of a finished task with steps, on hover (and to VoiceOver).
+    var stepThrough: (() -> Void)? = nil
     @ObservedObject private var thumbs = AgentTaskThumbs.shared
     /// agentparallel: every task's card follows its own run.
     @ObservedObject private var tasks = AgentTaskCenter.shared
@@ -386,13 +499,26 @@ struct AgentTaskCard: View {
             .contentShape(RoundedRectangle(cornerRadius: 14))
         }
         .buttonStyle(.plain)
-        .onHover { h in withAnimation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.82)) { hovered = h } }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(task.title)
         .accessibilityValue(statusWords(now: Date()) + (task.unread ? ", unread" : ""))
         .accessibilityAddTraits(.isButton)
+        .accessibilityAction(named: "Step through") { if canStepThrough { stepThrough?() } }
+        // A sibling of the card's button (not inside it), so it takes its own clicks.
+        .overlay(alignment: .bottomTrailing) {
+            if canStepThrough, hovered, let stepThrough {
+                AgentStepThroughButton(action: stepThrough).padding(10).transition(.opacity).testAnchor("agentask.card.replay")
+            }
+        }
+        // After the overlay: hovering its button still counts as hovering the card.
+        .onHover { h in withAnimation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.82)) { hovered = h } }
         .testAnchor("agentask.card")
         .testAnchor("agentask.card.\(task.id)")
+    }
+
+    /// A finished task with steps.
+    private var canStepThrough: Bool {
+        stepThrough != nil && !live && [.done, .stopped, .failed].contains(task.status) && task.entries?.contains { $0.kind == .step } == true
     }
 
     @ViewBuilder private var statusLine: some View {

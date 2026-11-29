@@ -26,6 +26,8 @@ struct AgentApprovalRequest: Identifiable, Equatable {
     let tool: String
     /// agentcopy: the page's own words around the control (the order's item and total), for the card.
     var summary: String? = nil
+    /// agentreplay: a picture of the control Airc will press, taken just before asking (AgentBridge.approvalCrop).
+    var crop: AgentBridge.Crop? = nil
     var title: String { "\(risk.category.verb) on \(site.isEmpty ? "this page" : site)?" }
     /// What will happen, in Airc's voice ("Airc will press “Pay €79.00”."), never the word that matched.
     var sentence: String { risk.sentence }
@@ -594,7 +596,7 @@ final class AgentRunCenter: ObservableObject {
             guard let self, gen == self.generation else { return }
             guard let risk else { return self.execute(call, next) }
             let site = (call.name == "navigate" || call.name == "open_tab") ? (host ?? "") : (bridge.window?.activeTab?.url.flatMap { AgentRedaction.site($0) } ?? host ?? "")
-            self.askApproval(AgentApprovalRequest(risk: risk, site: site, tool: call.name, summary: facts?.summary)) { allow in
+            self.askApproval(AgentApprovalRequest(risk: risk, site: site, tool: call.name, summary: facts?.summary), input: call.input) { allow in
                 if allow {
                     self.steps.append(AgentStep(kind: .decision, text: "Allowed: \(risk.category.verb) on \(site)"))
                     AgentCenter.shared.log(["event": "approval", "category": risk.category.rawValue, "allowed": true, "site": site])
@@ -684,12 +686,16 @@ final class AgentRunCenter: ObservableObject {
         }
         // agentcopy: a click or typing step names what it acts on ("Clicking ‘Compare’", "Typing in ‘Search’"), read
         // from the page right before the input goes in (Watch's redaction: names only, never a value).
+        // agentreplay: the step before's picture first (≤ 0.5 s), so it shows the page before this step's input.
+        AgentTaskThumbs.shared.beforeStep(step.id, run: self) { [weak self, weak bridge] in
+        guard let self, let bridge, gen == self.generation else { return }
         bridge.target(name, input) { [weak self, weak bridge] label, password in
             guard let self, let bridge, gen == self.generation else { return }
             if label != nil || password, let i = self.steps.firstIndex(where: { $0.id == step.id }) {
                 self.steps[i].text = AgentRedaction.caption(AgentAction(kind: kind == .key ? .type : kind, label: label, isPasswordField: password))
             }
             self.callTool(name, input, kind: kind, step: step, gen: gen, bridge: bridge, done)
+        }
         }
     }
 
@@ -728,7 +734,22 @@ final class AgentRunCenter: ObservableObject {
         }
     }
 
-    private func askApproval(_ r: AgentApprovalRequest, _ decide: @escaping (Bool) -> Void) {
+    /// `input`: the call's arguments: the card first gets a picture of exactly what the call will press (agentreplay,
+    /// AgentBridge.approvalCrop, ≤ 0.8 s), then asks.
+    private func askApproval(_ r: AgentApprovalRequest, input: [String: Any]? = nil, _ decide: @escaping (Bool) -> Void) {
+        if let input, r.crop == nil, let bridge {
+            let gen = generation
+            let asked = CACurrentMediaTime()
+            return bridge.approvalCrop(r.tool, input) { [weak self] crop in
+                // A new conversation since: nothing to ask. Stopped meanwhile: as a Stop during the card (declined).
+                guard let self, gen == self.generation else { return }
+                guard self.state.isActive, self.stopRequested == nil else { return decide(false) }
+                var r = r
+                r.crop = crop
+                self.event("approval crop \(crop.map { "\($0.image.width)x\($0.image.height)" } ?? "none") in \(Int((CACurrentMediaTime() - asked) * 1000)) ms")
+                self.askApproval(r, decide)
+            }
+        }
         self.decide = decide
         approval = r
         state = .waiting
@@ -1011,7 +1032,7 @@ extension AgentRunCenter {
             }
             guard let risk else { return finish() }
             let site = (name == "navigate" || name == "open_tab") ? (host ?? "") : (bridge.window?.activeTab?.url.flatMap { AgentRedaction.site($0) } ?? host ?? "")
-            self.askApproval(AgentApprovalRequest(risk: risk, site: site, tool: name, summary: facts?.summary)) { allow in
+            self.askApproval(AgentApprovalRequest(risk: risk, site: site, tool: name, summary: facts?.summary), input: args) { allow in
                 if allow {
                     self.steps.append(AgentStep(kind: .decision, text: "Allowed: \(risk.category.verb) on \(site)"))
                     AgentCenter.shared.log(["event": "approval", "category": risk.category.rawValue, "allowed": true, "site": site])

@@ -100,7 +100,8 @@ the task in the pane, so a task never gets a second tab.
 - **It asks before risky actions.** Before anything that looks like paying, sending a message or email, posting,
   deleting or changing your account, the agent stops and shows a card above the field that says what it's about to do
   ("Airc will press “Pay €79.00”.") and, for a payment, what the page shows around the button (the item and the
-  total): **Allow once** or **Deny** (Esc).
+  total), with a small picture of exactly the button or field it will press, outlined in amber and taken just before
+  it asks: **Allow once** or **Deny** (Esc). The picture is only on the card while it asks; it isn't saved.
   The same question shows in **Watch** and on the task's row in the Agents folder; answer it in any of them. Deny ends
   the task. Every answer stays in the task. When several tasks wait, each asks for itself: an answer only ever goes to
   the task it belongs to, and the folder's "needs you" goes to each in turn.
@@ -147,7 +148,8 @@ keeps what you typed. Under the field, the chips say what the task gets:
 
 Press **Return** and the task starts in its own tab. Below the chips, **Recent tasks** shows this Space's newest tasks as
 cards: one that works says "Working for 3m 48s" with its last steps and its page live; a finished one says when it ended,
-with the start of its answer and the last page it saw. Click a card to open the task.
+with the start of its answer and the last page it saw. Click a card to open the task; hover a finished one for **Step
+through** (below).
 
 ### Your tasks in the sidebar
 
@@ -174,11 +176,21 @@ starts a new task that refers to it. When the agent
 needs your OK, the card sits above the composer: **Deny** (Esc) or **Allow once**. The pane (⌥⌘A) stays the compact
 form of the same task.
 
+**Step through** (under a finished task's answer, ▶ next to a run's "Worked for …" line, or on its Recent tasks card)
+shows what the agent did one step at a time: a picture of the page at that step and what the step did ("Clicked
+‘Compare’", "Typed in ‘Search’", "Opened shop.example.com"). **←** and **→** (or **Previous** / **Next**, or the small
+pictures in the strip) walk the steps, **Esc** closes. Each step that changed the page (a click, typing, a key, scrolling,
+opening a page) has its own picture, taken as the agent moved on; a step that only read the page shows it as the step
+before left it ("page unchanged"). Once something was typed into a password, card or code field, or a saved login was
+filled, Airc keeps no picture of that page (not for the steps, not for the card) and the step says so.
+
 Airc keeps each task's title, its steps' one-line captions, the prompts, the agent's answers and the rows a history
 search found (titles and addresses) in `~/Library/Application Support/Airc/Agent/Tasks`, never page text, what was typed
-into pages or keys. The pictures on the cards and under "Opened …" steps are small JPEGs in `Agent/Tasks/Pictures` next
-to them, so a finished task still shows them after you quit and reopen Airc: at most 24 per task and 24 MB in all (the
-oldest tasks' go first), and deleting a task deletes its pictures. All of it is readable only by you.
+into pages or keys. The pictures on the cards, under "Opened …" steps and in Step through are small JPEGs in
+`Agent/Tasks/Pictures` next to them, so a finished task still shows them after you quit and reopen Airc: at most 24 per
+task (a long task's earliest steps' go first; the card stays), at most 96 KB each and 24 MB in all (the oldest tasks' go
+first), and deleting a task deletes its pictures. They're never synced, and a task in a private window keeps none. All
+of it is readable only by you.
 
 ### Finding pages you saw before
 

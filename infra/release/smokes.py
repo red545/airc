@@ -30,6 +30,7 @@ import subprocess
 import sys
 import time
 from datetime import datetime, timezone
+from urllib.parse import unquote
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -108,8 +109,11 @@ def runner_cases_changed(base, rev):
 
 
 def load_extra(path):
-    """release074's extra-oe-smokes.txt format: engine script mode want limit tag OPEN_ENV(-) [paths=GLOB,GLOB].
-    paths= names the product paths the new check covers (S/, K/ prefixes): with them changed it is a headline check."""
+    """release074's extra-oe-smokes.txt format: engine script mode want limit tag OPEN_ENV(-) [paths=GLOB,GLOB] [args=ARG,ARG].
+    paths= names the product paths the new check covers (S/, K/ prefixes): with them changed it is a headline check.
+    args= adds app launch arguments to an agents-kind run, %20 for a space (e.g. Chromium's fixture resolver rules:
+    args=--host-resolver-rules=MAP%20*.calprev.co.uk%20127.0.0.1). An argument the check needs must be here: without
+    it the run is red for the harness, not the product (0.1.69's tail, chromium paritycalprev)."""
     cases = []
     if not path:
         return cases
@@ -118,16 +122,22 @@ def load_extra(path):
             continue
         e, sc, m, want, lim, *rest = line.split()
         paths = [p for t in rest if t.startswith('paths=') for p in t[6:].split(',') if p]
-        rest = [t for t in rest if not t.startswith('paths=')]
+        app_args = [unquote(a) for t in rest if t.startswith('args=') for a in t[5:].split(',') if a]
+        rest = [t for t in rest if not t.startswith(('paths=', 'args='))]
         tag = rest[0] if rest and rest[0] != '-' else ''
         oe = rest[1] if len(rest) > 1 and rest[1] != '-' else ''
-        kind = 'agents' if m == 'posted' or (m == 'real' and oe) else 'nf'
+        kind = 'agents' if m == 'posted' or (m == 'real' and (oe or app_args)) else 'nf'
+        if app_args and kind != 'agents':
+            raise SystemExit(f'{path}: args= needs an agents-kind run (posted or real): {line}')
         cases.append(dict(id=f'{sc}-{m}{tag}', kind=kind, script=sc, mode=m, tag=tag, engines={e: int(want)},
                           limit=int(lim), env=[oe] if oe and kind == 'agents' else [], nf_env=[oe] if oe and kind == 'nf' else [],
-                          seconds={e: 60}, paths=paths, extra=True, reason=['extra (freeze list)']))
+                          seconds={e: 60}, paths=paths, extra=True, reason=['extra (freeze list)'],
+                          **({'app_args': app_args} if app_args else {})))
     merged = {}
     for c in cases:
         if c['id'] in merged:
+            if merged[c['id']].get('app_args', []) != c.get('app_args', []):
+                raise SystemExit(f"{path}: {c['id']} has different args= per engine; give one engine's line its own tag")
             merged[c['id']]['engines'].update(c['engines']); merged[c['id']]['seconds'].update(c['seconds'])
             merged[c['id']]['paths'] = sorted(set(merged[c['id']]['paths']) | set(c['paths']))
         else:
@@ -160,7 +170,7 @@ def catalog_cases_at(rev):
         return None
 
 
-CASE_KEYS = ('script', 'scripts', 'mode', 'tag', 'env', 'nf_env', 'engines', 'data', 'after')   # not paths: a remap is no change
+CASE_KEYS = ('script', 'scripts', 'mode', 'tag', 'env', 'nf_env', 'app_args', 'engines', 'data', 'after')   # not paths: a remap is no change
 
 
 def headline_reason(c, new_scripts, old_cases):
@@ -307,7 +317,8 @@ def runs(case):
                    env=case.get('env', []), nf_env=case.get('nf_env', []), data=case.get('data'),
                    limit=case.get('limit', 600), after=case.get('after'), allow_env=case.get('allow_env'),
                    seconds=case.get('seconds', {}).get(engine, 60), idle=case.get('idle'),
-                   tier=case.get('tier'), reason=case.get('reason', []), subset_of=case.get('subset_of'))
+                   tier=case.get('tier'), reason=case.get('reason', []), subset_of=case.get('subset_of'),
+                   app_args=case.get('app_args', []))
 
 
 def order(items, defaults):
@@ -456,7 +467,8 @@ def remote_command(r, work):
         env = ''.join(f"OPEN_ENV{'' if i == 0 else '2'}={shlex.quote(e)} " for i, e in enumerate(r['env'][:2]))
         data = f"DATA=$HOME/arcfork/work/{work}/build/runs/data-{r['engine']}-{r['data']}-{r['mode']} " if r['data'] else ''
         run = 'real' if r['mode'] == 'real' else 'posted'
-        return name, f"cd {w} && {env}{data}LIMIT={lim} bash infra/release/smokes/agents-run.sh {r['engine']} {run} {r['script']} {name}", f'{w}/build/runs/smoke/{name}/out'
+        args = ''.join(' ' + shlex.quote(a) for a in r.get('app_args', []))
+        return name, f"cd {w} && {env}{data}LIMIT={lim} bash infra/release/smokes/agents-run.sh {r['engine']} {run} {r['script']} {name}{args}", f'{w}/build/runs/smoke/{name}/out'
     if r['kind'] == 'signin':
         return name, f"cd {w} && LIMIT={lim} bash scripts/tests/signin/run-checks.sh {r['engine']} {r['mode']} {name}", f"{w}/build/runs/signin-{r['engine']}-{r['mode']}-{name}/out"
     if r['kind'] == 'passkeyquit':

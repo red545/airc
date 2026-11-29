@@ -1046,6 +1046,8 @@ struct AgentPaneApproval: View {
                 Image(systemName: "hand.raised.fill").foregroundStyle(.orange)
                 Text(request.title).aircFont(AircFont.body).fontWeight(.semibold).foregroundStyle(theme.surfaceText.color)
             }
+            // agentreplay: a picture of exactly what Airc will press, outlined (taken just before asking).
+            if let crop = request.crop { AgentApprovalCrop(crop: crop, anchor: "agentpane.approval").padding(.vertical, 2) }
             // agentcopy (agentuxreview #6): what will happen, in Airc's voice, and what the page says it costs; never
             // the word the gate matched.
             Text(request.sentence).aircFont(AircFont.callout).foregroundStyle(theme.surfaceTextSecondary.color)

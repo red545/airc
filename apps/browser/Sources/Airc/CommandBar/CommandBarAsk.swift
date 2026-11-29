@@ -148,6 +148,8 @@ final class CommandBarAskModel: ObservableObject {
     weak var controller: WindowController?
     var openTask: ((AgentTaskRecord) -> Void)?
     var showAll: (() -> Void)?
+    /// agentreplay: a finished task card's "Step through".
+    var stepThrough: ((AgentTaskRecord) -> Void)?
 
     init(theme: ResolvedTheme) { self.theme = theme }
 }
@@ -163,7 +165,7 @@ struct CommandBarAskContent: View {
             AgentAskChips(attached: $model.attached, tabs: { model.controller.map(AgentAskContext.spaceTabs) ?? [] },
                           profileName: model.controller.map { $0.store.profile(ofSpace: $0.currentSpaceID).name } ?? "")
             if CommandBarAskPanel.hasRecent(spaceID: model.spaceID) {
-                AgentRecentTasks(spaceID: model.spaceID, open: { model.openTask?($0) }, showAll: model.showAll)
+                AgentRecentTasks(spaceID: model.spaceID, open: { model.openTask?($0) }, showAll: model.showAll, stepThrough: { model.stepThrough?($0) })
             } else {
                 Text(chips.connected ? "Airc works in a tab of this window, in your signed-in sites, and asks before it pays, sends, posts or deletes."
                                      : "Connect your AI first: your ChatGPT subscription through your own Codex, your own Claude Code, or an API key.")

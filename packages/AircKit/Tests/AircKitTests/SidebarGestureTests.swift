@@ -59,4 +59,29 @@ final class SidebarGestureTests: XCTestCase {
         XCTAssertFalse(SwipeOverscroll.isReady(points: 19.6, wasReady: true))
         XCTAssertFalse(SwipeOverscroll.isReady(points: 0, wasReady: true))
     }
+
+    /// Q03: a swipe pulled back just before lifting hands the spring the speed it moved back with.
+    func testReleaseVelocityCountsOnlySinceTheLastTurn() {
+        let dt = 1.0 / 120
+        var samples: [(t: Double, p: Double)] = []
+        var p = 0.0
+        for i in 0..<20 { p += 1.0 / 24; samples.append((Double(i) * dt, p)) }          // out at 5 pages/s
+        for i in 20..<26 { p -= 1.0 / 24; samples.append((Double(i) * dt, p)) }         // back at 5 pages/s
+        let now = samples.last!.t + 0.001
+        XCTAssertEqual(SwipeRelease.velocity(samples: samples, now: now), -5, accuracy: 0.01)
+        // The old whole-window average: well under the finger's speed (3 frames out, 6 back in 80 ms).
+        let old = SwipeRelease.velocity(samples: samples, now: now, sinceTurn: false)
+        XCTAssertLessThan(abs(old), 2.5)
+        XCTAssertLessThan(old, 0)
+    }
+
+    /// Q03: a steady swipe, a finger that stopped before lifting, and no samples.
+    func testReleaseVelocitySteadyStoppedAndEmpty() {
+        let dt = 1.0 / 120
+        let steady = (0..<12).map { (t: Double($0) * dt, p: Double($0) / 24) }
+        XCTAssertEqual(SwipeRelease.velocity(samples: steady, now: steady.last!.t + 0.001), 5, accuracy: 0.01)
+        let stopped = steady.map { (t: $0.t, p: $0.p) } + [(t: 0.3, p: 0.5)]
+        XCTAssertEqual(SwipeRelease.velocity(samples: stopped, now: 0.30 + 0.2), 0)
+        XCTAssertEqual(SwipeRelease.velocity(samples: [], now: 1), 0)
+    }
 }
