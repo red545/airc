@@ -874,5 +874,47 @@
     "detail": "A new agent task's tab in Today, also one you start with Ask in ⌘T, shows the task's name from the start instead of \"about:blank\".",
     "action": "none",
     "image": null
+  },
+  "Type while the agent works: your message goes in at its next step": {
+    "title": "Send at the next step",
+    "detail": "Press Return while the agent works: your message waits under its steps and goes in at its next step. ⌘Return stops the agent and sends it now.",
+    "action": "none",
+    "image": null
+  },
+  "Follow-ups stay in the task's tab": {
+    "title": "Follow-ups stay in place",
+    "detail": "Reply after you stop a task and the agent keeps working in the same tab. Opening a task no longer adds another tab to Today.",
+    "action": "none",
+    "image": null
+  },
+  "Agent steps say what they act on": {
+    "title": "Steps you can read",
+    "detail": "The agent's steps name the button or field they use, like \"Clicking ‘Compare’\" or \"Typing in ‘Search’\", so you can follow along.",
+    "action": "none",
+    "image": null
+  },
+  "The agent tells you when it needs you": {
+    "title": "When the agent needs you",
+    "detail": "A sign-in or captcha ends the task with \"Needs you · Sign in\" and Continue. Before a payment, the card says what Airc will press and the total.",
+    "action": "none",
+    "image": null
+  },
+  "Errors in plain words": {
+    "title": "Errors in plain words",
+    "detail": "Plan limits say when they reset, and other problems get one clear sentence and what to do. Failed tasks say why in the Agents folder.",
+    "action": "none",
+    "image": null
+  },
+  "Getting started takes one button": {
+    "title": "One-button start",
+    "detail": "The first time you use the agent, the pane shows one main button to connect, plain status words, and closes the sign-in tab when you are done.",
+    "action": "none",
+    "image": null
+  },
+  "Smoother from full screen and at the start": {
+    "title": "Smoother agent starts",
+    "detail": "Clicking a task that needs you from a full-screen window takes you to its Space, and starting a task no longer flashes an empty frame.",
+    "action": "none",
+    "image": null
   }
 }
