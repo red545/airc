@@ -2489,6 +2489,24 @@
     "S/Browser/SelectionShare.swift"
    ],
    "note": "P01c incl. smallgaps2 C06 Shared Quotes off (0.1.64); seconds are an estimate until a tail measures them."
+  },
+  {
+   "id": "wkpendingload-bg",
+   "kind": "nf",
+   "script": "wkpendingload",
+   "mode": "bg",
+   "engines": {
+    "webkit": 8
+   },
+   "limit": 240,
+   "seconds": {
+    "webkit": 40
+   },
+   "paths": [
+    "S/Engine/WebKitEngine.swift",
+    "S/Engine/WebKitEngine+DevTools.swift"
+   ],
+   "note": "tailreds8: a page process ended mid-load opens that load again, once (W 8/0; AIRC_WK_PENDING_RELOAD_OFF=1 6/2)"
   }
  ],
  "signed": [

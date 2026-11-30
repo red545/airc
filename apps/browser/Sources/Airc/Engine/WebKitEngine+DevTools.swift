@@ -171,6 +171,7 @@ extension WebKitTab {
         var path = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
         guard proc_pidpath(pid, &path, UInt32(path.count)) > 0,
               String(cString: path).contains("com.apple.WebKit.WebContent") else { return false }
+        pendingRequest = nil   // tailreds8: the person ended it; a load it was opening isn't started again
         return kill(pid, SIGKILL) == 0
     }
 }

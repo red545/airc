@@ -44,6 +44,9 @@ final class AgentMainView {
         /// and its Today row titled with the task, not "about:blank".
         var starting = false
         var taskTitle: String?
+        /// tailreds8: the page showed a real address once (it loaded something): never dropped as a never-loaded page,
+        /// even when its address reads blank later (a web content process that ended).
+        var everLoaded = false
         init(page: EngineTab, controller: WindowController, window: AgentWindow, tabID: String, personOwned: Bool) {
             self.page = page
             self.controller = controller
@@ -607,6 +610,7 @@ final class AgentMainView {
 
     func pageURLChanged(_ page: EngineTab) {
         guard let e = entry(page), let w = e.window else { return }
+        if !Self.isBlank(page) { e.everLoaded = true }
         w.hostedURLChanged(page)
         if e.starting { followStart(e) }
     }
@@ -697,6 +701,7 @@ final class AgentMainView {
             }
         }
         e.starting = false
+        e.everLoaded = true
         onEvent?("started \(e.tabID)")
         if let c = e.controller {
             // The row leaves the task's name for the page's own title now (startingName is nil from here).
@@ -709,6 +714,7 @@ final class AgentMainView {
     /// A parked page's title or address changed: the person's row follows.
     func parkedTitleChanged(_ w: AgentWindow, _ page: EngineTab) {
         guard let e = entry(page), let c = e.controller, w.isParked(page) else { return }
+        if !Self.isBlank(page) { e.everLoaded = true }
         if e.starting { followStart(e) }
         if e.starting, Self.isBlank(page) { return titleRow(e) }
         c.store.updateTab(e.tabID, url: page.url?.absoluteString, title: page.title.isEmpty ? nil : page.title,
@@ -729,6 +735,8 @@ final class AgentMainView {
             guard let page = e.page, !page.isClosed, !page.isLoading, let w = e.window, let id = w.hostedID(page) else { continue }
             let address = page.url?.absoluteString ?? ""
             guard address.isEmpty || address == "about:blank" else { continue }
+            // tailreds8: a page that ever loaded something stays, whatever its address reads now.
+            guard !e.everLoaded, page.history.back.isEmpty else { onEvent?("keep-loaded \(e.tabID)"); continue }
             onEvent?("drop-blank \(e.tabID)")
             w.closeTab(id)
         }

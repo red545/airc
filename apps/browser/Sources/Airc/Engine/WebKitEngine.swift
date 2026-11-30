@@ -707,6 +707,18 @@ final class WebKitTab: NSObject, EngineTab, WKNavigationDelegate, WKUIDelegate {
     private(set) var faviconURL: URL?
     private(set) var isAudible = false
     private(set) var isClosed = false
+    /// tailreds8: the main-frame GET this page was opening and hasn't committed yet. When its web content process ends
+    /// before the commit (0.1.71's tail: WebKit's GPU process hung three times and WebKit ended the page's process,
+    /// "GPUProcessCrashedTooManyTimes"), reload() has no item to reload, or reloads the page it was leaving, and the
+    /// navigation is lost: an agent's task page stayed about:blank. That request is opened again instead, once.
+    var pendingRequest: URLRequest?
+    var pendingRetried = false
+    #if AIRC_TESTING
+    /// AIRC_WK_PENDING_RELOAD_OFF=1: the old reload() only (test builds, for an A/B).
+    static var retriesPendingLoad = ProcessInfo.processInfo.environment["AIRC_WK_PENDING_RELOAD_OFF"] != "1"
+    #else
+    static let retriesPendingLoad = true
+    #endif
 
     init(configuration: WKWebViewConfiguration, profile: WebKitProfile, window: WebKitWindow, hostProfile: EngineProfile? = nil) {
         tabID = Self.nextID
@@ -962,6 +974,11 @@ final class WebKitTab: NSObject, EngineTab, WKNavigationDelegate, WKUIDelegate {
         WebKitBlocking.whenNavigable(webKitProfile) { [weak self] in
             guard let self else { return decisionHandler(.cancel, preferences) }
             WebKitBlocking.navigation(self, action: action, preferences: preferences)
+            if action.targetFrame?.isMainFrame ?? true, (action.request.httpMethod ?? "GET").uppercased() == "GET",
+               let scheme = action.request.url?.scheme?.lowercased(), ["http", "https", "file"].contains(scheme) {
+                if self.pendingRequest?.url != action.request.url { self.pendingRetried = false }
+                self.pendingRequest = action.request
+            }
             decisionHandler(.allow, preferences)
         }
     }
@@ -975,11 +992,18 @@ final class WebKitTab: NSObject, EngineTab, WKNavigationDelegate, WKUIDelegate {
     }
 
     func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+        pendingRequest = nil
         webKitProfile.library.track(download, from: self)
     }
 
     func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
+        pendingRequest = nil
         webKitProfile.library.track(download, from: self)
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        // A failed load (an error page, a cancel) isn't opened again by a later process end.
+        pendingRequest = nil
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -989,6 +1013,8 @@ final class WebKitTab: NSObject, EngineTab, WKNavigationDelegate, WKUIDelegate {
     }
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        pendingRequest = nil
+        pendingRetried = false
         WebKitBlocking.committed(self)
         setAudible(false)
         webKitProfile.library.clearSession(of: self)
@@ -996,6 +1022,13 @@ final class WebKitTab: NSObject, EngineTab, WKNavigationDelegate, WKUIDelegate {
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        if Self.retriesPendingLoad, let request = pendingRequest, !pendingRetried {
+            pendingRetried = true
+            NSLog("Airc WebKit: the page's web content process ended before %@ committed; opening it again",
+                  request.url?.host ?? "(no host)")
+            webView.load(request)
+            return
+        }
         webView.reload()
     }
 
