@@ -39,10 +39,25 @@ while time.time() - start < limit and pid is None:
             pid = int(line.split()[0]); break
     if pid is None: time.sleep(0.5)
 if pid is None: sys.exit(0)
+# A quit still running 3.2 s after QUIT-SENT (past the 3 s budget, so the verdict is already FAIL) gets one 2 s stack
+# sample into out/quit-sample.txt: a slow quit then has evidence (0.1.70 tail: 6.35 s with nothing to read).
+sampled, logf = False, os.path.join(out, 'log.txt')
 while time.time() - start < limit:
     try: os.kill(pid, 0)
     except ProcessLookupError:
         open(dest, 'w').write('%.3f %d\n' % (time.time(), pid)); sys.exit(0)
+    if not sampled:
+        try: m = [l for l in open(logf, errors='replace') if 'QUIT-SENT ' in l]
+        except OSError: m = []
+        if m:
+            try: sent = float(m[-1].split('QUIT-SENT ')[1].split()[0])
+            except (IndexError, ValueError): sent = None
+            if sent is not None and time.time() - sent > 3.2:
+                sampled = True
+                try:   # never let the sample stop the exit watch
+                    subprocess.Popen(['/usr/bin/sample', str(pid), '2', '-file', os.path.join(out, 'quit-sample.txt')],
+                                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                except OSError: pass
     time.sleep(0.05)
 print('watchdog: stopping our app pid %d (past %d s)' % (pid, limit), flush=True)
 try:

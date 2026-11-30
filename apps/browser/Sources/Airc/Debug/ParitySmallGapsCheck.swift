@@ -114,7 +114,9 @@ extension SnapshotRunner {
                     var during = false, sampling = true
                     func sample() {
                         guard sampling else { return }
-                        if pill()?.isHidden == false { during = true }
+                        // Only while the button is still down: the driver's exit reaches us after its mouse-up, and on
+                        // a busy Mac the pill (shown on that mouse-up) was already up by then (0.1.70 tail, Chromium).
+                        if pill()?.isHidden == false, NSEvent.pressedMouseButtons & 1 != 0 { during = true }
                         DispatchQueue.main.asyncAfter(deadline: .now() + 1.0 / 60, execute: sample)
                     }
                     sample()
