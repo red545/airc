@@ -6,6 +6,54 @@ agent doing that build applies them, relinks once, and removes them from this fi
 `pending-update.md`: that one is the watcher's generated, untracked dispatch brief.)
 
 
+## Ordinary launches skip the signature check of the test gate (launchgap, 2026-11-30)
+
+Why: every browser-process launch decides the engine test gate on the main thread in PreSandboxStartup
+(`InitializeTestGateAtStartup`), and `TestGateRefusal()` asked `SignedForDistribution()` first. In a signed build that
+is `SecCodeCheckValidity` with a Developer ID requirement, i.e. a certificate trust evaluation before the app's
+WindowServer connection. The shipped 0.1.73's unified log shows it (SecKeyVerifySignature, SecTrustEvaluateIfNecessary
+and Security's "should not be called on the main thread" runtime issues, absent in test builds) costing ~20–40 ms
+between `main` and the first WindowServer connection; the same check run off-UI against the shipped bundle takes
+13–30 ms per process (2 ms for an ad-hoc test build). A person's launch never has `--use-mock-keychain`, so it can be
+refused without the signature check.
+
+What: check the mock keychain and the scratch data dir first, the signature last. All three must still hold for a test
+instance, so the gate refuses exactly the same launches (only the logged reason can change for a launch that fails
+several). No Chromium patch. Checked: `-fsyntax-only` with out/AircOfficial's own compile command on the build Mac
+(2026-11-30, SYNTAX-OK). After the relink: launchab.py (infra/perf/README.md) on the signed build, shipped vs new;
+the Security messages must be gone from an ordinary launch's log.
+
+```diff
+diff --git a/engine/core/airc_launch_switches.cc b/engine/core/airc_launch_switches.cc
+index 33bfdfb0..e8cfa37e 100644
+--- a/engine/core/airc_launch_switches.cc
++++ b/engine/core/airc_launch_switches.cc
+@@ -97,15 +97,21 @@ std::string TestGateRefusal() {
+   if (!BrowserProcess()) {
+     return "not the browser process";
+   }
+-  if (SignedForDistribution()) {
+-    return "signed for distribution";
+-  }
++  // Cheap checks first: every ordinary launch takes this decision on the main
++  // thread (PreSandboxStartup), and a person's launch never has the mock
++  // keychain, so it never pays for the signature check below. That check
++  // evaluates the Developer ID certificate chain (SecCodeCheckValidity and
++  // trust): 20-40 ms before the first window in signed builds (launchgap,
++  // 2026-11-30). Every condition still has to hold for a test instance.
+   if (!CommandLine().HasSwitch(os_crypt::switches::kUseMockKeychain)) {
+     return "not on the mock keychain";
+   }
+   if (!UserDataDirIsScratch()) {
+     return "--user-data-dir isn't the scratch data dir's Chromium folder";
+   }
++  if (SignedForDistribution()) {
++    return "signed for distribution";
++  }
+   return std::string();
+ }
+```
+
 ## The spike host tolerates navigation callbacks during teardown (engine042, 2026-11-30)
 
 `engine/host/main.mm`, `-[Host tabDidChangeURL:]`, inserts every tab into a saved-URL dictionary using

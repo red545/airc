@@ -37,6 +37,34 @@ nightly's `runs/*/results.json` (newest by timestamp) and shows the latest WebKi
 build Mac. `gaps.py` takes `--app-arg` too; with `AIRC_UI_DEDICATED_SESSION=1` in its environment the lock
 wrapper turns its launches into foreground ones (`dedicated_session` in gaps.json).
 
+## Launch phases and the shipped-app control arm (`launchab.py`)
+
+Each instrumented Airc result has the launch split from the app's own LaunchTimeline (ms since kernel process start):
+`pre_main_ms`, `main_to_engine_ms` (Chromium: the engine's startup until the app's callback), `to_window_ms` (from
+engine start, or main on WebKit, to the window on screen) and `window_to_interactive_ms`. Look at them before blaming
+a launch miss on code.
+
+Launch times on the build Mac move with the machine's state, not only with the code: on 2026-11-30 every Chromium
+bundle launched that day (two app revisions, old and current code, three agents' builds) needed 1.0–1.15 s to its
+first window, all of it in `main_to_engine_ms` (~600 instead of ~300), and a few hours later the same machine gave
+0.6–0.75 s. Byte-identical APFS clones and fresh copies of a test build launch like the original. So a launch number
+compared across days needs a **control arm in the same window**: the shipped app, launched the same way.
+
+```sh
+# the shipped build, warmed as a Sparkle install is (never time the release cache's own copy)
+ditto <release cache>/<build>/Airc.app arms/P/Airc.app && gktool scan arms/P/Airc.app
+arms/P/Airc.app/Contents/MacOS/Airc --airc-check-blocking-rules /nonexistent      # first exec, window-less
+# under the strict UI lock, in a timing window: shipped vs this test build, ABBA, 6 rounds
+AIRC_UI_DEDICATED_SESSION=1 AIRC_UI_LOCK_STRICT=1 python3 scripts/ui-check-lock.py python3 infra/perf/launchab.py \
+    chromium OUT/launch-ab 6 P=$PWD/arms/P/Airc.app T=$PWD/build/Airc-Chromium.app
+```
+
+It launches every arm the same way (foreground, fresh home and data, mock keychain, `--ephemeral`, one profile, no perf
+workload), reads the LaunchTimeline file the app writes 20 s after launch (`AIRC_LAUNCH_TIMELINE`, public builds too),
+and keeps the window's unified log for gap analysis. Its numbers aren't run.py's (no 3-profile workload), so compare arms
+within one launchab run. A test build isn't the shipped build: on 2026-11-30 the shipped 0.1.73 reached its window
+~100 ms later than a test build of the same code on both engines (launchgap, 2026-11-30).
+
 ## Foreground frame budgets on both engines (`fgframes.py`)
 
 `run.py --foreground` times one Space switch series, one New Space and five Command Bar openings per launch, from

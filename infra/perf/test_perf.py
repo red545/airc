@@ -70,6 +70,18 @@ class EarlySampleTests(unittest.TestCase):
                          [{'pid': 2, 'error': 'early phys_footprint unavailable for process 2'}])
         self.assertEqual(result['errors'], ['stop after early sample'])
 
+class LaunchPhaseTests(unittest.TestCase):
+    def test_phases_from_the_launch_timeline(self):
+        entries = [{'name':'main','ms':60.0}, {'name':'engine started','ms':390.5}, {'name':'didFinishLaunching','ms':391.0},
+                   {'name':'window on screen','ms':620.0}, {'name':'interactive','ms':750.0}, {'name':'main','ms':999.0}]
+        self.assertEqual(run.launch_phases(entries), {'pre_main_ms':60.0, 'main_to_engine_ms':330.5,
+                                                      'to_window_ms':229.5, 'window_to_interactive_ms':130.0})
+
+    def test_webkit_and_missing_points(self):
+        self.assertEqual(run.launch_phases([{'name':'main','ms':50.0}, {'name':'window on screen','ms':450.0}]),
+                         {'pre_main_ms':50.0, 'to_window_ms':400.0})
+        self.assertEqual(run.launch_phases([{'name':'interactive'}, 'junk']), {})
+
 class DiagnoseTests(unittest.TestCase):
     def test_diagnosis_files_and_stacks_only_with_malloc_logging(self):
         calls = []

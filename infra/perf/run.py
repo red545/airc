@@ -186,6 +186,22 @@ def control_action(out, tag, action):
     temporary.write_text(json.dumps(action))
     temporary.replace(out/f'control{tag}.json')
 
+def launch_phases(entries):
+    """LaunchTimeline entries -> pre_main_ms, main_to_engine_ms (Chromium: AircEngine's startup until the app's
+    callback), to_window_ms (main or engine start -> window on screen), window_to_interactive_ms. Missing points are
+    left out, never guessed."""
+    first = {}
+    for e in entries:
+        if isinstance(e, dict) and isinstance(e.get('ms'), (int, float)): first.setdefault(e.get('name'), e['ms'])
+    main, engine, window, ready = (first.get(k) for k in ('main', 'engine started', 'window on screen', 'interactive'))
+    phases = {}
+    if main is not None: phases['pre_main_ms'] = main
+    if main is not None and engine is not None: phases['main_to_engine_ms'] = round(engine - main, 1)
+    start = engine if engine is not None else main
+    if start is not None and window is not None: phases['to_window_ms'] = round(window - start, 1)
+    if window is not None and ready is not None: phases['window_to_interactive_ms'] = round(ready - window, 1)
+    return phases
+
 def measure(name, app, args, marker, out, instrumented=False, tag='', expect=(8, 22, 3, 6), leak=True,
             sample_at=None, pages=None, cpu_seconds=30, launch_env=(), diagnose=False):
     """One launch. Set cpu_seconds=0 for memory-only comparisons (no CPU metric). Airc (`instrumented`) waits for its workload, Chrome until `sample_at` seconds after launch (the
@@ -340,6 +356,10 @@ def measure(name, app, args, marker, out, instrumented=False, tag='', expect=(8,
             timings = event(events,'timings',120)
             result['timings'] = timings
             m.update({k:v for k,v in timings.items() if k != 'event' and isinstance(v,(int,float))})
+            # Where the launch's time went (the app's LaunchTimeline, ms since kernel process start): a slower launch
+            # shows which phase moved (launchgap 2026-11-30: perf15's +430 ms was all main -> engine started).
+            try: m.update(launch_phases(event(events,'launch_timeline',5).get('entries',[])))
+            except RuntimeError as e: result['errors'].append(f'launch timeline: {e}')
             # Use a fresh baseline immediately before the leak cycle, not startup memory.
             m['leak_before_mb'] = total_footprint(instance)
             control_action(out, tag, {'action':'leak','count':100,'url':'about:blank','page_timeout_seconds':20})
