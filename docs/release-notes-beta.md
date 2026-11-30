@@ -1,17 +1,37 @@
-# Airc 0.1.70 public beta
+# Airc 0.1.71 public beta
 
 Airc is an Arc-style browser with a native macOS interface on Chromium 156.0.8078.109.
-This update stops sites from making macOS ask for your microphone before Airc asks you with the Chromium engine too,
-opens Developer Tools at the bottom of the page, says why a passkey is missing on Safari-engine pages, and keeps
-interrupted swipes and slides at their speed. It includes everything from 0.1.69. The release manifest records the
-exact build, source and checksums.
+This update lets you step through what the Airc Agent did, shows the exact button on its approval card, makes a
+follow-up after an answer work, keeps the agent's live picture current with the Safari engine, and shows Little
+Airc's Accessibility note again. It includes everything from 0.1.70. The release manifest records the exact build,
+source and checksums.
 
 - **Mac:** Apple silicon only, macOS 14 or later. Tested on macOS 26.
 - **Installing:** open the signed, notarized DMG and drag Airc to Applications.
 - **Updates:** Stable checks automatically. Choose Nightly in Settings → General to try newer builds.
   Switching back never downgrades your data.
 
-## New since 0.1.69
+## New since 0.1.70
+
+- **Step through what the Airc Agent did.** Choose Step through under a finished task's answer, ▶ next to a run's
+  "Worked for …" line, or Step through on its card in ⌘T's Recent tasks. You see the task one step at a time: a
+  picture of the page at that step and what the step did, such as "Clicked ‘Next’". ← and →, Previous and Next or the
+  strip move between steps, and Esc closes. After the agent types a password, a card number or a code, Airc keeps no
+  picture of that page. The pictures stay on your Mac, are never synced, and a task in a private window keeps none.
+- **The approval card shows what Airc will press.** When the Airc Agent asks before it presses something (Allow once
+  or Deny), its card now shows a small picture of exactly that button, link or field, outlined in amber and taken
+  just before it asks. The picture is only on the card while it asks; it isn't saved.
+- **A follow-up after an answer works.** When a task only answered your question and you then asked it to do
+  something on a page, every step of the follow-up failed at once, because the task had no page left. Now the
+  follow-up opens a new page, where a new task would, and goes on.
+- **The agent's live picture stays current with the Safari engine.** With the Safari engine, the small live picture
+  of the agent's page could show an old copy for a moment while the next page loaded. Airc now keeps the last good
+  picture until the page has loaded.
+- **Little Airc says again when it needs Accessibility.** If you open Little Airc with its global shortcut before
+  Airc is allowed under System Settings → Privacy & Security → Accessibility, its note asking you to allow it is
+  shown again. It had stopped appearing.
+
+## Included from 0.1.70
 
 - **Sites can no longer make macOS ask for your microphone before Airc asks you — now with the Chromium engine too.**
   With the Chromium engine, a page or an ad in it could make macOS show "Airc would like to access the microphone" as

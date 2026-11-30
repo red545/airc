@@ -970,5 +970,35 @@
     "detail": "Interrupting a Space swipe, ⌃→ or ⌘S mid-slide now bends from the current speed instead of snapping. A quick double swipe moves two Spaces.",
     "action": "none",
     "image": null
+  },
+  "Step through what the Airc Agent did": {
+    "title": "Step through a task",
+    "detail": "Choose Step through under a finished task's answer to see what the agent did, one step at a time, with a picture of the page. ← → move, Esc closes.",
+    "action": "none",
+    "image": null
+  },
+  "The approval card shows what Airc will press": {
+    "title": "See what you approve",
+    "detail": "When the agent asks before pressing something, its card now shows a picture of exactly that button or field, outlined in amber.",
+    "action": "none",
+    "image": null
+  },
+  "A follow-up after an answer works": {
+    "title": "Follow-ups after an answer",
+    "detail": "A follow-up to a task that only answered now opens its own page and runs, instead of failing at once.",
+    "action": "none",
+    "image": null
+  },
+  "The agent's live picture stays current with the Safari engine": {
+    "title": "Live picture stays current",
+    "detail": "With the Safari engine, the agent's live picture of its page no longer shows an old copy while the next page loads.",
+    "action": "none",
+    "image": null
+  },
+  "Little Airc says again when it needs Accessibility": {
+    "title": "Accessibility note is back",
+    "detail": "Opening Little Airc with its global shortcut shows the note asking you to allow Airc under Accessibility again, when it needs it.",
+    "action": "none",
+    "image": null
   }
 }
