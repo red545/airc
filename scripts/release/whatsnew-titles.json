@@ -1000,5 +1000,11 @@
     "detail": "Opening Little Airc with its global shortcut shows the note asking you to allow Airc under Accessibility again, when it needs it.",
     "action": "none",
     "image": null
+  },
+  "Closing a tab takes you back to the page you came from": {
+    "title": "Close takes you back",
+    "detail": "Closing a tab that a link opened now takes you back to the tab with that link, as long as you haven't switched tabs in between.",
+    "action": "none",
+    "image": null
   }
 }

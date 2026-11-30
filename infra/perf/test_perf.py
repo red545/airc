@@ -34,6 +34,23 @@ class SafetyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             with self.assertRaises(RuntimeError): run.event(Path(d)/'missing','workload_ready',.01)
 
+class EarlySampleTests(unittest.TestCase):
+    def test_startup_probe_avoids_vmmap_but_missing_helper_still_rejects(self):
+        class Instance:
+            pid = 1
+            def __init__(self, *args): pass
+            def discover(self): return {1: {}, 2: {}}
+            def cleanup(self): pass
+        with tempfile.TemporaryDirectory() as d, patch.object(run, 'Instance', Instance), \
+                patch.object(run, 'command', return_value='hidden'), \
+                patch.object(run, 'rusage_footprint_mb', side_effect=lambda p: 123.456 if p == 1 else None), \
+                patch.object(run, 'footprint') as expensive, \
+                patch.object(run, 'event', side_effect=RuntimeError('stop after early sample')):
+            result = run.measure('airc', Path('/test'), [], Path(d), Path(d), instrumented=True)
+        expensive.assert_not_called()
+        self.assertEqual(result['early_processes'], [{'pid': 1, 'main': True, 'mb': 123.456}])
+        self.assertIn('early phys_footprint unavailable for process 2', result['errors'])
+
 class DiagnoseTests(unittest.TestCase):
     def test_diagnosis_files_and_stacks_only_with_malloc_logging(self):
         calls = []

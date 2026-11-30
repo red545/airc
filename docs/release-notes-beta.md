@@ -1,17 +1,23 @@
-# Airc 0.1.71 public beta
+# Airc 0.1.72 public beta
 
 Airc is an Arc-style browser with a native macOS interface on Chromium 156.0.8078.109.
-This update lets you step through what the Airc Agent did, shows the exact button on its approval card, makes a
-follow-up after an answer work, keeps the agent's live picture current with the Safari engine, and shows Little
-Airc's Accessibility note again. It includes everything from 0.1.70. The release manifest records the exact build,
-source and checksums.
+This update takes you back to the page you came from when you close a tab that a link opened. It includes everything
+from 0.1.71. The release manifest records the exact build, source and checksums.
 
 - **Mac:** Apple silicon only, macOS 14 or later. Tested on macOS 26.
 - **Installing:** open the signed, notarized DMG and drag Airc to Applications.
 - **Updates:** Stable checks automatically. Choose Nightly in Settings → General to try newer builds.
   Switching back never downgrades your data.
 
-## New since 0.1.70
+## New since 0.1.71
+
+- **Closing a tab takes you back to the page you came from.** When a link opens a new tab (or you choose Open Link in
+  New Tab or ⌘⇧-click a link), closing that tab with ⌘W or its ✕ now shows the tab you opened it from again, as
+  Chrome and Arc do. This works as long as you haven't switched to another tab in between, and after a chain of links
+  each close goes back one step. Before, Airc showed the tab next to the one you closed. This works with both
+  engines.
+
+## Included from 0.1.71
 
 - **Step through what the Airc Agent did.** Choose Step through under a finished task's answer, ▶ next to a run's
   "Worked for …" line, or Step through on its card in ⌘T's Recent tasks. You see the task one step at a time: a
@@ -1068,3 +1074,5 @@ Source: `03118c7c3be2c95931fdc4a4fca83d306d2fbf75`. Build: `202611290904`. Chann
 Source: `a2f73629b504eaec9475ebdf41d8f7566e5ab405`. Build: `202611291446`. Channel: stable. Engine: official.
 
 Source: `18c835f210053e2d3d9d21a104be32b31c4ecfc2`. Build: `202611300106`. Channel: stable. Engine: official.
+
+Source: `2e25405ccd1d9e88624c70a9b9791cfa19885d2c`. Build: `202611300551`. Channel: stable. Engine: official.

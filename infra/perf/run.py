@@ -220,7 +220,12 @@ def measure(name, app, args, marker, out, instrumented=False, tag='', expect=(8,
         observed = []
         sample = instance.discover()
         for pid in sample:
-            try: observed.append({'pid':pid, 'main':pid==instance.pid, 'mb':footprint(pid)})
+            try:
+                # Startup helpers can exit while vmmap pauses earlier processes. Read the same kernel footprint
+                # counter directly here; the later steady sample and its completeness checks stay independent.
+                mb = rusage_footprint_mb(pid)
+                if mb is None: raise RuntimeError(f'early phys_footprint unavailable for process {pid}')
+                observed.append({'pid':pid, 'main':pid==instance.pid, 'mb':mb})
             except Exception as e: result['errors'].append(str(e))
         result['early_processes'] = observed
         m['early_main_mb'] = next((x['mb'] for x in observed if x['main']), None)

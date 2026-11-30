@@ -2,6 +2,17 @@
   "schema": 1,
   "releases": [
     {
+      "version": "0.1.72",
+      "highlights": [
+        {
+          "title": "Close takes you back",
+          "lead": "Closing a tab takes you back to the page you came from",
+          "detail": "Closing a tab that a link opened now takes you back to the tab with that link, as long as you haven't switched tabs in between.",
+          "icon": "arrow.uturn.backward"
+        }
+      ]
+    },
+    {
       "version": "0.1.71",
       "highlights": [
         {
