@@ -4,10 +4,13 @@
 
 #include "airc/core/airc_strings.h"
 
+#include <Security/Security.h>
+
 #include <optional>
 #include <string_view>
 #include <utility>
 
+#include "base/apple/scoped_cftyperef.h"
 #include "base/auto_reset.h"
 #include "base/command_line.h"
 #include "base/files/file_path.h"
@@ -23,6 +26,22 @@ namespace airc {
 namespace {
 
 constexpr char16_t kManageExtensions[] = u"Manage your extensions from the Extensions menu.";
+
+// Apple's managed browser passkey capability (engine/PASSKEYS.md, "iCloud Keychain owner step"). Without it Chromium
+// can't offer iCloud Keychain, so a site whose passkey is in Apple Passwords gets only the QR sheet: say why there.
+// The same check as device/fido/mac/icloud_keychain_sys.mm's ProcessHasEntitlement, once per process.
+bool HasBrowserPasskeyCapability() {
+  static const bool has = [] {
+    base::apple::ScopedCFTypeRef<SecTaskRef> task(SecTaskCreateFromSelf(nullptr));
+    if (!task) {
+      return false;
+    }
+    base::apple::ScopedCFTypeRef<CFTypeRef> value(SecTaskCopyValueForEntitlement(
+        task.get(), CFSTR("com.apple.developer.web-browser.public-key-credential"), nullptr));
+    return !!value;
+  }();
+  return has;
+}
 
 class Strings : public ui::ResourceBundle::Delegate {
  public:
@@ -56,6 +75,12 @@ class Strings : public ui::ResourceBundle::Delegate {
     }
     if (message_id == IDS_WEBAUTHN_CREATE_PASSKEY_EXTRA) {
       *value = u"Saved in your Airc profile on this Mac. You sign in with Touch ID or your Mac's password.";
+      return true;
+    }
+    if (message_id == IDS_WEBAUTHN_USE_YOUR_PHONE_OR_TABLET_SIGN_IN_DESCRIPTION &&
+        !HasBrowserPasskeyCapability()) {
+      *value = u"Scan this QR code with the camera on the device that has your passkey for $1. Passkeys saved in "
+               u"Apple Passwords on this Mac can't be used in Airc yet: Airc is waiting for Apple's approval.";
       return true;
     }
     if (message_id == IDS_EXTENSION_INSTALLED_MANAGE_INFO) {

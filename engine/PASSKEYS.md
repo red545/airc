@@ -86,7 +86,7 @@ Airc does not force those experiments or request Apple authorization in an unent
 
 ## iCloud Keychain owner step
 
-1. Sign in as the organization account's **Account Holder**. Open Apple Developer → **Certificates, Identifiers
+1. Sign in as the membership's **Account Holder** (on an individual membership, that's you; Apple's capability-request help names only that role). Open Apple Developer → **Certificates, Identifiers
    & Profiles → Identifiers → com.aircbrowser.Airc → Capability Requests**.
 2. Request **macOS Browsers Passkeys** (`com.apple.developer.web-browser.public-key-credential`) and complete the
    [browser eligibility form](https://developer.apple.com/contact/request/macos-browsers-passkeys/). Use that

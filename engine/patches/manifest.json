@@ -317,11 +317,11 @@
   },
   "content/browser/renderer_host/browser_compositor_view_mac.h": {
     "before": "0fb0c587ec1ea931b609b47c0206706700c37f6cb0ecf69245a97d812547c3dd",
-    "after": "252c97d579e03628c93ce61db41ab066f97990d50fa8fdcdcdb1bd452cab210f"
+    "after": "48cc37c18a8cc8b08f77663c1674eed506f90f89c4a6b48b5c8715828bd15b6c"
   },
   "content/browser/renderer_host/browser_compositor_view_mac.mm": {
     "before": "1579b8073ab9c8682f11edd12227324048bbf7c5ae6b3d6b924cb285d0eca665",
-    "after": "9ed8058967a39d1a3339a90ff034d3f40c0daef0f20bd9bdfa98699c8a37dc25"
+    "after": "049c917f0e6f2fa39056426e0b5b742d3fa852d080e609fffc78379fab20fa7d"
   },
   "content/browser/renderer_host/render_widget_host_view_mac.mm": {
     "before": "17b9ac1271936dc3dcc2840544c556edf680cd5c54642115c5c8c24fd6b650df",
