@@ -2,6 +2,41 @@
   "schema": 1,
   "releases": [
     {
+      "version": "0.1.71",
+      "highlights": [
+        {
+          "title": "Step through a task",
+          "lead": "Step through what the Airc Agent did",
+          "detail": "Choose Step through under a finished task's answer to see what the agent did, one step at a time, with a picture of the page. ← → move, Esc closes.",
+          "icon": "play.square.stack"
+        },
+        {
+          "title": "See what you approve",
+          "lead": "The approval card shows what Airc will press",
+          "detail": "When the agent asks before pressing something, its card now shows a picture of exactly that button or field, outlined in amber.",
+          "icon": "hand.tap"
+        },
+        {
+          "title": "Follow-ups after an answer",
+          "lead": "A follow-up after an answer works",
+          "detail": "A follow-up to a task that only answered now opens its own page and runs, instead of failing at once.",
+          "icon": "arrowshape.turn.up.right"
+        },
+        {
+          "title": "Live picture stays current",
+          "lead": "The agent's live picture stays current with the Safari engine",
+          "detail": "With the Safari engine, the agent's live picture of its page no longer shows an old copy while the next page loads.",
+          "icon": "photo"
+        },
+        {
+          "title": "Accessibility note is back",
+          "lead": "Little Airc says again when it needs Accessibility",
+          "detail": "Opening Little Airc with its global shortcut shows the note asking you to allow Airc under Accessibility again, when it needs it.",
+          "icon": "accessibility"
+        }
+      ]
+    },
+    {
       "version": "0.1.70",
       "highlights": [
         {
