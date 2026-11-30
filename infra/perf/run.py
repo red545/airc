@@ -217,16 +217,25 @@ def measure(name, app, args, marker, out, instrumented=False, tag='', expect=(8,
         command([out / 'window', str(instance.pid), *(['keep'] if front else [])], 22)
         m['first_window_ms'] = (time.monotonic()-start)*1000
         # This is external first-window observation, NOT cold interactive launch.
-        observed = []
+        observed, early_failures = [], []
         sample = instance.discover()
         for pid in sample:
             try:
-                # Startup helpers can exit while vmmap pauses earlier processes. Read the same kernel footprint
+                # Startup helpers can exit while vmmap scans earlier processes. Read the same kernel footprint
                 # counter directly here; the later steady sample and its completeness checks stay independent.
                 mb = rusage_footprint_mb(pid)
                 if mb is None: raise RuntimeError(f'early phys_footprint unavailable for process {pid}')
                 observed.append({'pid':pid, 'main':pid==instance.pid, 'mb':mb})
-            except Exception as e: result['errors'].append(str(e))
+            except Exception as e: early_failures.append({'pid':pid, 'error':str(e)})
+        after_early = instance.discover()
+        result['early_sample_complete'] = len(observed) == len(sample) and set(sample) == set(after_early)
+        result['early_exited_processes'] = []
+        for failure in early_failures:
+            if failure['pid'] != instance.pid and failure['pid'] not in after_early:
+                # An exited startup helper is an incomplete early diagnostic, not a failed steady measurement.
+                result['early_exited_processes'].append(failure)
+            else:
+                result['errors'].append(failure['error'])
         result['early_processes'] = observed
         m['early_main_mb'] = next((x['mb'] for x in observed if x['main']), None)
         if diagnose:

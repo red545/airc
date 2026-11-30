@@ -51,6 +51,25 @@ class EarlySampleTests(unittest.TestCase):
         self.assertEqual(result['early_processes'], [{'pid': 1, 'main': True, 'mb': 123.456}])
         self.assertIn('early phys_footprint unavailable for process 2', result['errors'])
 
+    def test_exited_startup_helper_remains_visible_as_an_incomplete_diagnostic(self):
+        class Instance:
+            pid = 1
+            calls = 0
+            def __init__(self, *args): pass
+            def discover(self):
+                self.calls += 1
+                return {1: {}, 2: {}} if self.calls < 3 else {1: {}}
+            def cleanup(self): pass
+        with tempfile.TemporaryDirectory() as d, patch.object(run, 'Instance', Instance), \
+                patch.object(run, 'command', return_value='hidden'), \
+                patch.object(run, 'rusage_footprint_mb', side_effect=lambda p: 123.456 if p == 1 else None), \
+                patch.object(run, 'event', side_effect=RuntimeError('stop after early sample')):
+            result = run.measure('airc', Path('/test'), [], Path(d), Path(d), instrumented=True)
+        self.assertFalse(result['early_sample_complete'])
+        self.assertEqual(result['early_exited_processes'],
+                         [{'pid': 2, 'error': 'early phys_footprint unavailable for process 2'}])
+        self.assertEqual(result['errors'], ['stop after early sample'])
+
 class DiagnoseTests(unittest.TestCase):
     def test_diagnosis_files_and_stacks_only_with_malloc_logging(self):
         calls = []
