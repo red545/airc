@@ -456,7 +456,19 @@ final class WebKitWindow: EngineWindow {
         t.closeMediaPresentations()
         shown?.leaveElementFullscreen()
         shown?.webView.isHidden = true
-        if t.webView.superview !== hostView {
+        // wkfsflip: a page switched back to while it still leaves element full screen is in WebKit's full-screen window.
+        // Taking its view now pulls it out mid-exit; WebKit puts it back here when the exit ends, so place it then.
+        if WebKitTab.singleFullscreenExit, t.webView.superview !== hostView, t.webView.fullscreenState != .notInFullscreen,
+           let w = t.webView.window, w !== hostView.window {
+            t.noteFullscreen("show waits for the exit")
+            t.leaveElementFullscreen { [weak self, weak t] in
+                guard let self, let t, self.shown === t, t.webView.superview !== self.hostView else { return }
+                t.webView.frame = self.hostView.bounds
+                t.webView.autoresizingMask = [.width, .height]
+                self.hostView.addSubview(t.webView)
+                t.webView.isHidden = false
+            }
+        } else if t.webView.superview !== hostView {
             t.webView.frame = hostView.bounds
             t.webView.autoresizingMask = [.width, .height]
             hostView.addSubview(t.webView)
@@ -583,8 +595,9 @@ final class WebKitTab: NSObject, EngineTab, WKNavigationDelegate, WKUIDelegate {
             guard fullscreen || pip else { return end("closed") }
             let elapsed = CACurrentMediaTime() - start
             if elapsed > 4 { return end("gave up after") }
-            if fullscreen, !reasked, elapsed > 1 {
+            if fullscreen, !reasked, elapsed > 1, !Self.singleFullscreenExit || webView.fullscreenState == .inFullscreen {
                 reasked = true
+                noteFullscreen("close: exit asked again after 1 s")
                 webView.evaluateJavaScript(Self.exitFullscreenScript, completionHandler: nil)
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: waitForNativeExit)
@@ -597,13 +610,19 @@ final class WebKitTab: NSObject, EngineTab, WKNavigationDelegate, WKUIDelegate {
         DispatchQueue.main.async { [self] in
             if nativePictureInPictureReturnInFlight { return startWaiting() }
             // The full screen may be the top document's while the media plays in a frame.
-            if waitsForFullscreen, !Self.unboundedPresentationClose, let frame, !frame.isMainFrame {
+            // wkfsflip: WebKit already leaving the full screen (Esc, ⌘T, an earlier close) gets no second exit: one sent now
+            // reached WebKit just after its exit ended and started an exit that never ends (fullscreenState 3, no window).
+            let askExit = !Self.singleFullscreenExit || webView.fullscreenState != .exitingFullscreen
+            if !askExit { noteFullscreen("close: exit already running, not asked again") }
+            if waitsForFullscreen, askExit, !Self.unboundedPresentationClose, let frame, !frame.isMainFrame {
+                noteFullscreen("close: exit asked (top document)")
                 webView.evaluateJavaScript(Self.exitFullscreenScript, completionHandler: nil)
             }
             // A page script that never settles doesn't hold the close: it waits for WebKit itself after 1.5 s.
             if !Self.unboundedPresentationClose {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { startWaiting() }
             }
+            if waitsForFullscreen, askExit { noteFullscreen("close: exit asked") }
             // Use the page's single exit promise, shared with tray Hide/Close.
             // Calling closeAllMediaPresentations while this exit (or PIPAgent's
             // Return) is pending creates a second WebKit completion aggregator.
@@ -622,18 +641,19 @@ final class WebKitTab: NSObject, EngineTab, WKNavigationDelegate, WKUIDelegate {
                                 v.webkitSetPresentationMode('inline');
                         }
                         if (document.fullscreenElement && document.exitFullscreen) {
+                            if (!askExit) return true;
                             const exit = document.exitFullscreen();
                             await bounded(exit);
                             return true;
                         } else if (document.webkitFullscreenElement && document.webkitExitFullscreen) {
-                            document.webkitExitFullscreen();
+                            if (askExit) document.webkitExitFullscreen();
                             return true;
                         }
                         return false;
                     })().finally(() => { delete window.__aircPresentationExit; });
                 }
                 return await window.__aircPresentationExit;
-                """, arguments: [:], in: frame, in: .page) { result in
+                """, arguments: ["askExit": askExit], in: frame, in: .page) { result in
                 if case .success(let asked) = result, (asked as? Bool) == true { waitsForFullscreen = true }
                 startWaiting()
             }
@@ -647,12 +667,22 @@ final class WebKitTab: NSObject, EngineTab, WKNavigationDelegate, WKUIDelegate {
         """
 
     #if AIRC_TESTING
+    /// wkfsflip: `AIRC_WKFSFLIP_OFF=1` sends element full-screen exits as before (the before arm): a close, a leave's retry
+    /// and the 1 s re-ask ask again while WebKit is still leaving, and a page shown mid-exit is taken out of WebKit's window.
+    static let singleFullscreenExit = ProcessInfo.processInfo.environment["AIRC_WKFSFLIP_OFF"] != "1"
+    /// Every fullscreenState change (KVO) and every exit this tab sent, with its time (`--script cbfocus` fsflip).
+    static var fullscreenTrail: [(time: Double, tab: Int, what: String)] = []
+    func noteFullscreen(_ what: String) {
+        Self.fullscreenTrail.append((CACurrentMediaTime(), tabID, what + " [state \(webView.fullscreenState.rawValue)]"))
+    }
     /// Each presentation close: how it ended ("closed", "gave up after") and how long it took (`--script cbfocus`).
     static var presentationCloses: [String] = []
     /// `AIRC_FSKEYS_BEFORE=1`: the close waits for any open presentation without a bound, as before fskeys.
     static let unboundedPresentationClose = ProcessInfo.processInfo.environment["AIRC_FSKEYS_BEFORE"] == "1"
     #else
     static let unboundedPresentationClose = false
+    static let singleFullscreenExit = true
+    @inline(__always) func noteFullscreen(_ what: @autoclosure () -> String) {}
     #endif
 
     /// End only an element presentation, never the browser's native fullscreen or a standalone PiP player.
@@ -678,12 +708,18 @@ final class WebKitTab: NSObject, EngineTab, WKNavigationDelegate, WKUIDelegate {
         // the page still in full screen, a close of this leave's own asks for it (within 4 s of the request).
         let start = CACurrentMediaTime()
         func attempt() {
-            closeMediaPresentations { [self] in
-                if !Self.unboundedPresentationClose, webView.fullscreenState != .notInFullscreen, CACurrentMediaTime() - start < 4 {
-                    return attempt()
-                }
-                finished()
+            noteFullscreen("leave: close (state \(webView.fullscreenState.rawValue))")
+            closeMediaPresentations { [self] in settle() }
+        }
+        func settle() {
+            guard !Self.unboundedPresentationClose, webView.fullscreenState != .notInFullscreen, CACurrentMediaTime() - start < 4 else {
+                return finished()
             }
+            // wkfsflip: WebKit is still leaving: wait for that exit, never start a second one over it.
+            if Self.singleFullscreenExit, webView.fullscreenState == .exitingFullscreen {
+                return DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: settle)
+            }
+            attempt()
         }
         attempt()
     }
@@ -744,6 +780,9 @@ final class WebKitTab: NSObject, EngineTab, WKNavigationDelegate, WKUIDelegate {
             webView.observe(\.canGoForward) { [weak self] _, _ in self.map { $0.delegate?.tabDidChangeNavigationState($0) } },
             webView.observe(\.themeColor) { [weak self] _, _ in self.map { $0.delegate?.tabDidChangeThemeColor($0) } },
         ]
+        #if AIRC_TESTING
+        observations.append(webView.observe(\.fullscreenState) { [weak self] _, _ in self?.noteFullscreen("kvo") })
+        #endif
     }
 
     var view: NSView { webView }

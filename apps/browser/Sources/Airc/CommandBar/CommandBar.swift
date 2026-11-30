@@ -3043,7 +3043,11 @@ extension WindowController: CommandBarHost {
         // through its exit animation, and keys typed then were lost: the bar holds them and types them once the page is
         // back (`holdKeys`). The exit can't take the keyboard either (the bar refuses).
         if let page = engineTab(for: shownTabID ?? "") as? WebKitTab, page.webView.fullscreenState != .notInFullscreen {
-            page.webView.evaluateJavaScript("document.fullscreenElement && document.exitFullscreen(); true", completionHandler: nil)
+            // wkfsflip: never a second exit over one WebKit is already running (it would start an exit that never ends).
+            if !WebKitTab.singleFullscreenExit || page.webView.fullscreenState != .exitingFullscreen {
+                page.noteFullscreen("⌘T: exit asked")
+                page.webView.evaluateJavaScript("document.fullscreenElement && document.exitFullscreen(); true", completionHandler: nil)
+            }
             // fskeys (release072, 0.1.60 smokes: the first key lost 3 times in 4, nothing held): WebKit's state and the
             // page's window come back before its full-screen window gives up the key; keys then went to that window or to
             // no key window at all. Held until this window is key again too (2 s at most, then typed in anyway).

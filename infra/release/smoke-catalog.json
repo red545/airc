@@ -242,6 +242,31 @@
    ]
   },
   {
+   "id": "cbfocus-tfg-D",
+   "kind": "nf",
+   "script": "cbfocus",
+   "mode": "tfg",
+   "tag": "-D",
+   "nf_env": [
+    "AIRC_CBFOCUS_CASES=fsflip",
+    "AIRC_CBFOCUS_FSFLIP_N=3"
+   ],
+   "engines": {
+    "chromium": 5,
+    "webkit": 5
+   },
+   "limit": 420,
+   "seconds": {
+    "chromium": 100,
+    "webkit": 100
+   },
+   "paths": [
+    "S/Engine/WebKitEngine.swift",
+    "S/Browser/FullScreen.swift",
+    "S/CommandBar/CommandBar.swift"
+   ]
+  },
+  {
    "id": "cmdtrust-bg",
    "kind": "nf",
    "script": "cmdtrust",

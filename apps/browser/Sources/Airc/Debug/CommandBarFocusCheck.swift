@@ -24,6 +24,13 @@ import WebKit
 /// screen while a presentation close of its tab is still waiting, here for a stand-in player window that then goes; before
 /// fskeys that close then waited for the full screen too, and every later exit of the tab joined it and never ran; then a
 /// tab switch). `AIRC_FSKEYS_BEFORE=1`: the presentation close's unbounded wait (the before arm).
+/// wkfsflip: `fsflip` (only when picked) is the stress case for a tab switch out of element full screen: N rounds
+/// (`AIRC_CBFOCUS_FSFLIP_N`, default 2) of each switch pattern (`away`; `back`, away, back and away again 150 ms apart;
+/// `escaway`, Esc and a switch 100 ms later) on a light page and on a heavy one (its page script busy 40 of every 56 ms
+/// in full screen and 400 ms on its exit's resize, as a video site's player is: WebKit's exit then takes over the
+/// presentation close's 1 s re-ask). Asserted: every round leaves full screen within 4 s, never stuck (WebKit's state
+/// back to not in full screen, no full-screen window), and the next round can enter again. `AIRC_WKFSFLIP_OFF=1` is
+/// the before arm (WebKitTab.singleFullscreenExit).
 /// fskeys: who discards queued events (NSApplication.discardEvents(matching:before:)), with the caller, for keys typed
 /// during WebKit's full-screen exit that neither the page nor the app's key monitor ever saw.
 enum DiscardLog {
@@ -60,6 +67,7 @@ extension SnapshotRunner {
         let all = ["load", "click", "input", "iframe", "steal", "fullscreen", "tabswitch", "space", "twice", "held", "burst",
                    "littlearc", "agent", "pip", "inactive", "tab"]
         let exitCases = ["fsesc", "fsbutton", "fstab", "fsrace"]
+        let stressCases = ["fsflip"]   // only when picked
         let picked = ProcessInfo.processInfo.environment["AIRC_CBFOCUS_CASES"].map { $0.split(separator: ",").map(String.init) } ?? all + exitCases
         // fskeys: how long leaving element full screen may take, from the input to the page back in the browser window.
         let exitBudget = engineName == "WebKit" ? 1500.0 : 500.0
@@ -93,6 +101,10 @@ extension SnapshotRunner {
           if (e.key === 'f') document.getElementById('wrap').requestFullscreen().catch(err => keys.push('fsError:' + err.name));
         }, true);
         addEventListener('message', e => { if (e.data && e.data.cbfocusKey) keys.push('frame:' + e.data.cbfocusKey); });
+        // wkfsflip: window.heavy = ms: busy that long every 56 ms while in full screen, and 10x once on the exit's resize.
+        window.heavy = 0; const busy = ms => { const e = performance.now() + ms; while (performance.now() < e) {} };
+        setInterval(() => { if (window.heavy && document.fullscreenElement) busy(window.heavy); }, 16);
+        let lastW = innerWidth; addEventListener('resize', () => { if (window.heavy && innerWidth < lastW) busy(window.heavy * 10); lastW = innerWidth; });
         if (location.search.includes('steal=1')) setInterval(() => {
           window.focusCalls++; try { window.focus(); } catch (e) {}
           const a = document.activeElement; if (!a || a === document.body) document.getElementById('wrap').focus();
@@ -691,6 +703,116 @@ extension SnapshotRunner {
             }
             wait(1.0)
         }
+        // MARK: wkfsflip: tab switches out of element full screen, again and again (`fsflip`).
+        if picked.contains("fsflip") {
+            let label = "\(tag) fsflip"
+            let rounds = max(1, Int(ProcessInfo.processInfo.environment["AIRC_CBFOCUS_FSFLIP_N"] ?? "") ?? 2)
+            var plan: [(pattern: String, heavy: Int)] = []
+            for _ in 0..<rounds { for heavy in [0, 40] { for pattern in ["away", "back", "escaway"] { plan.append((pattern, heavy)) } } }
+            var outcomes: [String] = [], stuck: [String] = [], blocked: [String] = [], lightAway: [Double] = []
+            for (i, r) in plan.enumerated() {
+                let name = "\(i + 1)/\(plan.count) \(r.pattern) heavy \(r.heavy)"
+                var entered = false, start = 0.0, leftMS: Double?, trailFrom = 0
+                var trail: [String] = []
+                run { [self] in
+                    if c.commandBar != nil { c.closeCommandBar() }
+                    if !NSApp.isActive { NSApp.activate(ignoringOtherApps: true) }
+                    c.window.makeKeyAndOrderFront(nil)
+                }
+                step { [self] done in
+                    guard realInput else { return done() }
+                    if c.shownTabID != video { c.show(video, focus: true) }
+                    waitUntil({ page(video)?.view.window === self.c.window && !inFullscreen(page(video)) && !fullscreenWindowShowing() }, timeout: 5) {
+                        js(page(video), "window.heavy = \(r.heavy); true") { done() }
+                    }
+                }
+                wait(0.3)
+                step { [self] done in
+                    guard realInput else { return done() }
+                    clickPage(page(video), "#player") { ok, _ in
+                        guard ok else { return done() }
+                        key("f") { ok, _ in
+                            guard ok else { return done() }
+                            waitUntil({ (page(video) as? WebKitTab).map { $0.webView.fullscreenState == .inFullscreen } ?? inFullscreen(page(video)) }, timeout: 4) {
+                                entered = inFullscreen(page(video))
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { done() }
+                            }
+                        }
+                    }
+                }
+                step { [self] done in
+                    guard realInput, entered else { return done() }
+                    let t = page(video)
+                    trailFrom = WebKitTab.fullscreenTrail.count
+                    start = CACurrentMediaTime()
+                    var last = ""
+                    let timer = Timer(timeInterval: 0.01, repeats: true) { timer in
+                        MainActor.assumeIsolated {
+                            let now = "engine \(inFullscreen(t)) \(windowName(t?.view)) fs-window \(fullscreenWindowShowing())"
+                            if now != last { trail.append(String(format: "+%.0f %@", (CACurrentMediaTime() - start) * 1000, now)); last = now }
+                            let elapsed = CACurrentMediaTime() - start
+                            // Out: the engine and its full-screen window, after the pattern's last switch (0.3 s for back).
+                            if leftMS == nil, !inFullscreen(t), !fullscreenWindowShowing(), elapsed > (r.pattern == "back" ? 0.3 : 0) {
+                                leftMS = elapsed * 1000
+                            }
+                            if leftMS != nil && elapsed > (leftMS! / 1000 + 0.6) || elapsed > 4.5 { timer.invalidate(); done() }
+                        }
+                    }
+                    RunLoop.main.add(timer, forMode: .common)
+                    switch r.pattern {
+                    case "back":
+                        c.show(other, focus: true)
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                            self.c.show(video, focus: true)
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { self.c.show(other, focus: true) }
+                        }
+                    case "escaway":
+                        key("esc") { _, _ in }
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { self.c.show(other, focus: true) }
+                    default:
+                        c.show(other, focus: true)
+                    }
+                }
+                run { [self] in
+                    guard realInput else { return }
+                    guard entered else {
+                        blocked.append(name)
+                        outcomes.append("\(name): could not enter full screen (engine \(inFullscreen(page(video))))")
+                        return
+                    }
+                    let t = page(video)
+                    // Stuck: still in full screen by the engine (or its window) 0.6 s after it had left, or never left.
+                    let still = inFullscreen(t) || fullscreenWindowShowing()
+                    let ok = leftMS.map { $0 <= 4000 } == true && !still
+                    let kvo = (t as? WebKitTab).map { w in
+                        WebKitTab.fullscreenTrail.dropFirst(trailFrom).filter { $0.tab == w.tabID }
+                            .map { String(format: "+%.0f %@", ($0.time - start) * 1000, $0.what) }.joined(separator: ", ")
+                    } ?? ""
+                    let line = "\(name): \(ok ? "left" : "STUCK") \(leftMS.map { String(format: "%.0f ms", $0) } ?? "never")"
+                        + (still ? " (engine \(inFullscreen(t)), fs-window \(fullscreenWindowShowing())"
+                           + ((t as? WebKitTab).map { ", fullscreenState \($0.webView.fullscreenState.rawValue)" } ?? "") + ")" : "")
+                    outcomes.append(line)
+                    if !ok { stuck.append(name) }
+                    if ok, r.pattern == "away", r.heavy == 0, let l = leftMS { lightAway.append(l) }
+                    note("\(label) \(line); trail [\(trail.joined(separator: " | "))]" + (kvo.isEmpty ? "" : "; webkit [\(kvo)]"))
+                }
+                // Back to windowed for the next round, whatever happened (a stuck one is reported, not carried on).
+                run { [self] in
+                    guard realInput else { return }
+                    js(page(video), "window.heavy = 0; (document.fullscreenElement ? document.exitFullscreen() : Promise.resolve()).catch(()=>{}); var v=document.getElementById('player'); v && v.play().catch(()=>{}); true") {}
+                }
+                wait(0.6)
+            }
+            run { [self] in
+                guard realInput else { return }
+                let median = lightAway.sorted().dropFirst(lightAway.count / 2).first
+                note("\(label): \(plan.count) rounds, stuck \(stuck.count), could not enter \(blocked.count); light away exits \(lightAway.map { String(format: "%.0f", $0) }) ms (median \(median.map { String(format: "%.0f", $0) } ?? "-"))")
+                check(stuck.isEmpty, "\(label): every tab switch left element full screen within 4 s, never stuck (\(plan.count - stuck.count) of \(plan.count)\(stuck.isEmpty ? "" : "; stuck: " + stuck.joined(separator: ", ")))")
+                check(blocked.isEmpty, "\(label): every round could enter full screen again (\(plan.count - blocked.count) of \(plan.count)\(blocked.isEmpty ? "" : "; not: " + blocked.joined(separator: ", ")))")
+                results["fsflip"] = stuck.isEmpty && blocked.isEmpty ? "ok" : "REPRO stuck \(stuck.count) blocked \(blocked.count) of \(plan.count)"
+            }
+            wait(0.5)
+        }
         // MARK: Tab (owner, 2026-11-24): Tab always switches Search ↔ Ask, the text kept; ⇧Tab too; the hint shows.
         if picked.contains("tab") {
             var log: [String] = []
@@ -751,7 +873,7 @@ extension SnapshotRunner {
         run { [self] in
             CommandBarView.pendingDelay = 0.001
             server?.stop()
-            let summary = (all + exitCases).filter { picked.contains($0) }.map { "\($0) \(results[$0] ?? "skipped")" }
+            let summary = (all + exitCases + stressCases).filter { picked.contains($0) }.map { "\($0) \(results[$0] ?? "skipped")" }
             note("\(tag): summary \(summary.joined(separator: "; "))")
             // zero-guard: cases that never ran (no real input) are a failure, never a green.
             check(!results.isEmpty, "\(tag): at least one case ran with real keys (\(results.count)/\(picked.count))")
