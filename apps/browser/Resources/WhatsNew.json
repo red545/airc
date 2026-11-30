@@ -2,6 +2,17 @@
   "schema": 1,
   "releases": [
     {
+      "version": "0.1.73",
+      "highlights": [
+        {
+          "title": "Pages recover mid-load",
+          "lead": "Pages on the Safari engine load again if their process stops mid-load",
+          "detail": "With the Safari engine, a page whose process stops while it loads now opens again instead of staying blank, and the Airc Agent keeps its task pages open.",
+          "icon": "arrow.clockwise"
+        }
+      ]
+    },
+    {
       "version": "0.1.72",
       "highlights": [
         {

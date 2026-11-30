@@ -1,15 +1,23 @@
-# Airc 0.1.72 public beta
+# Airc 0.1.73 public beta
 
 Airc is an Arc-style browser with a native macOS interface on Chromium 156.0.8078.109.
-This update takes you back to the page you came from when you close a tab that a link opened. It includes everything
-from 0.1.71. The release manifest records the exact build, source and checksums.
+This update opens a page on the Safari engine again when its process stops before the page has loaded, so the Airc
+Agent's task pages stay put. It includes everything from 0.1.72. The release manifest records the exact build, source
+and checksums.
 
 - **Mac:** Apple silicon only, macOS 14 or later. Tested on macOS 26.
 - **Installing:** open the signed, notarized DMG and drag Airc to Applications.
 - **Updates:** Stable checks automatically. Choose Nightly in Settings → General to try newer builds.
   Switching back never downgrades your data.
 
-## New since 0.1.71
+## New since 0.1.72
+
+- **Pages on the Safari engine load again if their process stops mid-load.** When a page's process stops while the
+  page is still loading (for example after a graphics hang), Airc now opens that page again, once, instead of leaving
+  it blank or showing the page you were leaving. The Airc Agent's task pages stay put in that case instead of
+  closing. A process you end yourself in the Task Manager stays ended. This is for the Safari engine.
+
+## Included from 0.1.72
 
 - **Closing a tab takes you back to the page you came from.** When a link opens a new tab (or you choose Open Link in
   New Tab or ⌘⇧-click a link), closing that tab with ⌘W or its ✕ now shows the tab you opened it from again, as
@@ -1076,3 +1084,5 @@ Source: `a2f73629b504eaec9475ebdf41d8f7566e5ab405`. Build: `202611291446`. Chann
 Source: `18c835f210053e2d3d9d21a104be32b31c4ecfc2`. Build: `202611300106`. Channel: stable. Engine: official.
 
 Source: `2e25405ccd1d9e88624c70a9b9791cfa19885d2c`. Build: `202611300551`. Channel: stable. Engine: official.
+
+Source: `d130865b9973ff9c9cea2c23f15d43284818e6f7`. Build: `202611301058`. Channel: stable. Engine: official.

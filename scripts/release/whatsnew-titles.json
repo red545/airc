@@ -1006,5 +1006,11 @@
     "detail": "Closing a tab that a link opened now takes you back to the tab with that link, as long as you haven't switched tabs in between.",
     "action": "none",
     "image": null
+  },
+  "Pages on the Safari engine load again if their process stops mid-load": {
+    "title": "Pages recover mid-load",
+    "detail": "With the Safari engine, a page whose process stops while it loads now opens again instead of staying blank, and the Airc Agent keeps its task pages open.",
+    "action": "none",
+    "image": null
   }
 }
