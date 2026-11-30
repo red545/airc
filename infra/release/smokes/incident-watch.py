@@ -20,6 +20,20 @@ Our work folders: the current directory's name (the group script runs in ~/arcfo
 Ctrl-C: the runners' finally blocks stop their own apps by PID), then SIGTERM after 60 s and SIGKILL after 75 s; it
 never leaves the command running unwatched (0.1.68: the old watch's wait(timeout=30) raised and the group ran on).
 A UserNotificationCenter already present at the start is attributed the same way: foreign = go on, else refuse.
+
+tailreds8 (0.1.71's agentux group stopped on engine042's passkey AircHost crash): macOS writes a crash report's
+procPath (and every usedImages path) with the home folder redacted, "/Users/USER/*/AircHost.app/…", so the work
+folder isn't in it and the dialog was 'other', a stop. The report keeps the crashed pid and procName, and the watch's
+own 0.25 s ps polls see every process's full executable path while it runs: a redacted report is resolved through that
+pid → path map (procName must match the path's file name, against a reused pid). A report the watch can't resolve
+(the process was gone before the watch started) stays redacted, 'other', a stop.
+
+    incident-watch.py --verdict <file>...
+
+reads a group's captured output and exits 1 when it holds one of the watch's own stop lines ("FAIL-ENV new
+UserNotificationCenter", "FAIL-ENV UserNotificationCenter already present"), 2 when a file is missing, else 0.
+"FYI foreign UserNotificationCenter" lines never fail it. Smoke scripts call it instead of grepping for
+"UserNotificationCenter" (which matched the FYI lines: 0.1.71's profile group, 54/0 rows "-> FAIL").
 """
 import datetime, glob, json, os, re, signal, subprocess, sys, time
 from pathlib import Path
@@ -29,9 +43,27 @@ UNC = '/UserNotificationCenter'
 REPORTS = os.path.expanduser('~/Library/Logs/DiagnosticReports')
 
 
-def alerts():
-    """{pid: row} of running UserNotificationCenter processes."""
-    rows = subprocess.check_output(['ps', '-axo', 'pid=,lstart=,comm='], text=True).splitlines()
+SEEN = {}   # pid -> full executable path, from every poll of this watch (resolves redacted crash reports)
+
+
+def ps_rows():
+    return subprocess.check_output(['ps', '-axo', 'pid=,lstart=,comm='], text=True).splitlines()
+
+
+def exe_paths(rows):
+    """{pid: executable path} of `ps -axo pid=,lstart=,comm=` rows (lstart is 5 words; the path may hold spaces)."""
+    out = {}
+    for r in rows:
+        f = r.split(None, 6)
+        if len(f) == 7 and f[0].isdigit():
+            out[int(f[0])] = f[6].strip()
+    return out
+
+
+def alerts(rows=None):
+    """{pid: row} of running UserNotificationCenter processes; every process's path goes into SEEN."""
+    rows = ps_rows() if rows is None else rows
+    SEEN.update(exe_paths(rows))
     return {int(r.split()[0]): r.strip() for r in rows if r.rstrip().endswith(UNC)}
 
 
@@ -71,21 +103,70 @@ def tcc_paths(log_text):
 
 
 PROC = re.compile(r'"procPath"\s*:\s*"([^"]+)"')
+PID = re.compile(r'"pid"\s*:\s*(\d+)')
+NAME = re.compile(r'"procName"\s*:\s*"([^"]+)"')
 
 
-def report_paths(since, reports=REPORTS):
-    """procPath of every crash report written since `since` (epoch seconds)."""
+def redacted(path):
+    """macOS's crash reports hide the home folder: /Users/USER/*/X.app/…"""
+    return path.startswith('/Users/USER/') or '/*/' in path
+
+
+def resolve(path, text, seen):
+    """A redacted procPath → the full path this watch saw for the report's pid (same file name), else unchanged."""
+    if not redacted(path):
+        return path
+    pid, name = PID.search(text), NAME.search(text)
+    full = seen.get(int(pid.group(1))) if pid else None
+    want = name.group(1) if name else os.path.basename(path)
+    return full if full and os.path.basename(full) == want else path
+
+
+def report_paths(since, reports=REPORTS, seen=None):
+    """procPath of every crash report written since `since` (epoch seconds), redacted ones resolved by pid."""
+    seen = SEEN if seen is None else seen
     out = []
     for f in glob.glob(os.path.join(reports, '*.ips')) + glob.glob(os.path.join(reports, '*.crash')):
         try:
             if os.path.getmtime(f) < since:
                 continue
-            m = PROC.search(Path(f).read_text(errors='replace')[:200000])
+            text = Path(f).read_text(errors='replace')[:200000]
         except OSError:
             continue
-        if m and m.group(1) not in out:
-            out.append(m.group(1).replace('\\/', '/'))
+        m = PROC.search(text)
+        if not m:
+            continue
+        path = resolve(m.group(1).replace('\\/', '/'), text, seen)
+        if path not in out:
+            out.append(path)
     return out
+
+
+STOPS = ('FAIL-ENV new UserNotificationCenter', 'FAIL-ENV UserNotificationCenter already present')
+
+
+def stop_lines(text):
+    """The watch's own stop lines in a group's output (FYI foreign lines are not stops)."""
+    return [l for l in text.splitlines() if l.lstrip().startswith(STOPS)]
+
+
+def check_logs(files):
+    """--verdict: 1 if any file holds a stop line, 2 if one is missing, else 0."""
+    rc = 0
+    for f in files:
+        try:
+            text = Path(f).read_text(errors='replace')
+        except OSError as e:
+            print(f'incident verdict: {f}: {e}'); rc = max(rc, 2); continue
+        stops = stop_lines(text)
+        foreign = sum(1 for l in text.splitlines() if l.lstrip().startswith('FYI foreign UserNotificationCenter'))
+        for l in stops:
+            print(f'incident verdict: {f}: {l[:400]}')
+        if stops:
+            rc = max(rc, 1)
+        elif foreign:
+            print(f'incident verdict: {f}: {foreign} foreign dialog(s), not ours')
+    return rc
 
 
 def verdict(paths, own):
@@ -126,6 +207,8 @@ def stop(p):
 
 
 def main():
+    if sys.argv[1:2] == ['--verdict']:
+        return check_logs(sys.argv[2:])
     out = Path(sys.argv[1]); out.mkdir(exist_ok=False)
     own = own_names()
     now = lambda: datetime.datetime.now(datetime.timezone.utc).isoformat()
