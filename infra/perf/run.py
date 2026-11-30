@@ -240,9 +240,17 @@ def measure(name, app, args, marker, out, instrumented=False, tag='', expect=(8,
             for _ in range(3):
                 state = command([out / 'window', str(instance.pid), 'hide'], 10).strip()
                 if state == 'hidden': break
+            result['hidden_after_load'] = state == 'hidden'
+        # Chrome can activate again after its first window (startup is asynchronous). Match sample ages including
+        # the final hide/settle interval, then verify visibility at the metric, not just before the 60-second wait.
+        time.sleep(60 if instrumented else max(0, start+(sample_at or 60)-time.monotonic()-11))
+        if not front:
+            command([out / 'window', str(instance.pid), 'hide'], 10)
+            time.sleep(10)
+            state = command([out / 'window', str(instance.pid), 'state'], 10).strip()
             result['hidden_for_sample'] = state == 'hidden'
-            if state != 'hidden': result['errors'].append('window still on screen after hiding: samples not like for like')
-        time.sleep(60 if instrumented else max(0, start+(sample_at or 60)-time.monotonic()))
+            result['visibility_checked_at_seconds'] = time.monotonic()-start
+            if state != 'hidden': result['errors'].append('window still on screen at sample: samples not like for like')
         if instrumented:
             # The app's own page check (title, URL, visibility, animation frames), emitted once its loads are done.
             try:
@@ -274,6 +282,11 @@ def measure(name, app, args, marker, out, instrumented=False, tag='', expect=(8,
             result['errors'].append('incomplete footprint sample or process set changed during memory sampling')
         m['main_mb'] = next((x['mb'] for x in memory if x['main']), None)
         m['renderer_count'] = sum(1 for x in memory if x['kind'] == 'renderer')
+        if not front:
+            hidden = command([out / 'window', str(instance.pid), 'state'], 10).strip() == 'hidden'
+            result['hidden_after_sample'] = hidden
+            result['hidden_for_sample'] = result.get('hidden_for_sample', False) and hidden
+            if not hidden: result['errors'].append('window became visible during memory sampling')
         if cpu_seconds > 0:
             begin = instance.discover(); t0 = time.monotonic()
             rbegin = {p: rusage_idle(p) for p in begin}
@@ -368,7 +381,7 @@ def budgets(data):
                 row.update(status='pass' if fair['ratio'] <= 1 else 'fail', value=round(fair['ratio'], 3),
                            reason=note + (' (target ≤0.8 met)' if fair['ratio'] <= 0.8 else ' (target ≤0.8 missed)'))
             else:
-                row.update(value=round(fair['ratio'], 3), reason=note + '; not every page loaded in both browsers')
+                row.update(value=round(fair['ratio'], 3), reason=note + '; pages, visibility or sample integrity unverified')
         # MEM-6: idle CPU at or over 1% fails outright; under it, timer absence still isn't demonstrated.
         # A shown page that runs animations isn't an idle window (idlecpu: the reference Wikipedia page's pulsing dot
         # draws at the display's rate in Chrome too, ~10%). Then the number is reported, not judged: MEM-6's verdict
@@ -404,7 +417,9 @@ def mem4(data):
                'chrome_cpu_percent': c.get('metrics', {}).get('idle_cpu_percent'),
                'airc_sampled_at_s': a.get('memory_sample_start_seconds'),
                'chrome_sampled_at_s': c.get('memory_sample_start_seconds')}
-        row['verified'] = row['airc_pages_loaded'] == n and row['chrome_pages_loaded'] == n
+        row['verified'] = (row['airc_pages_loaded'] == n and row['chrome_pages_loaded'] == n
+                           and a.get('hidden_for_sample') is True and c.get('hidden_for_sample') is True
+                           and not a.get('errors') and not c.get('errors'))
         row['ratio'] = am / cm if isinstance(am, (int, float)) and isinstance(cm, (int, float)) and cm else None
         cpu = (row['airc_cpu_percent'], row['chrome_cpu_percent'])
         row['cpu_ratio'] = cpu[0] / cpu[1] if all(isinstance(x, (int, float)) for x in cpu) and cpu[1] else None

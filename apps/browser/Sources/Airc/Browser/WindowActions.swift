@@ -56,7 +56,8 @@ extension WindowController {
 
     /// Opens what was typed. ⌘T always makes a new Today tab; ⌘L loads in place unless the tab is
     /// pinned or a Favorite, in which case a Today tab opens (SB-32).
-    func navigate(to url: URL, newTab: Bool, typed: Bool = false) {
+    /// `opener`: the page whose link this is (a meeting link opened in a new tab): closing the tab goes back to it (SB-64).
+    func navigate(to url: URL, newTab: Bool, typed: Bool = false, opener: EngineTab? = nil) {
         let decision = newTab ? .openTodayTab : store.navigationDecision(forTab: shownTabID)
         if decision == .loadInPlace, let id = shownTabID, let page = engineTab(for: id) {
             if typed { markTyped(id) }
@@ -66,7 +67,9 @@ extension WindowController {
             engineTab(for: id)?.focus()
             return
         }
-        guard let t = try? store.openTab(url: url.absoluteString, inSpace: currentSpaceID) else { return }
+        let openerID = opener.flatMap { tabID(for: $0) }
+        guard let t = try? store.openTab(url: url.absoluteString, inSpace: currentSpaceID, openerID: openerID) else { return }
+        openerTrail.opened(t.id, by: openerID)
         if typed { markTyped(t.id) }
         show(t.id)
     }

@@ -184,7 +184,14 @@ final class WindowController: NSObject, NSWindowDelegate {
     /// ⌃⇧+ / "+" → New Split View: the Command Bar's pick opens as a new pane next to this tab.
     var pendingSplit: PendingSplit?
     var paneClickMonitor: Any?
-    private(set) var shownTabID: String?
+    private(set) var shownTabID: String? {
+        didSet { if let id = shownTabID, id != oldValue { noteShownForOpenerTrail(id) } }
+    }
+    /// SB-64: which tab opened which, while the person hasn't moved elsewhere (CloseOpener.swift).
+    var openerTrail = OpenerTrail()
+    var openerTrailLastShown: String?
+    /// The browser is choosing the shown tab (a new foreground tab, the tab after a close): the trail forgets nothing.
+    var browserPicksShownTab = false
     /// A tab shown before its profile was ready (launch: the profile's blocking rules aren't installed yet, so no page
     /// may load): it shows when the profile is (AppDelegate.profileBecameReady). The card stays blank until then.
     /// `order`: when it was picked, so the windows show their pages in the order they asked (WIN-7: the window restored
@@ -1391,12 +1398,15 @@ final class WindowController: NSObject, NSWindowDelegate {
             guard let i = x.tabIDs.firstIndex(of: tabID), !rest.isEmpty else { return nil }
             return rest[min(i, rest.count - 1)]
         }
-        let next = wasShown ? (pane.flatMap { store.tab($0) } ?? nextFreeTab(afterClosing: tabID, inSpace: spaceForNext)) : nil
+        // SB-64: a tab a page opened goes back to its opener while the person hasn't moved elsewhere.
+        let opener = wasShown && pane == nil ? openerToReturnTo(afterClosing: tabID, inSpace: spaceForNext) : nil
+        let next = wasShown ? (pane.flatMap { store.tab($0) } ?? opener ?? nextFreeTab(afterClosing: tabID, inSpace: spaceForNext)) : nil
         do { try store.closeTab(tabID) } catch { return }
+        openerTrail.closed(tabID)
         dropPage(tabID)
         for id in alsoClosing where store.tab(id) == nil { dropPage(id) }
         if wasShown {
-            if let next, store.tab(next.id) != nil { show(next.id, takeOver: false) } else if closesWindowWhenEmptied(tabID) {
+            if let next, store.tab(next.id) != nil { browserPicks { show(next.id, takeOver: false) } } else if closesWindowWhenEmptied(tabID) {
                 return
             } else { showEmpty() }
         }
@@ -1955,10 +1965,13 @@ extension WindowController: EngineWindowDelegate {
                                          openerID: openerID, background: background, activate: !background)
         else { tab.close(); return }
         adopt(tab, as: t.id)
+        openerTrail.opened(t.id, by: openerID)
         if let opener { AgentMainView.shared.personWindowOpened(tab, opener: opener, tabID: t.id, in: self) }
         if !background {
-            if spaceID != currentSpaceID { switchToSpace(spaceID, animated: true) }
-            show(t.id)
+            browserPicks {
+                if spaceID != currentSpaceID { switchToSpace(spaceID, animated: true) }
+                show(t.id)
+            }
         } else {
             scheduleReload()
         }
@@ -1992,9 +2005,10 @@ extension WindowController: EngineWindowDelegate {
         let wasShown = id == shownTabID
         let opener = store.tab(id)?.openerID
         try? store.forgetTab(id)
+        openerTrail.closed(id)
         dropPage(id)
         if wasShown {
-            if let opener, store.tab(opener) != nil { show(opener, takeOver: false) }
+            if let opener, store.tab(opener) != nil { browserPicks { show(opener, takeOver: false) } }
             else if let t = preferredTab(forSpace: currentSpaceID) { show(t, takeOver: false) } else { showEmpty() }
         }
     }

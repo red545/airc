@@ -14,7 +14,7 @@ spec.loader.exec_module(agg)
 
 def result(stamp, airc_mb, chrome_mb, launch, cpu=0.2, pages=8, **extra):
     side = lambda mb, more=None: {'metrics': {'total_mb': mb, 'main_mb': mb / 6, 'idle_cpu_percent': cpu, **(more or {})},
-                                  'pages_loaded': pages, 'errors': []}
+                                  'pages_loaded': pages, 'hidden_for_sample': True, 'errors': []}
     return {'schema_version': 1, 'timestamp': stamp, 'engine': 'chromium', 'notes': ['single', 'other'],
             'airc': {**side(airc_mb, {'interactive_ms': launch, 'leak_ratio': 1.0}), 'reference_verified': True},
             'chrome_8': side(chrome_mb), **extra}
@@ -62,6 +62,15 @@ class AggregateTests(unittest.TestCase):
             self.assertEqual(data['chrome_8']['metrics']['total_mb'], 750)
             self.assertEqual(data['excluded_on_screen']['chrome_8'], 1)
             self.assertFalse(data['runs'][0]['chrome_8']['hidden_for_sample'])
+
+    def test_missing_visibility_prevents_verified_aggregate(self):
+        with tempfile.TemporaryDirectory() as d:
+            runs = [result(f't{i}', 500, 600, 900) for i in range(3)]
+            del runs[1]['chrome_8']['hidden_for_sample']
+            data = agg.aggregate([self.write(d, f'r{i}', r) for i, r in enumerate(runs)])
+            self.assertFalse(data['chrome_8']['hidden_for_sample'])
+            self.assertFalse(data['mem4']['8']['verified'])
+            self.assertEqual(next(b for b in data['budgets'] if b['id'] == 'MEM-4')['status'], 'unknown')
 
     def test_status_renders_aggregate(self):
         sys.path.insert(0, str(Path(__file__).parents[1]))

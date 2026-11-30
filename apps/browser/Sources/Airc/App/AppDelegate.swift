@@ -687,7 +687,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             case .peek:
                 DispatchQueue.main.async { [weak c] in c?.openPeek(request.url, from: opener) }
             case .newTab:
-                DispatchQueue.main.async { [weak c] in c?.navigate(to: request.url, newTab: true) }
+                DispatchQueue.main.async { [weak c] in c?.navigate(to: request.url, newTab: true, opener: opener) }
             case .space(let id):
                 // A link followed inside Peek leaves the card behind: it closes, then the rule's Space shows the link.
                 let fromPeek = c.peek?.page === opener

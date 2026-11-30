@@ -70,7 +70,7 @@ class Mem4Tests(unittest.TestCase):
                      {'url':'https://news.ycombinator.com/','title':''},{'url':'https://a.org/','title':'https://a.org/'}]:
             self.assertFalse(run.loaded(page))
     def test_like_for_like_ratio_and_budget(self):
-        def side(mb, pages, cpu=0.5): return {'metrics':{'total_mb':mb,'idle_cpu_percent':cpu},'pages_loaded':pages}
+        def side(mb, pages, cpu=0.5): return {'metrics':{'total_mb':mb,'idle_cpu_percent':cpu},'pages_loaded':pages, 'hidden_for_sample':True}
         data = {'airc':{**side(800,8),'reference_verified':True},'chrome_8':side(1000,8,1.0),'airc_30':side(3000,30),'chrome':side(3600,29)}
         data['mem4'] = run.mem4(data)
         self.assertAlmostEqual(data['mem4']['8']['ratio'], 0.8)
@@ -81,6 +81,21 @@ class Mem4Tests(unittest.TestCase):
         data['chrome_8']['pages_loaded'] = 7
         data['mem4'] = run.mem4(data)
         self.assertEqual(next(b for b in run.budgets(data) if b['id']=='MEM-4')['status'],'unknown')
+    def test_mem4_rejects_visible_missing_visibility_or_failed_samples(self):
+        import copy
+        side = {'metrics': {'total_mb': 100}, 'pages_loaded': 8, 'hidden_for_sample': True}
+        valid = {'airc': {**side, 'reference_verified': True}, 'chrome_8': side}
+        self.assertTrue(run.mem4(valid)['8']['verified'])
+        for browser in ['airc', 'chrome_8']:
+            for problem in ['visible', 'unknown', 'error']:
+                data = copy.deepcopy(valid)
+                if problem == 'visible': data[browser]['hidden_for_sample'] = False
+                elif problem == 'unknown': del data[browser]['hidden_for_sample']
+                else: data[browser]['errors'] = ['incomplete process sample']
+                data['mem4'] = run.mem4(data)
+                self.assertFalse(data['mem4']['8']['verified'], (browser, problem))
+                self.assertEqual(next(b for b in run.budgets(data) if b['id'] == 'MEM-4')['status'], 'unknown')
+
     def test_idle_cpu_over_budget_fails(self):
         data = {'airc':{'metrics':{'idle_cpu_percent':2.0},'reference_verified':True}}
         self.assertEqual(next(b for b in run.budgets(data) if b['id']=='MEM-6')['status'],'fail')

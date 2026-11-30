@@ -49,7 +49,7 @@ def combine(sides):
            'errors': [e for s in sides for e in s.get('errors', [])]}
     pages = [s.get('pages_loaded') for s in sides]
     out['pages_loaded'] = min(pages) if all(number(p) for p in pages) else None   # every launch must load every page
-    for flag in ['reference_verified', 'leak_verified']:
+    for flag in ['reference_verified', 'leak_verified', 'hidden_for_sample']:
         if any(flag in s for s in sides): out[flag] = all(s.get(flag) for s in sides)
     ages = [s.get('memory_sample_start_seconds') for s in sides if number(s.get('memory_sample_start_seconds'))]
     if ages: out['memory_sample_start_seconds'] = statistics.median(ages)

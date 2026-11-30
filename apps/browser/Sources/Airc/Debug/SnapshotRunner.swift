@@ -312,6 +312,7 @@ final class SnapshotRunner {
             MainActor.assumeIsolated { parityTodayFoldersScenario() }
         case "sidebarright": sidebarRightScenario()
         case "multiselect": multiSelectScenario()
+        case "closeopener": closeOpenerScenario()   // SB-64: ⌘W on a link-opened tab goes back to its opener (CloseOpenerCheck.swift)
         case "sidebarpolish": sidebarPolishScenario()
         case "gesturefeel": gestureFeelScenario()   // Q03/W08: interrupted swipes, slides, ⌘S and reveal; threshold haptics (GestureFeelCheck.swift)
         case "hoverscroll": hoverScrollScenario()   // one hovered row while the list scrolls under a resting pointer (HoverScrollCheck.swift)

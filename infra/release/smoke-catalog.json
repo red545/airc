@@ -1361,6 +1361,26 @@
    ]
   },
   {
+   "id": "closeopener-fg",
+   "kind": "nf",
+   "script": "closeopener",
+   "mode": "fg",
+   "engines": {
+    "chromium": 19,
+    "webkit": 19
+   },
+   "seconds": {
+    "chromium": 45,
+    "webkit": 45
+   },
+   "paths": [
+    "S/Browser/CloseOpener.swift",
+    "K/OpenerTrail.swift",
+    "S/Browser/WindowController.swift",
+    "S/Browser/WindowActions.swift"
+   ]
+  },
+  {
    "id": "paritytodayfolders-bg",
    "kind": "nf",
    "script": "paritytodayfolders",
