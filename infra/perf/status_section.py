@@ -39,11 +39,16 @@ def render(runs_dir):
         # Before → after from aggregate.py --baseline (an earlier aggregate's own medians); '–' when either is missing.
         data = latest if data is None else data
         b = data.get('baseline') or {}
-        if ratio: old, new = b.get('ratios', {}).get(key), data.get('ratios', {}).get(key)
+        if ratio:
+            old, new = b.get('ratios', {}).get(key), data.get('ratios', {}).get(key)
+            # A baseline whose Chrome control was invalid (chrome_void: why) has no usable Airc/Chrome ratios.
+            if b.get('chrome_void') and isinstance(new, (int, float)): return f'void → {num(new)}'
         else: old, new = b.get('metrics', {}).get(side, {}).get(key), data.get(side, {}).get('metrics', {}).get(key)
         ok = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
         if not (ok(old) and ok(new)): return '–'
         return f'{num(old)} → {num(new)}' + (f' <span class="dim">({(new - old) / old * 100:+.0f}%)</span>' if old and not ratio else '')
+    def chrome_void(data=None):
+        return ((latest if data is None else data).get('baseline') or {}).get('chrome_void')
     def since(data=None):
         b = (latest if data is None else data).get('baseline') or {}
         return esc(b.get('label') or str(b.get('timestamp', ''))[:10]) + ' → today' if b else ''
@@ -60,7 +65,8 @@ def render(runs_dir):
     overrides = {b['id']: b for b in gap_data.get('budgets', []) if b.get('status') != 'unknown'}
     latest = dict(latest, budgets=[dict(b, status=overrides[b['id']]['status'] + ' (separate gap probe; see below)') if b['id'] in overrides else b for b in latest.get('budgets', [])])
     def budget_table(data):
-        old = (data.get('baseline') or {}).get('budgets', {})
+        old = dict((data.get('baseline') or {}).get('budgets', {}))
+        if chrome_void(data) and 'MEM-4' in old: old['MEM-4'] = {'status': 'void'}   # its Chrome control was invalid
         head = (f'<tr><th>Budget</th><th>Limit</th><th>Today</th><th>{since(data)}</th></tr>' if since(data) else '')
         fmt = lambda v: f' ({v:.2f})' if isinstance(v, (int, float)) and not isinstance(v, bool) else ''
         return '<table>' + head + ''.join(
@@ -93,7 +99,7 @@ def render(runs_dir):
                 + ''.join(f'<tr><td>{esc(n)} loaded</td><td>{num(r.get("airc_mb"))}</td><td>{num(r.get("chrome_mb"))}</td>'
                           f'<td>{num(r.get("ratio"))}</td><td>{esc(r.get("airc_pages_loaded"))}, {esc(r.get("chrome_pages_loaded"))} of {esc(n)}</td>'
                           f'<td>{num(r.get("airc_cpu_percent"))}, {num(r.get("chrome_cpu_percent"))}</td>'
-                          + (f'<td>{num(oldm.get(n, {}).get("ratio")) if oldm.get(n) else "–"} → {num(r.get("ratio"))}</td>' if since() else '') + '</tr>'
+                          + (f'<td>{"void" if chrome_void() else num(oldm.get(n, {}).get("ratio")) if oldm.get(n) else "–"} → {num(r.get("ratio"))}</td>' if since() else '') + '</tr>'
                           for n, r in latest['mem4'].items()) + '</table>')
     extra = ''
     timing = [('interactive_ms','Launch to interactive'),('space_frame_ms','Space switch frame'),('tab_paint_ms','Loaded tab painted'),
@@ -118,7 +124,8 @@ def render(runs_dir):
         wpath, w = webkit[-1]
         wc = 'chrome_8' if 'chrome_8' in w else 'chrome'
         extra += (f'<h3>WebKit engine</h3><p>{esc(w.get("timestamp",""))} · <a href="{href(wpath)}">JSON</a></p>'
-                  '<table><tr><th>Metric</th><th>Airc (WebKit)</th><th>Chrome (same 8 pages)</th><th>Airc/Chrome</th>'
+                  + (f'<p class="dim">{since(w)}: the baseline\'s Airc/Chrome ratios are void: {esc(chrome_void(w))}</p>' if chrome_void(w) else '')
+                  + '<table><tr><th>Metric</th><th>Airc (WebKit)</th><th>Chrome (same 8 pages)</th><th>Airc/Chrome</th>'
                   + (f'<th>Airc {since(w)}</th><th>Airc/Chrome {since(w)}</th>' if since(w) else '') + '</tr>'
                   + ''.join(f'<tr><td>{t}</td><td>{cell("airc",k,w)}</td><td>{cell(wc,k,w)}</td><td>{num(w.get("ratios",{}).get(k))}</td>'
                             + (f'<td>{was("airc",k,w)}</td><td>{was("airc",k,w,ratio=True)}</td>' if since(w) else '') + '</tr>'
@@ -141,7 +148,8 @@ def render(runs_dir):
             + ''.join(f'<p class="dim">{esc(n)}</p>' for n in latest.get('notes',[]))
             + f'<p class="dim">{esc(FRAME_NOTE)}</p>'
             + (f'<p class="dim">Before → after: {since()} = {esc((latest.get("baseline") or {}).get("timestamp", ""))} '
-               f'({esc(((latest.get("baseline") or {}).get("machine") or {}).get("cpu", ""))}), its own medians, unchanged.</p>' if since() else '')
+               f'({esc(((latest.get("baseline") or {}).get("machine") or {}).get("cpu", ""))}), its own medians, unchanged.'
+               + (f' Its Airc/Chrome ratios are void: {esc(chrome_void())}' if chrome_void() else '') + '</p>' if since() else '')
             + f'<table><tr><th>Metric</th><th>Airc</th><th>Chrome{" (same 8 pages)" if chrome == "chrome_8" else ""}</th><th>Airc/Chrome</th>'
             + (f'<th>Airc {since()}</th><th>Airc/Chrome {since()}</th>' if since() else '') + '</tr>'+''.join(rows)+'</table>'
             + fair + svg + budget_rows + extra + gaps)
