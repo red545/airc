@@ -1,0 +1,59 @@
+from pathlib import Path
+import fcntl,os,subprocess,sys,time
+from priority import handoff
+root=Path('@@TREE@@')
+out=Path('@@OUT@@');status=Path('@@STATUS@@')
+cut='BUILDREV_TBD'
+subprocess.run(['python3',str(root/'scripts/release/fast_gate_proof.py'),str(out/'gate/fast-gate-result.json'),cut],check=True)
+assert (out/'gate.exit').read_text().strip()=='0'
+priority=status/'priority-build'
+T='@@PRIO@@'
+isHead=lambda:subprocess.call(['python3',T,'is-head','@@AGENT@@'],stdout=subprocess.DEVNULL)==0
+if not isHead():subprocess.call(['python3',T,'join','@@AGENT@@','--front'])
+if not isHead():raise SystemExit('Other build priority')
+held=None;release=None
+# release088 (brief): never compile while another agent's status/timing-run is set.
+import time as _t
+while (status/'timing-run').exists() and not (status/'timing-run').read_text().startswith('@@AGENT@@ '): _t.sleep(30)
+lock=(status/'.agent-build.lock').open('a')
+try:
+    fcntl.flock(lock,fcntl.LOCK_EX)
+    assert isHead(), 'Priority changed while waiting'
+    assert not any((status/x).exists() for x in ['quiet-pending','relink-pending'])
+    while (status/'timing-run').exists() and not (status/'timing-run').read_text().startswith('@@AGENT@@ '): _t.sleep(30)
+    assert (status/'release-staging').read_text().startswith('@@AGENT@@ @@VERSION@@ cut CUT8_TBD')
+    subprocess.run(['bash','-c','source infra/engine-inputs.sh; engine_inputs_diff . @@ENGINE_READY8@@ release/@@VERSION@@-cut'],cwd=root,check=True)
+    subprocess.run(['ssh','buildmac','rm -f arcfork/work/@@AGENT@@-tools/stop-public-build'],check=True)
+    holder="""cd ~/arcfork/work/@@AGENT@@-tools && python3 scripts/build-lock.py python3 -u -c 'import pathlib,time,sys
+p=pathlib.Path.home()/"arcfork/work/launchprep/build"
+if (p/".release-running").exists() or (p/"stable-stage/package/engine-read.done").exists(): sys.exit("stale/active release state")
+print("BUILDLOCKED",flush=True)
+for i in range(3600):
+ if (pathlib.Path.home()/"arcfork/work/@@AGENT@@-tools/stop-public-build").exists() or (p/"stable-stage/package/engine-read.done").exists() or (p/"release-exit").exists(): break
+ time.sleep(1)
+else: sys.exit("engine read timed out")
+'"""
+    held=subprocess.Popen(['ssh','buildmac',holder],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
+    line=held.stdout.readline();print(line,flush=True);assert line.strip()=='BUILDLOCKED'
+    release=subprocess.Popen(['bash',str(root/'scripts/release/release.sh'),'--revision',cut,'--fast-gate',str(out/'gate/fast-gate-result.json')],cwd=root,env=dict(os.environ,AIRC_RELEASE_CONFIG=str(out/'release.env')),stdout=(out/'stage.log').open('w'),stderr=subprocess.STDOUT)
+    while held.poll() is None:
+        if release.poll() is not None:
+            subprocess.run(['ssh','buildmac','touch arcfork/work/@@AGENT@@-tools/stop-public-build'],check=True)
+            break
+        time.sleep(5)
+    assert held.wait()==0,'Build lock holder failed'
+finally:
+    if held and held.poll() is None:
+        subprocess.run(['ssh','buildmac','touch arcfork/work/@@AGENT@@-tools/stop-public-build'],check=True);held.wait(timeout=15)
+    handoff(priority)
+    fcntl.flock(lock,fcntl.LOCK_UN);lock.close()
+    (out/'compile-priority-released').write_text('Public compile lock and priority released\n')
+    print('Public compile lock and priority released',flush=True)
+if release:
+    rc=release.wait();(out/'stage.exit').write_text(str(rc)+'\n')
+    if rc==0:
+        stage=Path((Path('@@ARCFORK@@/artifacts/release/.last-stage')).read_text().strip())
+        (out/'stage.txt').write_text(str(stage)+'\n')
+        # Keep release-staging through the remaining public-update UI attempt.
+        # The final UI handoff removes it and records that in queue.md.
+    sys.exit(rc)

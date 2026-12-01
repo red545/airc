@@ -155,3 +155,5 @@ infra/launch/scan-synthetic.txt	tailnet-domain	The list of approved made-up tail
 apps/browser/Sources/Airc/Debug/ParityPageBubblesCheck.swift	gitleaks:generic-api-key	A throwaway P-256 private key (PKCS#8) generated for this check's virtual-authenticator fixture passkeys on localhost; protects nothing.
 packages/AircKit/Tests/AircKitTests/UpdateWarmupTests.swift	home-path-other	A made-up home folder proving the warm-up finds Sparkle's Installation folder under any caches path
 infra/marketing/agent-demo/retake.sh	email	The commit-attribution address (noreply) in the re-take's commit-message template; not a person's mailbox.
+infra/release/run/templates/identity-site.sh	email	The commit-attribution address (noreply) in the identity commit's message template; not a person's mailbox.
+infra/release/run/templates/notes/make-notes.sh	email	The commit-attribution address (noreply) in the notes commits' message templates; not a person's mailbox.

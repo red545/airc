@@ -1,0 +1,2 @@
+# Release-only allowances (smokes.py --allow RUN_ID=REGEX:MAX, one per line). Standing rulings
+# (infra/release/standing-rulings.json) join the plan by themselves.

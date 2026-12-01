@@ -1,0 +1,2 @@
+# smokes.py --extra rows, one per line (engine script mode want limit tag OPEN_ENV [paths=] [args=]).
+# A mode must be an nf-check mode (bg real front perf fg fp tfg pfg gate dgate); release088 lost a gate run to "posted".

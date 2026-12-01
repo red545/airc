@@ -1,0 +1,19 @@
+# @@AGENT@@: smokes.py --groups (id<TAB>command, run on Linux, rc 0 = PASS)
+launchtimeline-group	bash @@OUT@@/group.sh launchtimeline < /dev/null
+agentspike-group	bash @@OUT@@/group.sh agentspike < /dev/null
+parityfedcm-group	bash @@OUT@@/group.sh parityfedcm < /dev/null
+paritypagebubbles-group	bash @@OUT@@/group.sh paritypagebubbles < /dev/null
+paritycontextmenu-group	bash @@OUT@@/group.sh paritycontextmenu < /dev/null
+essentials-group	bash @@OUT@@/group.sh essentials < /dev/null
+callnotes-group	bash @@OUT@@/group.sh callnotes < /dev/null
+agentux-group	bash @@OUT@@/group.sh agentux < /dev/null
+agentuxw-group	bash @@OUT@@/group.sh agentuxw < /dev/null
+settingsux-group	bash @@OUT@@/group.sh settingsux < /dev/null
+sidebar-group	bash @@OUT@@/group.sh sidebar < /dev/null
+profile-group	bash @@OUT@@/group.sh profile < /dev/null
+sync-group	bash @@OUT@@/group.sh sync < /dev/null
+chromeaccept-group	bash @@OUT@@/group.sh chromeaccept < /dev/null
+diaimport-group	bash @@OUT@@/group.sh diaimport < /dev/null
+onepassword-group	bash @@OUT@@/group.sh onepassword < /dev/null
+guard-group	bash @@OUT@@/group.sh guard < /dev/null
+oauthapps-group	bash @@OUT@@/group.sh oauthapps < /dev/null

@@ -84,6 +84,12 @@ scripts/marketing-shots.sh                     # build, shoot every part, write 
 scripts/marketing-shots.sh --parts media       # one part: browser, views, media, calls, settings, onboarding
 ```
 
+## Releases
+
+Release agents use the release run kit (`infra/release/run/README.md`, docs/release.md "Release run kit"):
+`kit.py init` renders the run folder from templates and `kit.json`, `kit.py preflight` checks every dependency before
+the freeze. Don't copy the previous release's artifacts folder; fix the templates on main instead.
+
 ## Updating Chromium
 
 Follow [docs/rebase.md](docs/rebase.md). `infra/chromium/watch.py` polls Mac Extended

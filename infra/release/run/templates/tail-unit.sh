@@ -1,0 +1,39 @@
+#!/bin/bash
+# kit (fastgate2): the release tail, as a unit started right after LIVE (systemd-run --unit=@@AGENT@@-tail). Waits for
+# post-live (it uses the UI for the updater proof) and for our release-staging to be removed, then: smokes.py tail tier
+# on the kept test build (status/release-tail.json; a red blocks the NEXT release), the signed timing checks
+# (kit.json tail_timing), then deletes every @@AGENT@@ folder on buildmac (final-cleanup.sh). Never holds the release.
+set -uo pipefail
+exec < /dev/null
+out=@@OUT@@; cd $out; s=@@STATUS@@
+W=@@TREE@@
+log(){ echo "$(date -u +%FT%TZ) tail: $*" >> $out/pipeline.log; }
+until grep -q 'post-live done' pipeline.log; do sleep 30; done
+while [[ -e $s/release-staging ]] && grep -q '^@@AGENT@@ ' $s/release-staging; do sleep 30; done
+ALLOW=(); [[ -f $out/allows.txt ]] && while IFS= read -r l; do [[ -z $l || $l == \#* ]] || ALLOW+=(--allow "$l"); done < $out/allows.txt
+log "start ($(python3 -c "import json;print(len(json.load(open('$out/plan.json'))['tail']))") launches)"
+for attempt in $(seq 1 12); do
+  # The tail judges with the cut's smokes.py (tooling worktree at the cut).
+  python3 $W/infra/release/smokes.py run --plan $out/plan.json --tier tail --work @@AGENT@@ --out $out/tail-smokes \
+    --release @@VERSION@@ --groups $out/groups.tsv "${ALLOW[@]}" >> $out/tail-smokes.driver.log 2>&1
+  r=$?; [[ $r == 75 ]] || break
+  log "yielded to another release's staging; retry in 10 min"; sleep 600
+done
+log "smokes rc $r: $(tail -1 $out/tail-smokes/smokes.log 2>/dev/null)"
+# The signed timing steps go after buildmac's measurement agents' reserved windows (quiet-pending / timing-run) and
+# after the previous release's tail: wait for @@PREV_AGENT@@-tail to end, then for 90 s in a row with no quiet-pending,
+# relink-pending or timing-run marker (re-checked every 15 s); never while a release stages (its UI goes first).
+log "timing steps wait for @@PREV_AGENT@@-tail, then a 90 s clear gap after others' reserved windows"
+while systemctl --user is-active -q @@PREV_AGENT@@-tail; do sleep 60; done
+log "@@PREV_AGENT@@-tail ended"
+clear=0
+while (( clear < 90 )); do
+  if [[ -e $s/quiet-pending || -e $s/relink-pending || -e $s/timing-run ]]; then clear=0; else clear=$((clear + 15)); fi
+  sleep 15
+done
+log "90 s with no quiet/relink/timing marker; signed timing steps start"
+while [[ -e $s/release-staging ]]; do sleep 60; done
+touch $out/tail-owned   # the signed timing runners accept tail-owned instead of our release-staging (release077)
+bash $out/run-timelines.sh tail; rm -f $out/tail-owned; log "signed timing checks done (see the tail ... rc lines)"
+bash $out/final-cleanup.sh > $out/final-cleanup.log 2>&1; log "final cleanup rc $?"
+log "done"

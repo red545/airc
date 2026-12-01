@@ -350,6 +350,18 @@ the gate's requirement and refusal strings (proof the gate is linked in, not tha
 Defense in depth still wants the separately configured engine build that compiles these hooks out; until then,
 describe them as runtime-gated, never as compiled out.
 
+## Release run kit (release agents start here)
+
+Release agents run a release with the kit in `infra/release/run` (README there): `setup-tools.sh` once,
+`kit.py init --agent <agent> --version <version> --prev-agent <previous agent>` to render `artifacts/<agent>/` from
+the templates and a `kit.json`, then write the release's inputs (`notes/lines.json`, `msg/*.txt`, extra smokes,
+hooks), run `kit/kit.py preflight`, and start the prefreeze and autofreeze units. **Never copy the previous
+release's artifacts folder** and never hand-edit rendered scripts: put brief-specific choices in `kit.json`
+(`gate_force`/`gate_add`/`gate_need`, `prelive_timing`, `tail_timing`) and fixes for every release into
+`infra/release/run/templates/` on main. Tools live outside `artifacts/`: pnpm under `tools/` (pinned, checksummed),
+the privacy scanner in `infra/release/public-privacy-scan.py`, the upload config only in `secrets/`. A dry run
+(`--dry-run`) runs the freeze checks and the chain without a cut branch, upload, push or units.
+
 ## Per-release procedure
 
 Build reviewed source, run app and engine acceptance tests (the scripted suite runs on a dev/test build:

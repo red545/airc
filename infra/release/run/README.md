@@ -1,0 +1,68 @@
+# Release run kit
+
+One maintained set of release run scripts. A release agent renders its run folder from these templates and a
+`kit.json`; it never copies the previous release's artifacts folder and never edits the scripts by hand.
+
+Why: every release used to copy `artifacts/release0NN`, substitute versions with a dict and hand-fix the rest. Each
+port re-introduced bugs (a verdict script dropped by an exclude pattern, the crash window's `mins=` behind a comment so
+the crash check silently returned nothing, the freeze time read from a "prepared … dry freeze OK" line, the site check
+waiting for the pre-rebase identity, a catalog mode that nf-check doesn't know), and the tools it relied on lived in
+artifacts folders that an unrelated cleanup deleted on 1 Dec.
+
+## Use
+
+```sh
+K=infra/release/run                        # in your tooling worktree at origin/main
+$K/setup-tools.sh                          # once per machine: pinned pnpm (sha512-checked), vercel cwd, fixtures check
+python3 $K/kit.py init --agent release089 --version 0.1.77 --prev-agent release088
+```
+
+`init` reads the previous release's folder (its `kit.json`/`frozen.json`, or for a hand-ported folder its
+`release.env`, `HISTORY.md` freeze line, `stage.txt` → `release.json`, `engine-uuid.txt`, `run-gate.py`,
+`final-cleanup.sh`) and `status/buildmac-engine-ready`, writes `artifacts/<agent>/kit.json` and renders. Check every
+derived value in `kit.json` (previous build and revision, engine mode, notes basis, driver sha). Then:
+
+1. Write the release's inputs in the folder (created once by `init`, never overwritten):
+   `notes/lines.json` (the notes and What's new lines; `notes/write-notes.py` only formats them),
+   `msg/frozen.txt`, `msg/headlines.txt`, `msg/social.txt` (post texts), `extra-smokes.txt`, `allows.txt`,
+   `extras.env`, optional `hooks/after-gate/*.sh` (a brief's extra verdict; its exit must be 0).
+2. Brief-specific choices go into `kit.json`: `gate_force` / `gate_add` / `gate_need` (headline checks into the
+   gate, see `plan-fix.py`), `prelive_timing` and `tail_timing` (signed timing checks before LIVE and in the tail,
+   e.g. `"launchab webkit"`, `"timeline-late chromium 3"`), `notes_basis`, `aidemo`. Re-render after editing:
+   `python3 infra/release/run/kit.py render --out artifacts/<agent>`.
+3. `python3 artifacts/<agent>/kit/kit.py preflight --out artifacts/<agent>`: every dependency of the freeze,
+   stage, publish and tail (paths the scripts name, worktrees, pinned pnpm, vercel CLI, the upload config's variable
+   names, private patterns, fixtures, arcbench pages, the public sync cron line, nf-check modes of the cut's catalog,
+   inputs, and on buildmac the UI driver sha, Sparkle, the previous build in updates-cache, the engine, free disk).
+   `freeze.sh` runs it again with `--strict` and stops on any FAIL.
+4. Start the units as before: `<agent>-prefreeze` (`prefreeze-guard.sh`) and `<agent>-autofreeze`
+   (`auto-freeze.sh`); the freeze starts the gate, after-gate and chain units; the chain starts the tail.
+
+Rendering after the freeze is refused (`frozen.json`): the folder's scripts are the record of what ran. Fixes for the
+next release go into `templates/` on main.
+
+## Dry run
+
+`kit.py init … --dry-run --out <dir> [--tree <worktree>] [--notes-tree <worktree>]` renders a folder whose queue posts
+go to `dry-queue.md`, whose status markers live in `dry-status/` and whose priority-build calls only print. In it,
+`freeze.sh` runs every check but makes no cut branch, `publish.sh` checks every precondition but uploads nothing, the
+chain pushes nothing and starts no tail or agent-demo unit, and `post-live.sh` runs only the read-only proofs (Vercel
+listing, live site, relproxy). The meaningful dry run is a replay of a published release: see
+`artifacts/releasekit/REPORT.md` for the 0.1.76 replay.
+
+## Files
+
+- `kit.py`: init / render / preflight / fill. `fill` writes the freeze's cut and build revision (and a new engine's
+  UUID after the test build) into every rendered file except the running `freeze.sh`.
+- `kitlib.py` (+ `test_kitlib.py`): the parsers the scripts call: freeze time (anchored line only), crash window
+  (range-checked, never empty), blockers ruling (exact BLOCKED line), gate ruling, red scan after the gate (from the
+  last `resume: distribution`), the Vercel deployment for the pushed identity commit, the changelog lines a notes file
+  must show.
+- `templates/`: the run scripts (from release088, the newest port with every fix). `@@NAME@@` placeholders come from
+  `kit.json`; `BUILDREV_TBD`/`CUT_TBD`/`TAIL_N`/`NEW_UUID_TBD` are filled at the freeze or after the test build.
+  `templates/inputs/` are the release's own inputs.
+- `site-checks.json`: homepage/features strings `verify-site.py` checks besides the notes and catalog (both derived).
+  Update it with the site.
+- `setup-tools.sh`, `pnpm.sha512`: the pinned pnpm under `tools/`, never in artifacts.
+- `../public-privacy-scan.py`: the public-file privacy scan (private values from the private pattern file).
+- The upload config stays in `secrets/public-release.env`; `templates/upload-env.sh` only sources it.

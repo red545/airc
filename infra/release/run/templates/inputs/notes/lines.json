@@ -1,0 +1,10 @@
+{
+ "intro": "TODO: makes Airc ... (finishes 'This update ...')",
+ "subject": "TODO: commit subject after 'Prepare X release notes and What's new: '",
+ "lines": [
+  {"lead": "TODO lead-in without the final full stop", "rest": "TODO the rest of the bullet.",
+   "title": "TODO short title", "detail": "TODO What's new detail: 1-2 sentences on what it does and where to find it (61-280 chars).",
+   "action": "none", "icon": null, "image": null}
+ ],
+ "extras": {}
+}

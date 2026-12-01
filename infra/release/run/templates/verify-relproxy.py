@@ -1,0 +1,55 @@
+"""@@AGENT@@: the @@VERSION@@ delta, ZIP and DMG through aircbrowser.com (relproxy 1581ea1c), from Linux and from buildmac.
+For each: full GET sha256/size = published manifest, the peer IP (must not be the Blob region address 3.64.223.116),
+and a Range request answers 206 with the right Content-Range and bytes. Also checks that vercel.json still sends
+x-vercel-enable-rewrite-caching: 0 for /releases/* and that a plain GET after a Range GET is still a full 200."""
+from pathlib import Path
+import hashlib, json, subprocess, sys
+out = Path('@@OUT@@'); proof = out/'relproxy-proof'; proof.mkdir(exist_ok=True)
+stage = Path((out/'stage.txt').read_text().strip()); m = json.loads((stage/'release.json').read_text())
+build, version = m['build'], m['version']; assert version == '@@VERSION@@'
+vj = json.loads(Path('@@NOTES_TREE@@/apps/marketing/vercel.json').read_text())
+hdr = [h for r in vj['headers'] if r['source'] == '/releases/:path*' for h in r['headers']]
+assert {'key': 'x-vercel-enable-rewrite-caching', 'value': '0'} in hdr, 'rewrite-caching header gone'
+names = [n for n in m['files'] if n.endswith('.delta') and '-@@PREV_BUILD@@.' in n] + [n for n in m['files'] if n.endswith('.zip') or n.endswith('.dmg')]
+assert len(names) == 3, names
+BLOB_REGION = '3.64.223.116'
+script = r'''
+set -u
+url=$1; f=$2
+curl -sS --http1.1 -o "$f" -w '%{http_code} %{remote_ip} %{size_download} %{time_total}\n' --max-time 600 --speed-limit 1024 --speed-time 30 "$url"
+shasum -a 256 "$f" 2>/dev/null || sha256sum "$f"
+curl -sS --http1.1 -r 1000-2023 -o "$f.range" -D "$f.range.h" -w '%{http_code} %{remote_ip} %{size_download}\n' --max-time 60 "$url"
+grep -i '^content-range' "$f.range.h"; grep -i '^x-vercel-cache' "$f.range.h"
+dd if="$f" bs=1 skip=1000 count=1024 2>/dev/null | cmp - "$f.range" && echo RANGE-BYTES-OK
+curl -sS --http1.1 -o /dev/null -w '%{http_code} %{remote_ip} %{size_download}\n' --max-time 600 "$url"
+rm -f "$f" "$f.range" "$f.range.h"
+'''
+results = {}
+for where in ['linux', 'buildmac']:
+    for name in names:
+        url = f'https://aircbrowser.com/releases/{version}/{build}/{name}'
+        if where == 'linux':
+            r = subprocess.run(['bash', '-c', script, 'x', url, str(proof/('tmp-'+name))], capture_output=True, text=True)
+        else:
+            r = subprocess.run(['ssh', 'buildmac', 'mkdir -p ~/arcfork/work/@@AGENT@@-relproxy.noindex && bash -s -- '+url+' arcfork/work/@@AGENT@@-relproxy.noindex/'+name],
+                               input=script, capture_output=True, text=True)
+        lines = r.stdout.split('\n')
+        (proof/f'{where}-{name}.log').write_text(r.stdout + r.stderr)
+        code, ip, size, secs = lines[0].split()
+        digest = lines[1].split()[0]
+        rcode, rip, rsize = lines[2].split()
+        crange = next((l for l in lines if l.lower().startswith('content-range')), '')
+        plain = next(l for l in lines[3:] if l and l[0].isdigit() and len(l.split()) == 3 and not l.lower().startswith('content'))
+        rec = m['files'][name]
+        res = dict(url=url, status=code, peer=ip, bytes=int(size), seconds=float(secs), sha256=digest,
+                   shaMatches=digest == rec['sha256'] and int(size) == rec['size'], range=dict(status=rcode, peer=rip, bytes=int(rsize), contentRange=crange.strip(), bytesMatch='RANGE-BYTES-OK' in r.stdout),
+                   plainAfterRange=plain)
+        assert code == '200' and res['shaMatches'], (where, name, res)
+        assert ip != BLOB_REGION and rip != BLOB_REGION, (where, name, 'served from the Blob region address')
+        assert rcode == '206' and int(rsize) == 1024 and crange.lower().startswith('content-range: bytes 1000-2023/' + str(rec['size'])) and res['range']['bytesMatch'], (where, name, res)
+        assert plain.split()[0] == '200' and int(plain.split()[2]) == rec['size'], (where, name, 'plain GET after Range not full 200')
+        results[f'{where}:{name}'] = res
+        print(f'PASS {where} {name}: {size} B sha256 ok from {ip} in {secs} s; Range 206 {crange.strip()}', flush=True)
+subprocess.run(['ssh', 'buildmac', 'rm -rf ~/arcfork/work/@@AGENT@@-relproxy.noindex'], check=True)
+(proof/'result.json').write_text(json.dumps({'passed': True, 'build': build, 'results': results}, indent=2) + '\n')
+print('PASS relproxy: delta, ZIP and DMG via aircbrowser.com from Linux and buildmac (published sha256, Range 206, not ' + BLOB_REGION + ')')

@@ -1,0 +1,33 @@
+# release080: syncbackup ea12307a's sync checks as syncbackup ran them (its check.py, dedicated session, one mock cloud per
+# engine and group): icloudsync 8+15+12+8 = 43/0, boostsync 6+12+4+4 = 26/0, settingssync 6+8+5 = 19/0, both engines.
+chromium icloudsync chromium-icloudsync dedicated - 8
+chromium icloudsync-second chromium-icloudsync-second dedicated - 15
+chromium icloudsync-replace chromium-icloudsync-replace dedicated - 12
+chromium icloudsync-return chromium-icloudsync-return dedicated - 8
+webkit icloudsync webkit-icloudsync dedicated - 8
+webkit icloudsync-second webkit-icloudsync-second dedicated - 15
+webkit icloudsync-replace webkit-icloudsync-replace dedicated - 12
+webkit icloudsync-return webkit-icloudsync-return dedicated - 8
+chromium boostsync-a chromium-boostsync-a dedicated - 6
+chromium boostsync-b chromium-boostsync-b dedicated - 12
+chromium boostsync-a2 chromium-boostsync-a2 dedicated - 4
+chromium boostsync-b2 chromium-boostsync-b2 dedicated - 4
+webkit boostsync-a webkit-boostsync-a dedicated - 6
+webkit boostsync-b webkit-boostsync-b dedicated - 12
+webkit boostsync-a2 webkit-boostsync-a2 dedicated - 4
+webkit boostsync-b2 webkit-boostsync-b2 dedicated - 4
+chromium settingssync-a chromium-settingssync-a dedicated - 6
+chromium settingssync-b chromium-settingssync-b dedicated - 8
+chromium settingssync-a2 chromium-settingssync-a2 dedicated - 5
+webkit settingssync-a webkit-settingssync-a dedicated - 6
+webkit settingssync-b webkit-settingssync-b dedicated - 8
+webkit settingssync-a2 webkit-settingssync-a2 dedicated - 5
+# release080: syncrecovery @@PREV_CUT8@@'s recovery phases (its check.py SYNC table: RecoveryShared a/b/c/a2), 3+7+4+7 = 21/0 per engine.
+chromium icloudsync-recovery-a chromium-icloudsync-recovery-a dedicated - 3
+chromium icloudsync-recovery-b chromium-icloudsync-recovery-b dedicated - 7
+chromium icloudsync-recovery-c chromium-icloudsync-recovery-c dedicated - 4
+chromium icloudsync-recovery-a2 chromium-icloudsync-recovery-a2 dedicated - 7
+webkit icloudsync-recovery-a webkit-icloudsync-recovery-a dedicated - 3
+webkit icloudsync-recovery-b webkit-icloudsync-recovery-b dedicated - 7
+webkit icloudsync-recovery-c webkit-icloudsync-recovery-c dedicated - 4
+webkit icloudsync-recovery-a2 webkit-icloudsync-recovery-a2 dedicated - 7

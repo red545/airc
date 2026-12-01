@@ -1,0 +1,27 @@
+#!/bin/bash
+# kit (fastgate2): after the counted fast gate's GO: smokes.py gate tier (core + changed paths, 15 min budget, bespoke
+# groups via groups.tsv), this release's after-gate hooks (hooks/after-gate/*.sh, e.g. a brief's extra verdict over the
+# gate smokes' evidence; each writes hook-<name>.exit and the chain requires 0), then stage + notarize + distribution,
+# then the release-tier signed checks (ui-checks.sh). Any red stops here.
+set -uo pipefail
+out=@@OUT@@; cd $out
+W=@@TREE@@
+log(){ echo "$(date -u +%FT%TZ) $*" >> $out/pipeline.log; }
+while systemctl --user is-active -q @@AGENT@@-gate; do sleep 20; done
+grep -q 'release001 GO' pipeline.log || { log "after-gate: no release001 GO, stop"; exit 1; }
+ALLOW=(); [[ -f $out/allows.txt ]] && while IFS= read -r l; do [[ -z $l || $l == \#* ]] || ALLOW+=(--allow "$l"); done < $out/allows.txt
+log "gate smokes start ($(python3 -c "import json;print(len(json.load(open('$out/plan.json'))['gate']))") launches)"
+python3 $W/infra/release/smokes.py run --plan $out/plan.json --tier gate --work @@AGENT@@ --out $out/gate-smokes \
+  --during-staging --groups $out/groups.tsv "${ALLOW[@]}" < /dev/null >> $out/gate-smokes.driver.log 2>&1
+r=$?; echo $r > $out/gate-smokes.exit
+log "gate smokes rc $r: $(tail -1 $out/gate-smokes/smokes.log)"
+[[ $r == 0 ]] || { log "gate smokes RED: stop (rule or rerun, then resume-from-stage.sh)"; exit 1; }
+for h in $out/hooks/after-gate/*.sh; do
+  [[ -e $h ]] || continue
+  n=$(basename $h .sh)
+  bash $h < /dev/null > $out/hook-$n.log 2>&1; r=$?; echo $r > $out/hook-$n.exit
+  log "hook $n rc $r: $(tail -1 $out/hook-$n.log)"
+  [[ $r == 0 ]] || { log "hook $n RED: stop (see hook-$n.log)"; exit 1; }
+done
+bash $out/run-stage.sh < /dev/null || { log "stage STOP"; exit 1; }
+bash $out/ui-checks.sh < /dev/null

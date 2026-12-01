@@ -1,0 +1,190 @@
+#!/usr/bin/env python3
+# Copyright 2026 The Airc Authors; SPDX-License-Identifier: Apache-2.0
+"""The release kit's parsing helpers, one place with tests (test_kitlib.py).
+
+Every helper here replaced a hand-ported shell line that broke in some release:
+- freeze time: only the anchored line freeze.sh writes ("<time>Z freeze <sha8>; ..."), never a
+  "prepared ... dry freeze OK" line;
+- crash window: computed and range-checked here, so a bad value stops instead of turning
+  `find -mmin -$mins` into a silent no-op (release087: `mins=` behind a comment);
+- blockers: a lead ruling is the exact BLOCKED line, nothing looser;
+- the red scan after the gate starts at the last resume marker;
+- the site check waits for the PUSHED identity commit, not the pre-rebase one.
+
+CLI (used by the rendered scripts; exit 0 = yes/ok, 1 = no, 2 = usage or unreadable input):
+  kitlib.py freeze-time HISTORY.md          print the freeze time (ISO, UTC)
+  kitlib.py crash-mins HISTORY.md           print minutes since the freeze (+1), range-checked
+  kitlib.py blockers BLOCKERS [RULED]       OK / lead-ruled / BLOCKED (exit 1)
+  kitlib.py gate-ruled PIPELINE.log RULING  exit 0 when the ruling's first line is in the log
+  kitlib.py red-scan PIPELINE.log           print red lines after the gate (exit 1 when any)
+  kitlib.py deployment DEPLOYMENTS.json REV print the one deployment URL built from REV
+  kitlib.py notes-expect NOTES.md           print the visible lines the changelog page must show
+  kitlib.py get KIT.json KEY                print a kit.json value (lists one per line)
+"""
+from __future__ import annotations
+
+import datetime as _dt
+import json
+import re
+import sys
+from pathlib import Path
+
+FREEZE_LINE = re.compile(r'^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ) freeze [0-9a-f]{8}; ')
+MAX_WINDOW_MIN = 2880
+
+
+class KitError(Exception):
+    pass
+
+
+def freeze_time(history: str) -> _dt.datetime:
+    """The last anchored freeze line's time. Anything else ("prepared ... dry freeze OK", a quoted
+    line inside a post) does not count."""
+    found = [m.group(1) for line in history.splitlines() if (m := FREEZE_LINE.match(line))]
+    if not found:
+        raise KitError('no freeze line ("<time>Z freeze <sha8>; ...") in HISTORY.md')
+    return _dt.datetime.strptime(found[-1], '%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=_dt.timezone.utc)
+
+
+def crash_window_minutes(freeze: _dt.datetime, now: _dt.datetime | None = None) -> int:
+    now = now or _dt.datetime.now(_dt.timezone.utc)
+    mins = int((now - freeze).total_seconds() // 60) + 1
+    if not 0 < mins < MAX_WINDOW_MIN:
+        raise KitError(f'crash window {mins} min looks wrong (freeze {freeze:%Y-%m-%dT%H:%M:%SZ})')
+    return mins
+
+
+def blockers(blockers_text: str, ruled_text: str | None = None) -> tuple[bool, str]:
+    """smokes.py blockers output → (may freeze, reason). A lead ruling's first line must equal one
+    whole line of the blockers output (the BLOCKED line); its second line is the ruling's note."""
+    lines = blockers_text.splitlines()
+    if lines and lines[0].startswith('OK'):
+        return True, 'OK'
+    if ruled_text:
+        ruled = ruled_text.splitlines()
+        if ruled and ruled[0].strip() and ruled[0] in lines:
+            note = ruled[1] if len(ruled) > 1 else ''
+            return True, f'lead-ruled ({note})'
+    return False, (lines[0] if lines else 'no blockers output')
+
+
+def gate_ruled(pipeline_log: str, ruling_text: str) -> bool:
+    first = ruling_text.splitlines()[0] if ruling_text.strip() else ''
+    return bool(first.strip()) and first in pipeline_log
+
+
+RED = re.compile(r' rc [1-9]| GUARD FAIL|STOP')
+
+
+def red_scan(pipeline_log: str) -> list[str]:
+    """Red lines after the gate. The scan starts at the last "resume: distribution" marker when a
+    stage stop was fixed and the later steps reran, else at the first green/ruled gate line. The
+    chain's own lines are skipped (they quote reds they already reported)."""
+    lines = pipeline_log.splitlines()
+    start = None
+    for i, line in enumerate(lines):
+        if 'resume: distribution' in line:
+            start = i
+    if start is None:
+        start = next((i for i, l in enumerate(lines) if 'gate smokes rc 0' in l or 'gate RULED' in l), None)
+    if start is None:
+        raise KitError('no "gate smokes rc 0" / "gate RULED" line in pipeline.log')
+    return [l for l in lines[start:] if ' chain: ' not in l and RED.search(l)]
+
+
+def deployment_for(deployments: dict, rev: str) -> str:
+    """The Vercel deployment built from exactly this commit (the pushed identity commit)."""
+    m = [d for d in deployments.get('deployments', []) if (d.get('meta') or {}).get('githubCommitSha') == rev]
+    return m[0]['url'] if len(m) == 1 else ''
+
+
+def _visible(md: str) -> str:
+    md = re.sub(r'!\[[^\]]*\]\([^)]*\)', '', md)            # images
+    md = re.sub(r'\[([^\]]*)\]\([^)]*\)', r'\1', md)        # links → text
+    md = md.replace('**', '').replace('`', '')
+    md = re.sub(r'(?<![\w*])_([^_]+)_(?!\w)', r'\1', md)   # _em_
+    return md
+
+
+def normalized(s: str) -> str:
+    s = ' '.join(s.split())
+    return s.translate(str.maketrans({'’': "'", '‘': "'", '“': '"', '”': '"', '\u00a0': ' ', '\u202f': ' '}))
+
+
+def compact(s: str) -> str:
+    """For page-text comparisons: normalized, with all whitespace removed (HTML text joins inline elements with
+    spaces the notes don't have: "press ⌥⌘A ," vs "press ⌥⌘A,")."""
+    return re.sub(r'\s+', '', normalized(s))
+
+
+def notes_expectations(notes_md: str) -> list[str]:
+    """What the changelog page shows for these notes: each heading, paragraph and list item from the first "## "
+    section on, as visible text (markdown markup removed, whitespace normalized). The page shows its own header for a
+    release instead of the notes' title, intro and system lines, and no "Source: … Build: …" identity lines, so those
+    are skipped. Compare with compact() on both sides."""
+    out, block = [], []
+
+    def flush():
+        if block:
+            text = normalized(_visible(' '.join(block)))
+            if text and not text.startswith('Source: '):
+                out.append(text)
+            block.clear()
+
+    started = False
+    for raw in notes_md.splitlines():
+        line = raw.rstrip()
+        if re.match(r'#{2,6} ', line):
+            flush(); started = True; out.append(normalized(_visible(line.lstrip('#').strip()))); continue
+        if not started:
+            continue
+        if not line.strip():
+            flush(); continue
+        if re.match(r'\s*[-*] ', line):
+            flush(); block.append(re.sub(r'^\s*[-*] ', '', line)); continue
+        block.append(line.strip())
+    flush()
+    return out
+
+
+def kit_get(kit: dict, key: str):
+    cur = kit
+    for part in key.split('.'):
+        cur = cur[part]
+    return cur
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) < 2:
+        print(__doc__); return 2
+    cmd, args = argv[1], argv[2:]
+    try:
+        if cmd == 'freeze-time':
+            print(freeze_time(Path(args[0]).read_text()).strftime('%Y-%m-%dT%H:%M:%SZ')); return 0
+        if cmd == 'crash-mins':
+            print(crash_window_minutes(freeze_time(Path(args[0]).read_text()))); return 0
+        if cmd == 'blockers':
+            ruled = Path(args[1]).read_text() if len(args) > 1 and Path(args[1]).is_file() else None
+            ok, why = blockers(Path(args[0]).read_text(), ruled)
+            print(why if ok else f'BLOCKED: {why}'); return 0 if ok else 1
+        if cmd == 'gate-ruled':
+            return 0 if Path(args[1]).is_file() and gate_ruled(Path(args[0]).read_text(), Path(args[1]).read_text()) else 1
+        if cmd == 'red-scan':
+            bad = red_scan(Path(args[0]).read_text())
+            print('\n'.join(bad[:3])); return 1 if bad else 0
+        if cmd == 'deployment':
+            url = deployment_for(json.loads(Path(args[0]).read_text()), args[1])
+            print(url); return 0 if url else 1
+        if cmd == 'notes-expect':
+            print('\n'.join(notes_expectations(Path(args[0]).read_text()))); return 0
+        if cmd == 'get':
+            v = kit_get(json.loads(Path(args[0]).read_text()), args[1])
+            print('\n'.join(map(str, v)) if isinstance(v, list) else ('' if v is None else v)); return 0
+    except (KitError, OSError, ValueError, KeyError, IndexError) as e:
+        print(f'kitlib {cmd}: {e}', file=sys.stderr); return 2
+    print(f'kitlib: unknown command {cmd}', file=sys.stderr)
+    return 2
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv))
