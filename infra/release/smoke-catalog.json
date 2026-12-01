@@ -2534,10 +2534,10 @@
    "note": "tailreds8: a page process ended mid-load opens that load again, once (W 8/0; AIRC_WK_PENDING_RELOAD_OFF=1 6/2)"
   },
   {
-   "id": "cbearly-posted",
+   "id": "cbearly-bg",
    "kind": "nf",
    "script": "cbearly",
-   "mode": "posted",
+   "mode": "bg",
    "engines": {
     "chromium": 8,
     "webkit": 8
@@ -2554,7 +2554,7 @@
     "S/App/LaunchFix.swift",
     "S/CommandBar/CommandBar.swift"
    ],
-   "note": "launchfix2: ⌘T + first key right after the launch's first idle; no spell checker UI made by the key or an index rebuild; Show Spelling and Grammar / Show Substitutions validate (C 8/0, W 8/0 on 64f01b6c). seconds are an estimate until a tail measures them."
+   "note": "launchfix2: ⌘T + first key right after the launch's first idle; no spell checker UI made by the key or an index rebuild; Show Spelling and Grammar / Show Substitutions validate (C 8/0, W 8/0 on 64f01b6c, open -g as launchfix2 ran it; nf-check has no \"posted\" mode: release088's gate ran 0 assertions with it). seconds are an estimate until a tail measures them."
   }
  ],
  "signed": [
