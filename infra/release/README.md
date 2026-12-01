@@ -179,3 +179,17 @@ Release order: run it on both engines next to `timeline.py late/atlaunch` on the
 published build as the second `--app`. It isn't part of the fast gate (fast-gate.json, prepare-fast-gate.py and
 FastGateCheck.swift are unchanged, so fast-gate reuse is unaffected); a release states its verdict in the signed-build
 timeline section and stops on a FAIL like a window-timeline regression.
+
+## Tail cleanup audit (`tail-audit.py`)
+
+A release tail ends by deleting the release's work folders on the build Mac. Before it does, `tail-audit.py`
+(copied there as the release's `final-audit.py`) checks the release against its **own build record**: the engine UUID
+of its test build (`engine-uuid.txt`) and its signed framework (`signed-engine.txt`). The currently promoted engine is
+only reported (`engineIsPromoted`), so an engine promotion during a long tail no longer stops the cleanup. It stops
+(exit 1) only when a live process uses one of the folders the cleanup deletes (`--folder`, exactly the rm list), the
+signed framework still exists with a different engine, or a folder isn't `~/arcfork/work/<release>*`:
+
+    python3 tail-audit.py --release release086 --engine-uuid <UUID> --signed-framework '<path from signed-engine.txt>' \
+        --driver-sha <sha256> --folder '~/arcfork/work/release086' --folder '~/arcfork/work/release086-tools' ...
+
+`test_tail_audit.py` covers it.
