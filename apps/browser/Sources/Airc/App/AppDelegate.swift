@@ -471,7 +471,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         LinkLog.write("launch: launched by a link for Little Airc (launch event \(LaunchEvent.shared.summary), link before "
                       + "did-finish-launching \(LinkLog.yesNo(LaunchEvent.shared.linkDuringLaunch))): no browser window until one is asked for")
         // Chromium: the hidden window that keeps every loaded profile alive (Little Arc's too), as with a first window.
-        installWindowHooksOnce()
+        installWindowHooksOnce(deferKeeper: false)
         didLaunchBrowser()
         AppTelemetry.shared.launched()
         #if AIRC_TESTING

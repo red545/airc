@@ -218,8 +218,46 @@ final class CalendarCenter: ObservableObject {
         #else
         source = EventKitCalendarSource()
         #endif
-        access = source.access
+        if LaunchFix2.calendarAccessOffMain, source is EventKitCalendarSource {
+            // launchfix2: the answer is a synchronous round trip to tccd (29–38 ms), and the first window's Space page
+            // asks for this center while it renders: start from the last answer read, and read it again off the main
+            // thread. Reading never asks the person anything.
+            access = Self.lastAccess
+            readAccessOffMain()
+        } else {
+            access = source.access
+        }
         source.onChange = { [weak self] in self?.fetch() }
+    }
+
+    /// launchfix2: the EventKit access read last (any launch), what the center starts from until it has read it again.
+    private static let lastAccessKey = "AircCalendarAccessLastRead"
+    private static var lastAccess: CalendarAccess {
+        get {
+            switch UserDefaults.standard.string(forKey: lastAccessKey) {
+            case "granted": .granted
+            case "denied": .denied
+            default: .notDetermined
+            }
+        }
+        set {
+            let v = switch newValue { case .granted: "granted"; case .denied: "denied"; case .notDetermined: "notDetermined" }
+            if UserDefaults.standard.string(forKey: lastAccessKey) != v { UserDefaults.standard.set(v, forKey: lastAccessKey) }
+        }
+    }
+
+    /// launchfix2: reads EventKit's access on the center's queue; a change updates the center on the main queue.
+    private func readAccessOffMain() {
+        let src = source
+        queue.async { [weak self] in
+            let a = src.access
+            DispatchQueue.main.async {
+                Self.lastAccess = a
+                guard let self, self.source === src, a != self.access else { return }
+                self.access = a
+                self.update()
+            }
+        }
     }
 
     private var settings: AppSettings? { (NSApp.delegate as? AppDelegate)?.settings }
@@ -311,6 +349,7 @@ final class CalendarCenter: ObservableObject {
     /// Re-reads access (after the prompt, or when Airc comes back from System Settings).
     func accessChanged() {
         let a = source.access
+        if source is EventKitCalendarSource { Self.lastAccess = a }
         if a != access { access = a }
         update()
     }
@@ -435,7 +474,9 @@ final class CalendarCenter: ObservableObject {
             NotificationCenter.default.addObserver(forName: .NSCalendarDayChanged, object: nil, queue: .main, using: again),
             // Back from System Settings after allowing (or refusing) access.
             NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
-                guard let self, self.source.access != self.access else { return }
+                guard let self else { return }
+                if LaunchFix2.calendarAccessOffMain, self.source is EventKitCalendarSource { return self.readAccessOffMain() }
+                guard self.source.access != self.access else { return }
                 self.accessChanged()
             },
         ]

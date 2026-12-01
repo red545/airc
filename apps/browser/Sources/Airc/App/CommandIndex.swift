@@ -147,6 +147,17 @@ final class CommandIndex {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in self?.step() }
             return
         }
+        // launchfix2 (`spell`): Show Spelling and Grammar validates without the panel now (SpellingPanelItemTarget), so
+        // nothing makes it until the person shows it. What the bar's first typed key still needs is the shared spell
+        // checker (its field editor's text checking makes it: 4–7 ms, languages and menu items): made here instead.
+        if !Self.spellingPanelReady, LaunchFix2.spellingPanelOnDemand {
+            Self.spellingPanelReady = true
+            let mark = LaunchTimeline.begin("command index spell checker")
+            Perf.time("cb.index.spellchecker") { _ = NSSpellChecker.shared }
+            mark()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.001) { [weak self] in self?.step() }
+            return
+        }
         if !Self.spellingPanelReady {
             // Once per process, a slice of its own: AppKit's spelling panel. Validating Edit › Show Spelling and Grammar
             // (a text view or a page has it: Show or Hide) makes the panel, a nib and a SwiftUI layout: 140–160 ms the

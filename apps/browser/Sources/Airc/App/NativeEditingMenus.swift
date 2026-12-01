@@ -67,6 +67,7 @@ enum NativeEditingMenus {
                 let i = Item(title: a.title, action: a.selector, keyEquivalent: "")
                 i.commandID = a.id
                 (i.keyEquivalent, i.keyEquivalentModifierMask) = ShortcutCenter.shared.menuKey(forNative: a.id)
+                if SpellingPanelItemTarget.selectors.contains(a.selector), LaunchFix2.spellingPanelOnDemand { i.target = SpellingPanelItemTarget.shared }
                 sub.addItem(i)
             }
             item.submenu = sub
@@ -144,6 +145,47 @@ enum NativeEditingMenus {
             r = x.nextResponder
         }
         return nil
+    }
+}
+
+/// launchfix2 (`spell`): the target of Show Spelling and Grammar and of Show Substitutions. AppKit's text views and
+/// Chromium's page view validate them by asking whether the spelling or substitutions panel is visible (Show or Hide),
+/// which makes AppKit's spell checker UI the first time (-[NSSpellChecker _initUI]: a nib with the spelling,
+/// substitutions and languages panels, 105–160 ms) in whichever menu update comes first: the Command Bar's first key or
+/// its index, a key equivalent's check. Until that UI exists neither panel can be on screen, so this gives AppKit's
+/// "Show" titles without asking; once it exists the responder validates as before. Choosing one sends its action down
+/// the responder chain, as a target-less item does.
+final class SpellingPanelItemTarget: NSObject, NSMenuItemValidation {
+    static let shared = SpellingPanelItemTarget()
+    static let selector = NSSelectorFromString("showGuessPanel:")
+    static let substitutions = NSSelectorFromString("orderFrontSubstitutionsPanel:")
+    static let selectors: Set<Selector> = [selector, substitutions]
+    private static let panelClass: AnyClass? = NSClassFromString("NSSpellingPanel")
+
+    /// AppKit's spell checker UI has been made (by these items, a context menu or anything else): its spelling panel
+    /// is made with the substitutions panel.
+    static var panelExists: Bool {
+        guard let cls = panelClass else { return true }   // AppKit renamed it: validate as AppKit does
+        return NSApp.windows.contains { $0.isKind(of: cls) }
+    }
+
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        guard let action = item.action, Self.selectors.contains(action),
+              let responder = NSApp.target(forAction: action, to: nil, from: item) as AnyObject?, responder !== self else { return false }
+        guard Self.panelExists else {
+            item.title = action == Self.substitutions ? "Show Substitutions" : "Show Spelling and Grammar"
+            return true
+        }
+        return (responder as? NSMenuItemValidation)?.validateMenuItem(item)
+            ?? (responder as? NSUserInterfaceValidations)?.validateUserInterfaceItem(item) ?? true
+    }
+
+    @objc func showGuessPanel(_ sender: Any?) {
+        NSApp.sendAction(Self.selector, to: nil, from: sender)
+    }
+
+    @objc func orderFrontSubstitutionsPanel(_ sender: Any?) {
+        NSApp.sendAction(Self.substitutions, to: nil, from: sender)
     }
 }
 

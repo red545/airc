@@ -418,12 +418,23 @@ extension AppDelegate {
     /// Engine callbacks the app takes once (WindowController.init used to set them per window, so a second window
     /// replaced the first's and the call window's chain): picture in picture's Back to Tab goes to the window with the
     /// page.
-    func installWindowHooksOnce() {
+    /// `deferKeeper` false: a launch without a browser window (linklaunch, Little Airc only) makes the keeper right away,
+    /// as no browser window holds the profile meanwhile and that launch's first idle is never marked.
+    func installWindowHooksOnce(deferKeeper: Bool = true) {
         guard !windowSession.hooksInstalled else { return }
         windowSession.hooksInstalled = true
         // Every loaded profile stays loaded, whichever windows close (keepProfilesLoaded); right after the first window,
         // off its launch path.
-        DispatchQueue.main.async { [weak self] in self?.keepProfilesLoaded() }
+        if LaunchFix2.deferProfileKeeper, deferKeeper {
+            // launchfix2: after the launch's first idle, a moment later (the keeper is an engine window, ~26 ms): the
+            // shown window holds its own profile's browser until then, and a window closing before makes the keeper
+            // at once (keepProfilesIfLastWindowCloses).
+            LaunchTimeline.afterInteractive {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in self?.keepProfilesLoaded() }
+            }
+        } else {
+            DispatchQueue.main.async { [weak self] in self?.keepProfilesLoaded() }
+        }
         #if canImport(AircCore)
         guard let chromium = engine as? ChromiumEngine else { return }
         chromium.pictureInPictureRequestsTab = { [weak self] page in

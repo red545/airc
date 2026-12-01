@@ -187,6 +187,7 @@ final class SnapshotRunner {
         case "histsuggcap": historyCapCheck()
         case "histsuggbrowse": historyCapCheck(keepBrowsing: true)
         case "cbperf": commandBarHistoryPerf()
+        case "cbearly": commandBarEarlyCheck()   // launchfix2: ⌘T and a key right after the first idle, no spelling panel (CommandBarEarlyCheck)
         case "importsuggest": importedSuggestCheck()   // imported engines' own suggestion endpoints; ChatGPT command off the first key (ImportedSuggestCheck)
         case "askai": askAICommandBarCheck()   // Ask Claude/ChatGPT row for a prompt, ↓↓ + Return, Off (AskAICommandBarCheck)
         case "cbflicker": commandBarFlickerCheck()   // suggestion rows never drop out while typing (CommandBarFlickerCheck)
