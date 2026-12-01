@@ -1,5 +1,5 @@
 {
- "_doc": "The lead's standing rulings for release smokes. Each excuses at most `max` FAIL lines matching `regex` in the run or case `target` (and in its catalog subset_of cases), and lowers that run's PASS want by the lines it excuses (smokes.py judge). smokes.py plan and run add every entry without `lifted` by themselves, in every release, until the lead lifts it: set \"lifted\": \"lead <UTC time>: <why>\" and keep the entry for the record. Add an entry only from a lead ruling in queue.md and quote its time in `ruled`. Never for a crash, hang or watchdog line. A release-only allowance still goes on the command line (plan --allow). Optional `load_min` (a number): a measured-at-load ruling that excuses its lines only when the run's 1-min load at start or end (runner.txt) was at least load_min; its regex must match only the timing form of the line (never a stuck/never/crash form).",
+ "_doc": "The lead's standing rulings for release smokes. Each excuses at most `max` FAIL lines matching `regex` in the run or case `target` (and in its catalog subset_of cases), and lowers that run's PASS want by the lines it excuses (smokes.py judge). smokes.py plan and run add every entry without `lifted` by themselves, in every release, until the lead lifts it: set \"lifted\": \"lead <UTC time>: <why>\" and keep the entry for the record. Add an entry only from a lead ruling in queue.md and quote its time in `ruled`. Never for a crash, hang or watchdog line. A release-only allowance still goes on the command line (plan --allow). Optional `load_min` (a number): a measured-at-load ruling that excuses its lines only when the run's 1-min load at start or end (runner.txt) was at least load_min; its regex must match only the timing form of the line (never a stuck/never/crash form). `env_skips` (lead 2026-12-01T16:01Z): regexes of a check's own environment self-skip lines. A run with no unexcused FAIL line, no crash/hang, a log, and fewer PASS lines than its want only because it printed such a line is SKIP-ENV: never a red and never a blocker; in the tail it reruns once at the end.",
  "rulings": [
   {
    "target": "chromium-agentpane2-posted",
@@ -67,7 +67,16 @@
    "max": 1,
    "load_min": 8,
    "ruled": "lead 2026-12-01T05:41Z (also 2026-11-29T23:38Z, 2026-11-30T09:51Z)",
-   "why": "measured at load: a timing line just over its budget while buildmac's load was high; no crash, hang or stuck state (0.1.70, 0.1.72 and 0.1.74 tails; tailreds7 A/B showed no regression). Excused only when the 1-min load at the run's start or end was >= 8; at lower load it stays red. The page did leave full screen (a number of ms, not \"never\")."
+   "why": "measured at load: a timing line just over its budget while buildmac's load was high; no crash, hang or stuck state (0.1.70, 0.1.72 and 0.1.74 tails; tailreds7 A/B showed no regression). Excused only when the 1-min load at the run's start or end was >= 8; at lower load it stays red. The page did leave full screen (a number of ms, not \"never\").",
+   "lifted": "lead 2026-12-01T16:01Z: replaced by the cbfocus-tfg-C entry for every full-screen exit-time line (fsrace, fsbutton, fsesc, fstab), both engines"
+  },
+  {
+   "target": "cbfocus-tfg-C",
+   "regex": "^FAIL cbfocus \\((WebKit|Chromium), fix\\) (fsrace|fsbutton|fsesc|fstab): left element full screen within 1500 ms \\([0-9]+ ms\\)$",
+   "max": 1,
+   "load_min": 8,
+   "ruled": "lead 2026-12-01T16:01Z (fsrace since 2026-12-01T05:41Z)",
+   "why": "measured at load: a full-screen EXIT-time line just over its 1500 ms budget while buildmac's load was high (0.1.75 tail: fsbutton 1782 ms at load 18.0; earlier fsrace 1738 ms). Every exit case (fsrace, fsbutton, fsesc, fstab), both engines; excused only when the 1-min load at the run's start or end was >= 8. Never a stuck form: \"(never)\" or \"never stuck\" lines stay red."
   },
   {
    "target": "chromium-events-fg",
@@ -76,6 +85,13 @@
    "load_min": 8,
    "ruled": "lead 2026-12-01T05:41Z (also 2026-11-29T23:38Z, 2026-11-30T09:51Z)",
    "why": "measured at load: a timing line just over its budget while buildmac's load was high; no crash, hang or stuck state (0.1.70, 0.1.72 and 0.1.74 tails; tailreds7 A/B showed no regression). Excused only when the 1-min load at the run's start or end was >= 8; at lower load it stays red."
+  }
+ ],
+ "env_skips": [
+  {
+   "regex": "^(SKIP-ENV\\b.*|SKIP [a-z0-9]+: owner HID idle must be at least [0-9]+ seconds)$",
+   "ruled": "lead 2026-12-01T16:01Z",
+   "why": "a check that skipped itself for the environment (another user's input on the shared build Mac, pipcontrols' HID idle gate; 0.1.75 tail chromium-pipcontrols-bg PASS 9 of 52, FAIL 0) is not a product result: never a red, rerun in the tail."
   }
  ]
 }

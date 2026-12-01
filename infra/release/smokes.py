@@ -500,6 +500,23 @@ def standing_rulings(path=None):
     return out
 
 
+def env_skips(path=None):
+    """The lead's standing environment self-skip line regexes (standing-rulings.json `env_skips`, lead
+    2026-12-01T16:01Z): a run held back only by such a line is SKIP-ENV, never a red (see judge)."""
+    f = Path(path or STANDING)
+    if not f.exists():
+        return []
+    out = []
+    for a in json.loads(f.read_text()).get('env_skips', []):
+        if a.get('lifted'):
+            continue
+        for k in ('regex', 'ruled', 'why'):
+            if not a.get(k):
+                raise SystemExit(f'{f}: an env_skips entry without {k!r}: {a}')
+        re.compile(a['regex']); out.append(a['regex'])
+    return out
+
+
 def allow_items(rules):
     """Unconditional rulings as --allow items. Measured-at-load rulings (load_min) are left out: see load_rules."""
     return [f"{a['target']}={a['regex']}:{a['max']}" for a in rules if a.get('load_min') is None]
@@ -532,14 +549,15 @@ def parse_allow(items):
     return allow
 
 
-def judge(text, r, allow, load=None, at_load=None):
+def judge(text, r, allow, load=None, at_load=None, skips=None):
     """(ok, critical, passes, unexcused fails, excused fails, info). info: want_effective and the rules used.
     A lead-ruled line (allow) stands for a PASS the check didn't print, so each line it excuses lowers the want by
     one: a run whose only FAILs are excused lines is green, and any other FAIL or missing PASS stays red. A rule
     that matches more lines than its MAX excuses none of them. The catalog's allow_env (FAIL-ENV notes printed
     besides the PASS lines) excuses without changing the want. at_load ({target: [(regex, max, load_min)]}, the
     measured-at-load standing rulings) excuses like allow, but only when the run's load (runner_load) is at least
-    load_min, and never a crash/hang-class line."""
+    load_min, and never a crash/hang-class line. skips (env_skips regexes): a run that fails only because it has
+    fewer PASS lines than its want, and printed such a self-skip line, gets info['skip_env'] = those lines."""
     lines = text.splitlines()
     p = sum(l.startswith('PASS') for l in lines)
     fails = [l for l in lines if re.match(r'(FAIL|FAIL-ENV|ENGINE-FAIL)\b', l)]
@@ -573,7 +591,9 @@ def judge(text, r, allow, load=None, at_load=None):
     allowed = [l for i, l in enumerate(fails) if i in taken]
     critical = bool(CRITICAL.search('\n'.join(left)))
     ok = p >= want and not left
-    return ok, critical, p, left, allowed, dict(want=r['want'], want_effective=want, lowered_by=len(lead), rules=used)
+    skip_env = [l for l in lines if any(re.search(rx, l) for rx in skips or [])] if (not ok and not left and not critical) else []
+    return ok, critical, p, left, allowed, dict(want=r['want'], want_effective=want, lowered_by=len(lead), rules=used,
+                                                skip_env=skip_env)
 
 
 def run(args):
@@ -586,6 +606,8 @@ def run(args):
     allow = parse_allow(allow_items([a for a in p.get('allow', []) if not a.get('standing')])
                         + allow_items(standing_rulings()) + (args.allow or []))
     at_load = load_rules(standing_rulings())
+    skips = env_skips()
+    reran = set()
     groups = {}
     for line in (Path(args.groups).read_text().splitlines() if args.groups else []):
         if line.strip() and not line.startswith('#'):
@@ -644,19 +666,29 @@ def run(args):
             subprocess.run(['rsync', '-az', '--exclude=home', '--exclude=Data', '--exclude=Chromium', f'buildmac:{remote_out.replace("~/", "")}/', f'{d}/'])
             text = (d / 'log.txt').read_text(errors='replace') if (d / 'log.txt').exists() else ''
             load = runner_load((d / 'runner.txt').read_text(errors='replace')) if (d / 'runner.txt').exists() else None
-            ok, critical, npass, left, allowed, info = judge(text, r, allow, load, at_load)
+            ok, critical, npass, left, allowed, info = judge(text, r, allow, load, at_load, skips)
             if (d / 'hang.txt').exists():
                 ok, critical = False, True; left.append('runner: still running at its limit (hang.txt sampled)')
             if not text.strip():
                 ok = False; left.append('no log.txt / 0 assertions (zero-guard)')
             if r['script'] == 'cbperf':   # standing ruling: first key must PASS, the median is recorded
                 ok = npass >= info['want_effective'] and 'PASS cbperf: first keystroke' in text and not [l for l in left if 'median keystroke' not in l]
-            verdict = 'PASS' if ok else 'FAIL'
+            # standing (lead 2026-12-01T16:01Z): a check that only skipped itself for the environment is SKIP-ENV, never
+            # a red; in the tail it reruns once at the end.
+            skip_env = info['skip_env'] if (not ok and not critical and not left and r['script'] != 'cbperf') else []
+            verdict = 'PASS' if ok else 'SKIP-ENV' if skip_env else 'FAIL'
             res = dict(id=r['id'], script=r['script'], mode=r['mode'] + r['tag'], verdict=verdict, critical=critical, rc=rc,
                        passes=npass, want=r['want'], want_effective=info['want_effective'], fails=left[:20], allowed=allowed,
                        allowances=info['rules'], idle=idle, at=now())
+            if skip_env:
+                res['skip_env'] = skip_env[:3]
             state['results'].append(res)
-            if not ok:
+            if skip_env:
+                state.setdefault('skip_env', []).append(r['id'])
+                if args.tier == 'tail' and r['id'] not in reran:
+                    reran.add(r['id']); items.append(r)
+                    print(f"{now()} smoke {args.tier} {r['id']}: SKIP-ENV ({skip_env[0]}); rerun at the end of the tail", file=L, flush=True)
+            elif not ok:
                 state['reds'].append(r['id'])
             if critical:
                 state['critical'].append(r['id'])
@@ -699,10 +731,11 @@ def blockers(args):
         print(f"BLOCKED: {s.get('release')} tail has crash/hang-class reds: {s['critical']} (never self-ruled; lead)"); return 1
     if reds:
         print(f"BLOCKED: {s.get('release')} tail red: {reds}: fix on main, rerun, or rule it (add the id to 'ruled' with the evidence)"); return 1
+    sk = f"; SKIP-ENV (not reds, lead 2026-12-01T16:01Z): {sorted(set(s['skip_env']))}" if s.get('skip_env') else ''
     if s.get('state') in ('running', 'yielded'):
-        print(f"OK with FYI: {s.get('release')} tail {s['state']} ({len(s.get('results', []))} done, no reds so far); its rest joins this release's tail")
+        print(f"OK with FYI: {s.get('release')} tail {s['state']} ({len(s.get('results', []))} done, no reds so far){sk}; its rest joins this release's tail")
         return 0
-    print(f"OK: {s.get('release')} tail {s.get('state')}"); return 0
+    print(f"OK: {s.get('release')} tail {s.get('state')}{sk}"); return 0
 
 
 def main():

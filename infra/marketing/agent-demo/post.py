@@ -15,10 +15,12 @@ video stays. Then edit the CUES / X_CAPS / POINTS text here (word for word what 
 
 Usage: post.py <take dir> <out dir> [--rev <cut> --version <x.y.z>]
 """
-import argparse, json, os, subprocess
+import argparse, json, os, shutil, subprocess
 from pathlib import Path
 
-FF = os.environ.get("AIDEMO_FFMPEG", os.path.expanduser("~/arcfork/artifacts/aidemo/tools/ffmpeg"))
+FF = os.environ.get("AIDEMO_FFMPEG") or next(
+    (c for c in (os.path.expanduser("~/arcfork/artifacts/aidemo/tools/ffmpeg"), shutil.which("ffmpeg")) if c and os.path.exists(c)),
+    "ffmpeg")
 FONTS = os.environ.get("AIDEMO_FONTS", os.path.expanduser("~/arcfork/artifacts/aidemo/tools/inter/extras/ttf"))
 CAP_ASK = os.environ.get("CAP_ASK", "⌘T, then Ask")
 

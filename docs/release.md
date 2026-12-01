@@ -199,7 +199,12 @@ or hang line; lift one by setting `"lifted": "lead <time>: <why>"`. A release-on
 line. A **measured-at-load** ruling has `load_min`: it excuses its line only in a run whose 1-min load at start or
 end (the run's runner.txt) was at least `load_min`, so the same line on a quiet machine stays red. Its regex must
 match only the timing form of the line (a number of ms or frames), never a stuck, "never" or crash form
-(webkit-cbfocus-tfg-C fsrace and chromium-events-fg split resize, lead 2026-12-01T05:41Z, load >= 8). Before a stage,
+(chromium-events-fg split resize, lead 2026-12-01T05:41Z; cbfocus-tfg-C, both engines, every full-screen exit-time
+line: fsrace, fsbutton, fsesc, fstab, lead 2026-12-01T16:01Z; load >= 8). **Environment self-skips** (`env_skips` in
+the same file, lead 2026-12-01T16:01Z): a run with no FAIL line, no crash or hang and a log, that is short of its
+PASS floor only because the check printed a self-skip line (`SKIP-ENV …`, or pipcontrols' `owner HID idle must be at
+least N seconds`), is SKIP-ENV: never a red and never a blocker (`blockers` lists it as an FYI); in the tail it
+reruns once at the end. Before a stage,
 keep the test build's apps and scripts (about 0.7 GB) rather than deleting the work folder: the tail runs on them.
 See `infra/release/fast-gate.md`, "Changed-path smokes".
 

@@ -142,7 +142,7 @@ class Standing(unittest.TestCase):
     def test_repo_load_rulings_match_only_the_timing_lines(self):
         """The lead's 2026-12-01T05:41Z standing rulings: the 0.1.74 tail lines match, the stuck forms don't."""
         at = smokes.load_rules(smokes.standing_rulings())
-        fs = at['webkit-cbfocus-tfg-C'][0]; ev = at['chromium-events-fg'][0]
+        fs = at['cbfocus-tfg-C'][0]; ev = at['chromium-events-fg'][0]
         self.assertEqual((fs[1], fs[2], ev[1], ev[2]), (1, 8.0, 1, 8.0))
         import re
         self.assertTrue(re.search(fs[0], self.FS))
@@ -150,6 +150,47 @@ class Standing(unittest.TestCase):
         self.assertFalse(re.search(fs[0], 'FAIL cbfocus (WebKit, fix) fstab: every tab switch left element full screen within 4 s, never stuck (2 of 3; stuck: b)'))
         self.assertTrue(re.search(ev[0], "FAIL split (resize): the drag kept the display's pace: 9 of 70 frames longer than 1.5 intervals at 120 Hz"))
         self.assertFalse(re.search(ev[0], "FAIL split (resize): the app hung"))
+
+    def test_repo_exit_time_ruling_covers_every_exit_case(self):
+        """Lead 2026-12-01T16:01Z: every cbfocus full-screen EXIT-time line (fsrace, fsbutton, fsesc, fstab), both
+        engines, at load >= 8; never a stuck/never line. 0.1.75's tail: fsbutton 1782 ms at load 17.96."""
+        import re
+        rx, mx, lmin = smokes.load_rules(smokes.standing_rulings())['cbfocus-tfg-C'][0]
+        self.assertEqual((mx, lmin), (1, 8.0))
+        for case in ('fsrace', 'fsbutton', 'fsesc', 'fstab'):
+            for eng in ('WebKit', 'Chromium'):
+                self.assertTrue(re.search(rx, f'FAIL cbfocus ({eng}, fix) {case}: left element full screen within 1500 ms (1782 ms)'), (case, eng))
+            self.assertFalse(re.search(rx, f'FAIL cbfocus (WebKit, fix) {case}: left element full screen within 1500 ms (never)'))
+        self.assertFalse(re.search(rx, 'FAIL cbfocus (WebKit, fix) fstab: every tab switch left element full screen within 4 s, never stuck (2 of 3; stuck: b)'))
+        self.assertFalse(re.search(rx, 'FAIL cbfocus (WebKit, fix) fsflip: left element full screen within 1500 ms (1782 ms)'))
+        self.assertFalse(re.search(rx, 'FAIL cbfocus (WebKit, fix) fullscreen: left element full screen within 1500 ms (1782 ms)'))
+        # the real 0.1.75 run: the case rule reaches webkit-cbfocus-tfg-C through r['case']
+        r = dict(case='cbfocus-tfg-C', id='webkit-cbfocus-tfg-C', engine='webkit', want=21, allow_env=None)
+        line = 'FAIL cbfocus (WebKit, fix) fsbutton: left element full screen within 1500 ms (1782 ms)'
+        text = 'PASS x\n' * 20 + line + '\n'
+        at = smokes.load_rules(smokes.standing_rulings())
+        self.assertTrue(smokes.judge(text, r, {}, 17.96, at)[0])
+        self.assertFalse(smokes.judge(text, r, {}, 7.5, at)[0])
+
+    PIP = 'SKIP pipcontrols: owner HID idle must be at least 120 seconds'
+
+    def test_env_skip_is_not_a_red(self):
+        """Lead 2026-12-01T16:01Z: an environment self-skip (0.1.75 tail chromium-pipcontrols-bg PASS 9 of 52, FAIL 0)
+        never blocks; any FAIL, crash or missing log keeps it red."""
+        skips = smokes.env_skips()
+        r = dict(case='pipcontrols-bg', id='chromium-pipcontrols-bg', engine='chromium', want=52, allow_env=None)
+        text = 'PASS x\n' * 9 + self.PIP + '\n'
+        ok, critical, _, left, _, info = smokes.judge(text, r, {}, None, None, skips)
+        self.assertFalse(ok); self.assertEqual(left, []); self.assertEqual(info['skip_env'], [self.PIP])
+        self.assertEqual(smokes.judge(text, r, {}, None, None, None)[5]['skip_env'], [])          # no rule: plain red
+        self.assertEqual(smokes.judge(text + 'FAIL other\n', r, {}, None, None, skips)[5]['skip_env'], [])
+        self.assertEqual(smokes.judge(text + 'FAIL the app crashed\n', r, {}, None, None, skips)[5]['skip_env'], [])
+        self.assertEqual(smokes.judge('PASS x\n' * 9, r, {}, None, None, skips)[5]['skip_env'], [])  # no skip line
+        self.assertEqual(smokes.judge('PASS x\n' * 9 + 'SKIP-ENV the display slept\n', r, {}, None, None, skips)[5]['skip_env'],
+                         ['SKIP-ENV the display slept'])
+        self.assertEqual(smokes.judge('PASS x\n' * 9 + 'SKIP pipcontrols: Chromium only\n', r, {}, None, None, skips)[5]['skip_env'], [])
+        ok, *_ , info = smokes.judge('PASS x\n' * 52 + self.PIP + '\n', r, {}, None, None, skips)
+        self.assertTrue(ok); self.assertEqual(info['skip_env'], [])                                 # green stays green
 
     def test_catalog_runs_carry_subset_of(self):
         cat = json.loads(smokes.CATALOG.read_text())
@@ -265,6 +306,7 @@ class Blockers(unittest.TestCase):
         self.assertEqual(self.check(dict(state='red', reds=['webkit-x'], critical=[], ruled=['webkit-x'])), 0)
         self.assertEqual(self.check(dict(state='red', reds=['webkit-x'], critical=['webkit-x'], ruled=['webkit-x'])), 1)
         self.assertEqual(self.check(dict(state='yielded', reds=[], critical=[], results=[{}])), 0)
+        self.assertEqual(self.check(dict(state='complete', reds=[], critical=[], skip_env=['chromium-pipcontrols-bg'])), 0)
 
 
 class AppArgs(unittest.TestCase):
