@@ -27,7 +27,7 @@ Ask, the demo script, the shop). No change: exit 0, nothing posted.
 |---|---|
 | no half-drawn page, empty card or white frame | `framescan.py` on the master and again on every output: big changes in the main view, then any picture that lasts ≤ 2 frames with less text detail than what follows, any frame within 0.35 s of a change with < 55 % of the settled text detail, any near-uniform frame. Cross-fades ("Starting…" → page) are told apart by fitting the frame as a blend of before and after. "Starting…" after Return is the only allowed uniform span. |
 | flagged master frames are cut | their exact frames become post.py's `DROP`; more than 8, or a run > 0.15 s, means a new take (up to 3) |
-| captions word for word | each caption lists the on-screen strings it quotes or names; Vision OCR (`ocr.swift`, on the build Mac) of 5 master frames in the caption's span must contain each one. Crops must show theirs (e.g. the bar inside crop-live), the poster shows Allow once. |
+| captions word for word | each caption lists the on-screen strings it quotes or names; Vision OCR (`ocr.swift`, on the build Mac, each frame read at 1x and 2x) of the master frames in the caption's span (a 0.5 s grid, minus ≤ 0.5 s at each edge) must contain each one; `verdict.json` `seen_at` says where. Crops must show theirs (e.g. the bar inside crop-live), the poster shows Allow once. crop-button (the task being typed) is the first of its candidates (20–80 % through the typing) whose OCR shows “Compare the Pour and Rapid kettle”, because typing speed differs between takes (`crops_picked`). |
 | poster | not within 0.3 s of a flagged frame |
 | sizes, lengths | web 30–60 s, ≤ 8 MB at 1600 px; X 15–40 s |
 
@@ -38,7 +38,11 @@ failure it posts an ASK with the reasons and the live video stays.
 
 ## When it says a caption isn't on screen
 
-The UI copy changed. Look at `artifacts/<agent>/aidemo/cut-t*/ocr.json` (what the screen said) and the frames, then
+First rule out the check itself: `ocr.json` `lines` has what OCR read per frame (`grid_times` gives each frame's master
+time, `cue_frames` which frames each caption used). If the text is there but slightly misread (e.g. punctuation), fix the
+reader, not the caption. (0.1.74: 5 fixed points per span and a crop at typing start + 8 s missed the task while it was
+typed, and the 1x read turned the closing quote of `"Pay €79.00".` into a full stop; aidemo9 made the grid, the
+crop candidates and the 2x read.) Otherwise the UI copy changed. Look at `artifacts/<agent>/aidemo/cut-t*/ocr.json` (what the screen said) and the frames, then
 edit `CUES`, `X_CAPS`, the crops' strings and the alt texts in `post.py` to say what the screen says now, and run again
 with `--publish-only` after a `--no-publish --keep` run, or a plain run.
 

@@ -239,15 +239,25 @@ print(f"x cut: {duration(x):.1f} s")
 CROP_LIVE = os.environ.get("CROP_LIVE", "1600:1120:452:666")
 CROP_APPROVAL = os.environ.get("CROP_APPROVAL", "780:226:2068:1334")
 CROP_BUTTON = os.environ.get("CROP_BUTTON", "820:120:676:574")
+# crop-button shows the task being typed, up to "…kettle" as its alt text says. How far the typing is at a given time
+# varies between takes (the driver's key timing: "Compare the Pour an" 8 s after typing start on 0.1.74, "…Rapid ket" on
+# 0.1.73), so it gets candidates through the typing, and check.py makes it the first whose OCR shows the string.
+BUTTON_TEXT = "Compare the Pour and Rapid kettle"
+button_cands = [t_type0 + (t_type1 - t_type0) * (0.2 + 0.02 * k) for k in range(31)]  # 20-80 % of the typing
 CROPS = [  # name, master time, crop, scale, strings the crop must show
-    ("crop-button.png", t_type0 + 8.0, CROP_BUTTON, None, ["Compare the Pour and Rapid"]),
+    ("crop-button.png", button_cands[0], CROP_BUTTON, None, [BUTTON_TEXT]),
     ("crop-live.png", t_compare + 1.0, CROP_LIVE, "800:560", ["Codex is using this tab", "Take over", "Stop"]),
     ("crop-approval.png", t_appr + 1.6, CROP_APPROVAL, None, ["Airc will press", "Allow once"]),
     ("agent-in-window.png", t_compare + 1.0, None, None, ["Codex is using this tab"]),
 ]
+candidates = {"crop-button.png": button_cands}
+(out / "cand").mkdir(exist_ok=True)
 for name, t, crop, scale, _ in CROPS:
     vf = ",".join(v for v in [f"crop={crop}" if crop else None, f"scale={scale}:flags=lanczos" if scale else None] if v) or "null"
     run([FF, "-loglevel", "error", "-y", "-ss", f"{t:.3f}", "-i", MASTER, "-frames:v", "1", "-vf", vf, str(out / name)])
+    for k, ct in enumerate(candidates.get(name, [])):
+        subprocess.run([FF, "-loglevel", "error", "-y", "-ss", f"{ct:.3f}", "-i", MASTER, "-frames:v", "1", "-vf", vf,
+                        str(out / "cand" / f"{k:02d}-{name}")], check=True)
 
 # --- site data (index.astro reads it) and what check.py proves.
 alt_video = (f"A recording of Airc on a made-up coffee shop: ⌘T opens the Command Bar, Ask is picked, and the task “{TASK}” is typed. "
@@ -260,7 +270,7 @@ site = {
     "rev": args.rev, "version": args.version, "width": 1600, "height": 1000, "seconds": round(total, 1), "alt": alt_video,
     "chapters": [{"at": round(a, 1), "label": l} for a, l in chapters],
     "points": {
-        "button": "Airc's Command Bar in Ask mode, with the ✦ and the task being typed: “Compare the Pour and Rapid kettle…”.",
+        "button": f"Airc's Command Bar in Ask mode, with the ✦ and the task being typed: “{BUTTON_TEXT}…”.",
         "live": "The agent's tab in Airc's main view: the made-up shop's two kettles side by side, with a soft glow around the page and "
                 "the bar “Codex is using this tab · Take over · Stop” at its foot.",
         "ask": "Airc's question in the pane: “Pay on steepwell.aircbrowser.com?”, then “Airc will press “Pay €79.00”.” and "
@@ -282,7 +292,8 @@ checks = {
     "poster_src": poster_src,
     "cues": [{"from": a, "to": b, "text": t, "expect": e} for a, b, t, e in CUES]
             + [{"from": a, "to": b, "text": t, "expect": e, "x": True} for a, b, t, e in X_CAPS],
-    "crops": [{"file": n, "expect": e} for n, _, _, _, e in CROPS],
+    "crops": [{"file": n, "expect": e, "candidates": [{"file": f"cand/{k:02d}-{n}", "t": ct} for k, ct in enumerate(candidates.get(n, []))]}
+              for n, _, _, _, e in CROPS],
     "seconds": {"web": total, "x": duration(x)},
 }
 (out / "checks.json").write_text(json.dumps(checks, indent=1, ensure_ascii=False))
