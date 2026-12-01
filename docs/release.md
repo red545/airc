@@ -196,10 +196,7 @@ lifted (target, regex, max, `ruled` with the queue.md time, `why`). `plan` and `
 release passed the 05:34Z ruling for the parent runs only). The plan marks them `standing`; a run uses the file as
 it is at run time, so a lifted ruling stops applying at once. Add one only from a lead ruling, never for a crash
 or hang line; lift one by setting `"lifted": "lead <time>: <why>"`. A release-only allowance stays on the command
-line. A **measured-at-load** ruling has `load_min`: it excuses its line only in a run whose 1-min load at start or
-end (the run's runner.txt) was at least `load_min`, so the same line on a quiet machine stays red. Its regex must
-match only the timing form of the line (a number of ms or frames), never a stuck, "never" or crash form
-(webkit-cbfocus-tfg-C fsrace and chromium-events-fg split resize, lead 2026-12-01T05:41Z, load >= 8). Before a stage,
+line. Before a stage,
 keep the test build's apps and scripts (about 0.7 GB) rather than deleting the work folder: the tail runs on them.
 See `infra/release/fast-gate.md`, "Changed-path smokes".
 

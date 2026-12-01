@@ -14,9 +14,7 @@ the budget is raised by their cost and the plan says so. A lead-ruled --allow li
 per run) excuses that FAIL and lowers the run's PASS want by the lines it excused; the plan/state json records it.
 A rule given for a case also covers its subset cases (catalog `subset_of`, e.g. agentpane2-posted → -ux3, -needsyou).
 STANDING rulings (standing-rulings.json, the lead's rulings that hold until lifted) join every plan and run by
-themselves, so a release never has to remember to pass them again. A standing ruling with `load_min` is a
-measured-at-load ruling: it excuses its lines only in a run whose 1-min load at start or end (runner.txt) was at least
-load_min; at lower load, or with no recorded load, the line stays red.
+themselves, so a release never has to remember to pass them again.
 Everything else, timing smokes and
 the slow signed-build measurements run in the release's TAIL, after LIVE, on the same test build. A red tail blocks
 the next release (blockers); it never holds the release that made it. Crash/hang-class reds always stop.
@@ -394,8 +392,7 @@ def plan(args):
     standing = standing_rulings()
     out['allow'] = [dict(target=t, regex=rx, max=mx) for t, rules in parse_allow(args.allow).items() for rx, mx in rules]
     given = {(a['target'], a['regex'], a['max']) for a in out['allow']}
-    out['allow'] += [dict(target=a['target'], regex=a['regex'], max=a['max'], standing=a['ruled'],
-                          **({'load_min': a['load_min']} if a.get('load_min') is not None else {}))
+    out['allow'] += [dict(target=a['target'], regex=a['regex'], max=a['max'], standing=a['ruled'])
                      for a in standing if (a['target'], a['regex'], a['max']) not in given]
     ids = {x for r in gate + tail for x in (r['id'], r['case'])}
     out['allow_unknown'] = [a['target'] for a in out['allow'] if a['target'] not in ids and not a.get('standing')]
@@ -429,7 +426,7 @@ def report(p, catalog):
     for x in p.get('headline_unknown', []):
         print(f"  HEADLINE? {x['id']}: {x['why']}")
     for a in p.get('allow', []):
-        print(f"  allowance{' (STANDING, ' + a['standing'] + ')' if a.get('standing') else ''} (lowers the want by the lines it excuses{', only at load >= ' + str(a['load_min']) if a.get('load_min') is not None else ''}): {a['target']} ≤ {a['max']}: {a['regex']}"
+        print(f"  allowance{' (STANDING, ' + a['standing'] + ')' if a.get('standing') else ''} (lowers the want by the lines it excuses): {a['target']} ≤ {a['max']}: {a['regex']}"
               + ('   ← NO SUCH RUN OR CASE in this plan' if a['target'] in p.get('allow_unknown', []) and not a.get('standing') else ''))
     print(f"  ≈ {mmss(e['gate_smokes_s'])} min smokes ({mmss(e['gate_idle_waits_s'])} of it idle waits) + {mmss(e['signed_release_s'])} min signed-build smokes")
     print(f"\nTAIL (after LIVE, same test build; a red blocks the NEXT release): {len(p['tail'])} launches ≈ {e['tail_s'] / 3600:.1f} h "
@@ -494,31 +491,12 @@ def standing_rulings(path=None):
             if not a.get(k):
                 raise SystemExit(f'{f}: a standing ruling without {k!r}: {a}')
         re.compile(a['regex'])
-        if a.get('load_min') is not None and not (isinstance(a['load_min'], (int, float)) and a['load_min'] > 0):
-            raise SystemExit(f'{f}: load_min must be a positive number: {a}')
         out.append(dict(a, max=int(a.get('max', 1))))
     return out
 
 
 def allow_items(rules):
-    """Unconditional rulings as --allow items. Measured-at-load rulings (load_min) are left out: see load_rules."""
-    return [f"{a['target']}={a['regex']}:{a['max']}" for a in rules if a.get('load_min') is None]
-
-
-def load_rules(rules):
-    """Measured-at-load standing rulings → {target: [(regex, max, load_min)]}."""
-    out = {}
-    for a in rules:
-        if a.get('load_min') is not None:
-            out.setdefault(a['target'], []).append((a['regex'], a['max'], float(a['load_min'])))
-    return out
-
-
-def runner_load(text):
-    """The higher 1-min load of nf-check.sh's runner.txt lines 'load-at-start { a b c }' / 'load-at-end { … }', or
-    None when neither is recorded."""
-    loads = [float(m[1]) for m in re.finditer(r'^load-at-(?:start|end) \{\s*([0-9.]+)', text or '', re.M)]
-    return max(loads) if loads else None
+    return [f"{a['target']}={a['regex']}:{a['max']}" for a in rules]
 
 
 def parse_allow(items):
@@ -532,14 +510,12 @@ def parse_allow(items):
     return allow
 
 
-def judge(text, r, allow, load=None, at_load=None):
+def judge(text, r, allow):
     """(ok, critical, passes, unexcused fails, excused fails, info). info: want_effective and the rules used.
     A lead-ruled line (allow) stands for a PASS the check didn't print, so each line it excuses lowers the want by
     one: a run whose only FAILs are excused lines is green, and any other FAIL or missing PASS stays red. A rule
     that matches more lines than its MAX excuses none of them. The catalog's allow_env (FAIL-ENV notes printed
-    besides the PASS lines) excuses without changing the want. at_load ({target: [(regex, max, load_min)]}, the
-    measured-at-load standing rulings) excuses like allow, but only when the run's load (runner_load) is at least
-    load_min, and never a crash/hang-class line."""
+    besides the PASS lines) excuses without changing the want."""
     lines = text.splitlines()
     p = sum(l.startswith('PASS') for l in lines)
     fails = [l for l in lines if re.match(r'(FAIL|FAIL-ENV|ENGINE-FAIL)\b', l)]
@@ -559,15 +535,6 @@ def judge(text, r, allow, load=None, at_load=None):
                 used.append(dict(target=target, regex=regex, max=mx, matched=len(a), excused=len(a) <= mx))
             if a and len(a) <= mx:
                 taken.update(a); lead.update(a)
-        for regex, mx, lmin in (at_load or {}).get(target, []):
-            a = [i for i, l in enumerate(fails) if i not in taken and re.search(regex, l) and not CRITICAL.search(l)]
-            if not a:
-                continue
-            ok_load = load is not None and load >= lmin
-            used.append(dict(target=target, regex=regex, max=mx, matched=len(a), load=load, load_min=lmin,
-                             excused=ok_load and len(a) <= mx))
-            if ok_load and len(a) <= mx:
-                taken.update(a); lead.update(a)
     want = max(0, r['want'] - len(lead))
     left = [l for i, l in enumerate(fails) if i not in taken]
     allowed = [l for i, l in enumerate(fails) if i in taken]
@@ -585,7 +552,6 @@ def run(args):
     # (a standing ruling lifted since the freeze no longer applies: the plan's copy of it is dropped)
     allow = parse_allow(allow_items([a for a in p.get('allow', []) if not a.get('standing')])
                         + allow_items(standing_rulings()) + (args.allow or []))
-    at_load = load_rules(standing_rulings())
     groups = {}
     for line in (Path(args.groups).read_text().splitlines() if args.groups else []):
         if line.strip() and not line.startswith('#'):
@@ -643,8 +609,7 @@ def run(args):
             d.mkdir(parents=True, exist_ok=True)
             subprocess.run(['rsync', '-az', '--exclude=home', '--exclude=Data', '--exclude=Chromium', f'buildmac:{remote_out.replace("~/", "")}/', f'{d}/'])
             text = (d / 'log.txt').read_text(errors='replace') if (d / 'log.txt').exists() else ''
-            load = runner_load((d / 'runner.txt').read_text(errors='replace')) if (d / 'runner.txt').exists() else None
-            ok, critical, npass, left, allowed, info = judge(text, r, allow, load, at_load)
+            ok, critical, npass, left, allowed, info = judge(text, r, allow)
             if (d / 'hang.txt').exists():
                 ok, critical = False, True; left.append('runner: still running at its limit (hang.txt sampled)')
             if not text.strip():

@@ -1,16 +1,22 @@
-# Airc 0.1.74 public beta
+# Airc 0.1.75 public beta
 
 Airc is an Arc-style browser with a native macOS interface on Chromium 156.0.8078.109.
-This update keeps the Airc Agent's page on screen while it follows a link on the Chromium engine, so it never flashes
-empty, and makes full screen on the Safari engine always end when you switch tabs. It includes everything from
-0.1.73. The release manifest records the exact build, source and checksums.
+This update makes Airc ready to use sooner after launch. It includes everything from 0.1.74. The release manifest
+records the exact build, source and checksums.
 
 - **Mac:** Apple silicon only, macOS 14 or later. Tested on macOS 26.
 - **Installing:** open the signed, notarized DMG and drag Airc to Applications.
 - **Updates:** Stable checks automatically. Choose Nightly in Settings → General to try newer builds.
   Switching back never downgrades your data.
 
-## New since 0.1.73
+## New since 0.1.74
+
+- **Airc is ready to use sooner after launch.** Work that doesn't have to happen before you can type, such as
+  preparing the Command Bar's menu search, starting the connection for AI agents and setting up update checks, now
+  waits until the window is ready. With the Chromium engine, launches that sometimes paused for a moment before the
+  window took input no longer do. Ad and tracker blocking is still in place before the first page loads.
+
+## Included from 0.1.74
 
 - **Pages no longer flash empty when the Airc Agent follows a link.** With the Chromium engine, when the Airc Agent
   clicks a link to another site, its page keeps showing the old page until the new one has drawn, instead of flashing

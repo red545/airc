@@ -2,6 +2,17 @@
   "schema": 1,
   "releases": [
     {
+      "version": "0.1.75",
+      "highlights": [
+        {
+          "title": "Ready sooner after launch",
+          "lead": "Airc is ready to use sooner after launch",
+          "detail": "Airc now does its background launch work after the window is ready, so you can start typing sooner, especially with the Chromium engine.",
+          "icon": "bolt"
+        }
+      ]
+    },
+    {
       "version": "0.1.74",
       "highlights": [
         {

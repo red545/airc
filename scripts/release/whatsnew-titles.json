@@ -1030,5 +1030,11 @@
     "detail": "With the Chromium engine, the passkey QR code sheet now explains that passkeys in Apple Passwords on this Mac can't be used in Airc yet, while Airc waits for Apple's approval.",
     "action": "none",
     "image": null
+  },
+  "Airc is ready to use sooner after launch": {
+    "title": "Ready sooner after launch",
+    "detail": "Airc now does its background launch work after the window is ready, so you can start typing sooner, especially with the Chromium engine.",
+    "action": "none",
+    "image": null
   }
 }

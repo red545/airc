@@ -98,59 +98,6 @@ class Standing(unittest.TestCase):
         self.assertTrue(smokes.judge(f'PASS a\nPASS b\n{self.LINE}\n', sub, case)[0])
         self.assertFalse(smokes.judge(f'PASS a\nPASS b\n{self.LINE}\nFAIL other\n', sub, case)[0])
 
-    FS = 'FAIL cbfocus (WebKit, fix) fsrace: left element full screen within 1500 ms (1738 ms)'
-    FS_RX = r'^FAIL cbfocus \(WebKit, fix\) fsrace: left element full screen within 1500 ms \([0-9]+ ms\)$'
-
-    def test_runner_load(self):
-        self.assertEqual(smokes.runner_load('load-at-start { 8.09 13.10 10.60 }\nload-at-end { 16.98 14.39 11.17 }\n'), 16.98)
-        self.assertEqual(smokes.runner_load('load-at-start { 3.1 9.9 9.9 }\n'), 3.1)    # the 1-min value only
-        self.assertIsNone(smokes.runner_load('runner: still running\n'))
-        self.assertIsNone(smokes.runner_load(None))
-
-    def test_measured_at_load_ruling_needs_the_load(self):
-        """0.1.74's tail: webkit-cbfocus-tfg-C fsrace 1738 ms at load 8.1/17.0 (lead 2026-12-01T05:41Z standing)."""
-        r = dict(case='cbfocus-tfg-C', id='webkit-cbfocus-tfg-C', engine='webkit', want=3, allow_env=None)
-        at = {'webkit-cbfocus-tfg-C': [(self.FS_RX, 1, 8.0)]}
-        text = f'PASS a\nPASS b\n{self.FS}\n'
-        ok, _, _, left, allowed, info = smokes.judge(text, r, {}, 17.0, at)
-        self.assertTrue(ok); self.assertEqual(allowed, [self.FS]); self.assertEqual(info['want_effective'], 2)
-        self.assertEqual(info['rules'][0]['load'], 17.0)
-        self.assertFalse(smokes.judge(text, r, {}, 7.9, at)[0])       # quiet machine: a real red
-        self.assertFalse(smokes.judge(text, r, {}, None, at)[0])      # no load recorded: red
-        self.assertFalse(smokes.judge(text, r, {}, 17.0, None)[0])    # without the ruling: red
-        # stuck ("never"), a second line, or another FAIL stay red at any load
-        never = 'FAIL cbfocus (WebKit, fix) fsrace: left element full screen within 1500 ms (never)'
-        self.assertFalse(smokes.judge(f'PASS a\nPASS b\n{never}\n', r, {}, 17.0, at)[0])
-        self.assertFalse(smokes.judge(f'PASS a\nPASS b\n{self.FS}\n{self.FS}\n', r, {}, 17.0, at)[0])
-        self.assertFalse(smokes.judge(f'PASS a\nPASS b\n{self.FS}\nFAIL other\n', r, {}, 17.0, at)[0])
-        # a crash-class line is never excused, even if a regex would match it
-        crash = {'webkit-cbfocus-tfg-C': [(r'^FAIL', 1, 8.0)]}
-        ok, critical, *_ = smokes.judge('PASS a\nPASS b\nFAIL the app crashed\n', r, {}, 17.0, crash)
-        self.assertFalse(ok); self.assertTrue(critical)
-
-    def test_measured_at_load_rulings_are_not_unconditional(self):
-        rules = [dict(target='x', regex='y', max=1, ruled='lead', why='w'),
-                 dict(target='webkit-cbfocus-tfg-C', regex=self.FS_RX, max=1, load_min=8, ruled='lead', why='w')]
-        self.assertEqual(smokes.allow_items(rules), ['x=y:1'])
-        self.assertEqual(smokes.load_rules(rules), {'webkit-cbfocus-tfg-C': [(self.FS_RX, 1, 8.0)]})
-        with tempfile.TemporaryDirectory() as d:
-            bad = Path(d) / 'bad.json'
-            bad.write_text(json.dumps(dict(rulings=[dict(target='x', regex='y', ruled='lead', why='w', load_min='high')])))
-            with self.assertRaises(SystemExit):
-                smokes.standing_rulings(bad)
-
-    def test_repo_load_rulings_match_only_the_timing_lines(self):
-        """The lead's 2026-12-01T05:41Z standing rulings: the 0.1.74 tail lines match, the stuck forms don't."""
-        at = smokes.load_rules(smokes.standing_rulings())
-        fs = at['webkit-cbfocus-tfg-C'][0]; ev = at['chromium-events-fg'][0]
-        self.assertEqual((fs[1], fs[2], ev[1], ev[2]), (1, 8.0, 1, 8.0))
-        import re
-        self.assertTrue(re.search(fs[0], self.FS))
-        self.assertFalse(re.search(fs[0], 'FAIL cbfocus (WebKit, fix) fsrace: left element full screen within 1500 ms (never)'))
-        self.assertFalse(re.search(fs[0], 'FAIL cbfocus (WebKit, fix) fstab: every tab switch left element full screen within 4 s, never stuck (2 of 3; stuck: b)'))
-        self.assertTrue(re.search(ev[0], "FAIL split (resize): the drag kept the display's pace: 9 of 70 frames longer than 1.5 intervals at 120 Hz"))
-        self.assertFalse(re.search(ev[0], "FAIL split (resize): the app hung"))
-
     def test_catalog_runs_carry_subset_of(self):
         cat = json.loads(smokes.CATALOG.read_text())
         ux3 = next(c for c in cat['cases'] if c['id'] == 'agentpane2-posted-ux3')

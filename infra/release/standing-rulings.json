@@ -1,5 +1,5 @@
 {
- "_doc": "The lead's standing rulings for release smokes. Each excuses at most `max` FAIL lines matching `regex` in the run or case `target` (and in its catalog subset_of cases), and lowers that run's PASS want by the lines it excuses (smokes.py judge). smokes.py plan and run add every entry without `lifted` by themselves, in every release, until the lead lifts it: set \"lifted\": \"lead <UTC time>: <why>\" and keep the entry for the record. Add an entry only from a lead ruling in queue.md and quote its time in `ruled`. Never for a crash, hang or watchdog line. A release-only allowance still goes on the command line (plan --allow). Optional `load_min` (a number): a measured-at-load ruling that excuses its lines only when the run's 1-min load at start or end (runner.txt) was at least load_min; its regex must match only the timing form of the line (never a stuck/never/crash form).",
+ "_doc": "The lead's standing rulings for release smokes. Each excuses at most `max` FAIL lines matching `regex` in the run or case `target` (and in its catalog subset_of cases), and lowers that run's PASS want by the lines it excuses (smokes.py judge). smokes.py plan and run add every entry without `lifted` by themselves, in every release, until the lead lifts it: set \"lifted\": \"lead <UTC time>: <why>\" and keep the entry for the record. Add an entry only from a lead ruling in queue.md and quote its time in `ruled`. Never for a crash, hang or watchdog line. A release-only allowance still goes on the command line (plan --allow).",
  "rulings": [
   {
    "target": "chromium-agentpane2-posted",
@@ -60,22 +60,6 @@
    "max": 1,
    "ruled": "lead known limit (pre-existing), listed in agentmainfix DONE 2026-11-25T17:21Z",
    "why": "WebKit \"page moves in Watch\" flake (watchfix/agentrows/agentmainview had it)."
-  },
-  {
-   "target": "webkit-cbfocus-tfg-C",
-   "regex": "^FAIL cbfocus \\(WebKit, fix\\) fsrace: left element full screen within 1500 ms \\([0-9]+ ms\\)$",
-   "max": 1,
-   "load_min": 8,
-   "ruled": "lead 2026-12-01T05:41Z (also 2026-11-29T23:38Z, 2026-11-30T09:51Z)",
-   "why": "measured at load: a timing line just over its budget while buildmac's load was high; no crash, hang or stuck state (0.1.70, 0.1.72 and 0.1.74 tails; tailreds7 A/B showed no regression). Excused only when the 1-min load at the run's start or end was >= 8; at lower load it stays red. The page did leave full screen (a number of ms, not \"never\")."
-  },
-  {
-   "target": "chromium-events-fg",
-   "regex": "^FAIL split \\(resize\\): the drag kept the display's pace: [0-9]+ of [0-9]+ frames longer than 1\\.5 intervals at [0-9]+ Hz$",
-   "max": 1,
-   "load_min": 8,
-   "ruled": "lead 2026-12-01T05:41Z (also 2026-11-29T23:38Z, 2026-11-30T09:51Z)",
-   "why": "measured at load: a timing line just over its budget while buildmac's load was high; no crash, hang or stuck state (0.1.70, 0.1.72 and 0.1.74 tails; tailreds7 A/B showed no regression). Excused only when the 1-min load at the run's start or end was >= 8; at lower load it stays red."
   }
  ]
 }
