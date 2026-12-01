@@ -79,6 +79,8 @@ if [[ $ifchanged == 1 ]]; then
   if [[ -z $changed ]]; then log "no agent UI change between the live demo (${live_rev:0:8}) and ${rev:0:8}: nothing to do"; exit 0; fi
   log "agent UI changed since the live demo (${live_rev:0:8}..${rev:0:8}): $(echo $changed | tr '\n' ' ' | cut -c1-400)"
 fi
+# ffmpeg + Inter for post.py/check.py: fail now, not after a build and a take.
+tools=$(python3 "$HERE/aidemo_tools.py" 2>&1) || { log "$tools"; post "ASK agent demo re-take on $version not started: $(echo $tools | cut -c1-300). The live demo stays. @lead"; exit 1; }
 trap cleanup EXIT
 
 if [[ -n $only ]]; then
@@ -159,9 +161,10 @@ fi
 FINAL=$C
 if [[ $(realpath "$FINAL") != $(realpath -m "$OUT/final") ]]; then rm -rf "$OUT/final"; cp -r "$FINAL" "$OUT/final"; FINAL=$OUT/final; fi
 # Contact sheet around every page change of the web cut, for people to look at (the checks don't need it).
-python3 - "$OUT/final" <<'PY' || true
-import json, subprocess, sys, os
-d = sys.argv[1]; FF = os.environ.get("AIDEMO_FFMPEG", os.path.expanduser("~/arcfork/artifacts/aidemo/tools/ffmpeg"))
+python3 - "$OUT/final" "$HERE" <<'PY' || true
+import json, subprocess, sys
+sys.path.insert(0, sys.argv[2]); import aidemo_tools
+d = sys.argv[1]; FF = aidemo_tools.ffmpeg()
 j = json.load(open(f"{d}/scan-agent-demo.mp4.json"))
 for k, t in enumerate(j["big_changes"]):
     subprocess.run([FF, "-loglevel", "error", "-y", "-ss", f"{max(0, t - 0.1):.3f}", "-i", f"{d}/agent-demo.mp4", "-frames:v", "1",
