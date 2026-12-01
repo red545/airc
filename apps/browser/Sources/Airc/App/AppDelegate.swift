@@ -124,6 +124,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let updateDelegate = AircUpdateDelegate()
     lazy var updaterController = SPUStandardUpdaterController(startingUpdater: !options.isScripted, updaterDelegate: updateDelegate,
                                                               userDriverDelegate: nil)
+    /// launchfix: "Check for Updates…" targets this, so building the main menu doesn't make and start the updater (its
+    /// framework setup, settings and schedule) on the way to the first window; it's made at the launch's first idle
+    /// (`LaunchFix.deferUpdater`), or when the menu needs it first.
+    lazy var updateMenuTarget = UpdateMenuTarget(app: self)
     #endif
     let options = LaunchOptions.current
     var store: SpacesStore!
@@ -180,6 +184,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 // Not while a downloaded update waits for its restart (the pill is showing).
                 guard let updater, !updater.sessionInProgress, UpdateCenter.shared.ready == nil else { return }
                 updater.checkForUpdatesInBackground()
+            }
+        }
+        if LaunchFix.deferUpdater {
+            LaunchTimeline.afterInteractive { [weak self] in
+                guard let self else { return }
+                let made = LaunchTimeline.begin("updater")
+                _ = self.updaterController
+                made()
             }
         }
         #endif

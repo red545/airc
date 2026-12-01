@@ -221,6 +221,10 @@ def measure(name, app, args, marker, out, instrumented=False, tag='', expect=(8,
         launch += ['--env', f'CFFIXED_USER_HOME={out / (name+tag+"-home")}']
         if front: launch += ['--env', 'AIRC_UI_DEDICATED_SESSION=1']
         for setting in launch_env: launch += ['--env', setting]
+        if instrumented:
+            # launchfix: a launch whose main thread stops answering for 1 s samples itself (test builds,
+            # Debug/LaunchSampler.swift), so a rare launch stall (the 3-5 s "agents" step, 30 Nov) leaves its stack.
+            launch += ['--env', f'AIRC_LAUNCH_HANG_SAMPLE={out / ("launch-hang" + tag)}', '--env', 'AIRC_LAUNCH_HANG_MS=1000']
         command([*launch, app, '--args', *args])
         deadline = start + 20
         while time.monotonic() < deadline:
@@ -360,6 +364,8 @@ def measure(name, app, args, marker, out, instrumented=False, tag='', expect=(8,
             # shows which phase moved (launchgap 2026-11-30: perf15's +430 ms was all main -> engine started).
             try: m.update(launch_phases(event(events,'launch_timeline',5).get('entries',[])))
             except RuntimeError as e: result['errors'].append(f'launch timeline: {e}')
+            hangs = sorted(p.name for p in (out / ('launch-hang' + tag)).glob('hang-*.txt'))
+            if hangs: result['launch_hang_samples'] = [str(out / ('launch-hang' + tag) / h) for h in hangs]
             # Use a fresh baseline immediately before the leak cycle, not startup memory.
             m['leak_before_mb'] = total_footprint(instance)
             control_action(out, tag, {'action':'leak','count':100,'url':'about:blank','page_timeout_seconds':20})

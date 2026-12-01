@@ -54,8 +54,33 @@ enum LaunchTimeline {
             mark("interactive")
             if let o = observer { CFRunLoopRemoveObserver(CFRunLoopGetMain(), o, .commonModes) }
             observer = nil
+            // The deferred work starts on the next turn, after events that are already waiting.
+            DispatchQueue.main.async { runIdleWaiters() }
         }
         CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+    }
+
+    /// launchfix: launch work that no page or window waits for, run after "interactive" (the first idle with the window
+    /// up), or at once once that has passed. A launch without a browser window (onboarding, --agent-headless) never
+    /// marks it: `fallback` seconds after the call the work runs anyway. Main thread only.
+    static func afterInteractive(fallback: TimeInterval = 5, _ work: @escaping () -> Void) {
+        guard idleWaiters != nil else { return work() }
+        var done = false
+        let once = {
+            guard !done else { return }
+            done = true
+            work()
+        }
+        idleWaiters!.append(once)
+        DispatchQueue.main.asyncAfter(deadline: .now() + fallback, execute: once)
+    }
+    private static var idleWaiters: [() -> Void]? = []
+    /// The launch's first idle with the window up has passed (or its waiters already ran on the fallback). Main thread.
+    static var interactivePassed: Bool { idleWaiters == nil }
+    private static func runIdleWaiters() {
+        let waiting = idleWaiters ?? []
+        idleWaiters = nil
+        waiting.forEach { $0() }
     }
 
     /// The first entry with this name (its start), in ms since process start.

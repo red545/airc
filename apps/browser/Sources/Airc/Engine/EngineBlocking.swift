@@ -117,21 +117,39 @@ extension ChromiumEngine: EngineBlocking {
             webKitHeld = true
             if early { ready?() } else if chromium == true { ready?() }
             if !chromiumFirst { installChromium() }
-            let wkStep = LaunchTimeline.begin("blocking webkit rules \(profile.directory)")
-            LittleAircFast.afterWebKitTestDelay {
-            WebKitBlocking.prepare(text: text, policy: policy, privateSession: native.offTheRecord) { prepared in
-                wkStep()
+            var started = false
+            let prepareWebKit = {
+                guard !started else { return }
+                started = true
+                // A newer install replaced this one before it started: it prepares its own.
                 guard current() else { webKit = false; return settle() }
-                guard let prepared else { hybrid.webKitRulesFinished(nil); webKit = false; return settle() }
-                let videoStep = LaunchTimeline.begin("blocking video scriptlets \(profile.directory)")
-                WebKitBlocking.prepareVideo(text: text, prepared: prepared) { prepared in
-                    videoStep()
+                let wkStep = LaunchTimeline.begin("blocking webkit rules \(profile.directory)")
+                LittleAircFast.afterWebKitTestDelay {
+                WebKitBlocking.prepare(text: text, policy: policy, privateSession: native.offTheRecord) { prepared in
+                    wkStep()
                     guard current() else { webKit = false; return settle() }
-                    hybrid.webKitRulesFinished(prepared)
-                    webKit = prepared != nil
-                    settle()
+                    guard let prepared else { hybrid.webKitRulesFinished(nil); webKit = false; return settle() }
+                    let videoStep = LaunchTimeline.begin("blocking video scriptlets \(profile.directory)")
+                    WebKitBlocking.prepareVideo(text: text, prepared: prepared) { prepared in
+                        videoStep()
+                        guard current() else { webKit = false; return settle() }
+                        hybrid.webKitRulesFinished(prepared)
+                        webKit = prepared != nil
+                        settle()
+                    }
+                }
                 }
             }
+            // launchfix: no page needs these rules until the side is made (a WebKit page, mostly never at launch), and
+            // their lookup and scriptlets kept the main thread busy right after the first window (sidebar ready slipped
+            // 250–400 ms). They start at the launch's first idle, or at once when the side is made first; the side
+            // holds its navigations until they are in either way (webKitRulesPreparing, webKitSideMade).
+            if LaunchFix.deferHybridRules {
+                LaunchTimeline.mark("blocking webkit rules deferred to first idle \(profile.directory)")
+                hybrid.webKitRulesStarts.append(prepareWebKit)
+                LaunchTimeline.afterInteractive { prepareWebKit() }
+            } else {
+                prepareWebKit()
             }
             return
         }

@@ -365,7 +365,8 @@ enum MainMenu {
         appMenu.addItem(withTitle: "About Airc", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
         #if canImport(Sparkle)
         let updates = appMenu.addItem(withTitle: "Check for Updates…", action: NSSelectorFromString("checkForUpdates:"), keyEquivalent: "")
-        updates.target = app.updaterController
+        // launchfix: through a forwarding target, so the menu doesn't make the updater at launch (AppDelegate).
+        updates.target = LaunchFix.deferUpdater ? app.updateMenuTarget : app.updaterController
         #endif
         appMenu.addItem(.separator())
         for c in CommandMenus.app() { appMenu.addItem(item(c, app)) }

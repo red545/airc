@@ -115,7 +115,12 @@ final class AgentCenter {
     func launch(app: AppDelegate) -> Bool {
         self.app = app
         launched = true
-        AgentAttention.install()
+        let headlessLaunch = CommandLine.arguments.contains("--agent-headless")
+        // launchfix: the notification center's delegate and the server's socket aren't on the launch's path (a rare
+        // multi-second wait here held the first window): they come at the launch's first idle with the window up. A
+        // headless launch has no window and keeps them here.
+        let offPath = LaunchFix.agentsOffLaunchPath && !headlessLaunch
+        if offPath { LaunchTimeline.afterInteractive { AgentAttention.install() } } else { AgentAttention.install() }
         DownloadCenter.agentClaim = { [weak self] d, profileID in self?.claimDownload(d, profileID: profileID) ?? false }
         let args = CommandLine.arguments
         headless = args.contains("--agent-headless")
@@ -142,7 +147,17 @@ final class AgentCenter {
         AgentModelSettings.shared.launch(automated: app.options.isAutomated)
         // Scripted runs serve only when a check asks (enableForCheck) or the run says so: a test launch must never
         // put a socket in a folder another run is using, nor ask approvals nobody answers.
-        if isOn, !app.options.isAutomated || runEnabled { start() }
+        if isOn, !app.options.isAutomated || runEnabled {
+            if offPath {
+                LaunchTimeline.afterInteractive { [weak self] in
+                    let step = LaunchTimeline.begin("agents server")
+                    self?.start()
+                    step()
+                }
+            } else {
+                start()
+            }
+        }
         guard headless else { return false }
         #if AIRC_TESTING
         // A scripted headless run (--automated) makes the profiles it grants by name when they don't exist yet.

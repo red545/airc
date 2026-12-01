@@ -20,13 +20,15 @@ Order: each arm warmed once (discarded), then rounds alternate the arm order for
 A public build from the release cache: ditto it to a private folder, `gktool scan` it and exec it once window-less
 (`Contents/MacOS/Airc --airc-check-blocking-rules /nonexistent`), as a Sparkle install is warmed; never time the cache
 copy itself. Arms named K… launch a fresh APFS clone of their bundle every time (first launch of new files).
+Per-arm environment and arguments (an env-switch A/B on one binary, launchfix): LAUNCHAB_ENV_<ARM>="K=V K2=V2" and
+LAUNCHAB_ARGS_<ARM>="--agent-server …"; LAUNCHAB_ARGS="…" adds arguments to every arm.
 Output: rows.json (per launch: LaunchTimeline points, external open→window, load, kernel process start) and the
 window's unified log of the app (airc-log.ndjson.gz).
 """
 import json, os, signal, subprocess, sys, time
 from pathlib import Path
 
-ENGINE, OUT, ROUNDS = sys.argv[1], Path(sys.argv[2]), int(sys.argv[3])
+ENGINE, OUT, ROUNDS = sys.argv[1], Path(sys.argv[2]).resolve(), int(sys.argv[3])   # absolute: the app starts in /
 ARMS = [a.split('=', 1) for a in sys.argv[4:]]
 assert ENGINE in ('chromium', 'webkit') and ARMS
 OUT.mkdir(parents=True, exist_ok=False)
@@ -106,11 +108,15 @@ def launch(arm, app, tag):
     (home / 'Library').mkdir(parents=True); data.mkdir()
     before = pids_of(exe)
     row = {'arm': arm, 'tag': tag, 'load1_before': load1(), 'wall': time.time(), 'clone_probe_ms': probe_ms}
+    arm_env = os.environ.get(f'LAUNCHAB_ENV_{arm}', '').split()
+    arm_args = os.environ.get('LAUNCHAB_ARGS', '').split() + os.environ.get(f'LAUNCHAB_ARGS_{arm}', '').split()
+    if arm_env or arm_args: row['env'], row['args'] = arm_env, arm_args
     t0 = time.monotonic()
     subprocess.run(['open', '-n', '--env', f'CFFIXED_USER_HOME={home}', '--env', f'AIRC_LAUNCH_TIMELINE={tl}',
-                    '--env', 'AIRC_UI_DEDICATED_SESSION=1', '--env', 'AIRC_TELEMETRY_ENABLED=0', app, '--args',
+                    '--env', 'AIRC_UI_DEDICATED_SESSION=1', '--env', 'AIRC_TELEMETRY_ENABLED=0',
+                    *[x for e in arm_env for x in ('--env', e)], app, '--args',
                     '--engine', ENGINE, '--ephemeral', '--data-dir', str(data), '--skip-onboarding', '--use-mock-keychain',
-                    '--deny-permission-prompts', '-SUEnableAutomaticChecks', 'NO'], check=True)
+                    '--deny-permission-prompts', '-SUEnableAutomaticChecks', 'NO', *arm_args], check=True)
     pid = None
     while time.monotonic() - t0 < 20 and not pid:
         new = pids_of(exe) - before

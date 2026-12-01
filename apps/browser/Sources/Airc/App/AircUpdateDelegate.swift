@@ -208,4 +208,13 @@ final class AircUpdateDelegate: NSObject, SPUUpdaterDelegate {
         }
     }
 }
+
+/// launchfix: "Check for Updates…"'s target until the updater exists (AppDelegate.updateMenuTarget). It forwards to
+/// Sparkle's controller, making it when the menu needs it before the launch's first idle did.
+final class UpdateMenuTarget: NSObject, NSMenuItemValidation {
+    private weak var app: AppDelegate?
+    init(app: AppDelegate) { self.app = app }
+    @objc func checkForUpdates(_ sender: Any?) { app?.updaterController.checkForUpdates(sender) }
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool { app?.updaterController.updater.canCheckForUpdates ?? false }
+}
 #endif

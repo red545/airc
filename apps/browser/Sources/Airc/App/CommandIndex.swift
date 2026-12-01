@@ -116,10 +116,20 @@ final class CommandIndex {
     func schedule(after delay: TimeInterval) {
         guard !scheduled, job == nil else { return }
         scheduled = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-            guard let self else { return }
-            self.scheduled = false
-            self.step()
+        weak var index = self
+        let start = {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                guard let index else { return }
+                index.scheduled = false
+                index.step()
+            }
+        }
+        // launchfix: never before the launch's first idle with the window up. Its first slice (AppKit's spelling panel,
+        // 140–160 ms) and the bar's warm paths are main-thread work nothing at launch waits for.
+        if LaunchFix.deferCommandIndex, !LaunchTimeline.interactivePassed {
+            LaunchTimeline.afterInteractive { start() }
+        } else {
+            start()
         }
     }
 
@@ -144,7 +154,9 @@ final class CommandIndex {
             // the first time anything validates that item; here that happens at idle, at a moment of Airc's choosing.
             Self.spellingPanelReady = true
             let t0 = CACurrentMediaTime()
+            let mark = LaunchTimeline.begin("command index spelling panel")
             Perf.time("cb.index.spelling") { _ = NSSpellChecker.shared.spellingPanel }
+            mark()
             stats.spellingPanelMs = (CACurrentMediaTime() - t0) * 1000
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.001) { [weak self] in self?.step() }
             return
@@ -152,7 +164,9 @@ final class CommandIndex {
         let t0 = CACurrentMediaTime()
         let deadline = t0 + Self.sliceBudget
         Self.rebuilding = true
+        let mark = stats.slices == 0 ? LaunchTimeline.begin("command index first slice") : {}
         let done = Perf.time("cb.index.slice") { j.run(until: deadline) }
+        mark()
         Self.rebuilding = false
         let ms = (CACurrentMediaTime() - t0) * 1000
         stats.slices += 1
@@ -174,6 +188,8 @@ final class CommandIndex {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.001) { [weak self, weak c] in
             guard let self, let c, self.job == nil else { return }
             let t0 = CACurrentMediaTime()
+            let mark = LaunchTimeline.begin("command index warm")
+            defer { mark() }
             Perf.time("cb.index.warm") {
                 if !Self.pathsWarm {
                     Self.pathsWarm = true

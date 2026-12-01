@@ -121,6 +121,9 @@ final class HybridProfileState {
     /// `webKitRulesPreparing` while an install is still preparing them.
     var webKitRulesPreparing = false
     var webKitRules: WebKitBlocking.Prepared?
+    /// launchfix: preparations deferred to the launch's first idle (LaunchFix.deferHybridRules); the side's making
+    /// starts them at once. Each runs at most once.
+    var webKitRulesStarts: [() -> Void] = []
 
     /// The install's WebKit rules are prepared (nil: they failed). Into the side if it was made meanwhile; a failure
     /// lets its held navigations go ahead with what it has, as the profile gate does on a failed install.
@@ -136,6 +139,9 @@ final class HybridProfileState {
     func webKitSideMade(_ w: WebKitProfile) {
         if let r = webKitRules { WebKitBlocking.install(r, profile: w) }
         if webKitRulesPreparing { WebKitBlocking.holdNavigations(w) }
+        let starts = webKitRulesStarts
+        webKitRulesStarts = []
+        starts.forEach { $0() }
     }
 }
 

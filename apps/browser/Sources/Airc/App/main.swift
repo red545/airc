@@ -8,6 +8,10 @@ BlockingRuleCompiler.runIfChild()
 TimerOrigins.installIfPerfRun()
 #endif
 LaunchTimeline.mark("main")
+#if AIRC_TESTING
+// launchfix: AIRC_LAUNCH_SAMPLE / AIRC_LAUNCH_HANG_SAMPLE (Debug/LaunchSampler.swift); nothing without them.
+LaunchSampler.start()
+#endif
 AppPaths.prepare(LaunchOptions.current)
 // The blocking lists' integrity scan, off the main thread while the engine starts (BlockingListStore.load takes it).
 BlockingListStore.preload(directory: AppPaths.dataDirectory, seeds: Bundle.main.resourceURL?.appendingPathComponent("BlockingLists"))

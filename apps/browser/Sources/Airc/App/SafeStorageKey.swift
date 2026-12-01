@@ -140,11 +140,19 @@ extension SafeStorageKey {
     /// main.swift, before the Chromium engine starts: the repair, once per signing identity. Only builds signed by a
     /// team (Developer ID): an ad-hoc build would only move the trust to its own cdhash. Never on the mock keychain.
     static func prepareForEngine(_ options: LaunchOptions) {
-        guard !options.isAutomated, !options.engineSwitches.contains(where: { $0.hasPrefix("--use-mock-keychain") }),
-              let identity = signingIdentity() else { return }
-        let marker = "AircSafeStorageKeyOwner"
+        guard !options.isAutomated, !options.engineSwitches.contains(where: { $0.hasPrefix("--use-mock-keychain") }) else { return }
+        let marker = "AircSafeStorageKeyOwner", stampKey = "AircSafeStorageKeyExecutable"
+        // launchfix: reading this build's signature (its certificates) took 15–40 ms on the main thread before the engine
+        // started, on every launch of a Developer ID build. The executable file it was read from last time is enough:
+        // re-signing or an update writes a new file (another inode, size or time), and that reads the signature again.
+        let stamp = LaunchFix.on("keychain") ? executableStamp() : nil
+        if let stamp, UserDefaults.standard.string(forKey: stampKey) == stamp, UserDefaults.standard.string(forKey: marker) != nil { return }
+        guard let identity = signingIdentity() else { return }
         // Done for this identity: only Chromium's own read from here on.
-        guard UserDefaults.standard.string(forKey: marker) != identity else { return }
+        guard UserDefaults.standard.string(forKey: marker) != identity else {
+            if let stamp { UserDefaults.standard.set(stamp, forKey: stampKey) }
+            return
+        }
         let started = Date()
         let outcome = repair()
         switch outcome {
@@ -152,6 +160,14 @@ extension SafeStorageKey {
         case .declined, .failed: break   // asked again next launch
         }
         LinkLog.write("Safe Storage key: \(outcome) in \(Int(Date().timeIntervalSince(started) * 1000)) ms", file: "Keychain.log")
+    }
+
+    /// The main executable as a file: device, inode, size, modification and change times ("" parts when unknown).
+    private static func executableStamp() -> String? {
+        guard let path = Bundle.main.executablePath else { return nil }
+        var st = stat()
+        guard stat(path, &st) == 0 else { return nil }
+        return "\(path) \(st.st_dev) \(st.st_ino) \(st.st_size) \(st.st_mtimespec.tv_sec).\(st.st_mtimespec.tv_nsec) \(st.st_ctimespec.tv_sec).\(st.st_ctimespec.tv_nsec)"
     }
 
     /// This build's bundle identifier and team, or nil when it isn't signed by a team.
