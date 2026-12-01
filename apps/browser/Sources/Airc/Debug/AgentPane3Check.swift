@@ -130,7 +130,9 @@ extension AgentPane2Check {
                         let shown = during.filter { !$0.dropped }.count
                         let seen = WebKitAgentDriver.navigationLog.filter { $0 >= watchStart }.count
                         note("agentpane2 \(engine): flicker: copies \(copies.count), during a navigation \(during.count), dropped \(during.count - shown); navigation starts seen \(seen) for \(navigates) navigate steps")
-                        check(seen >= navigates && navigates >= 4, "flicker: WebKit's driver sees every navigation start (\(seen) for \(navigates) navigate steps in the window)")
+                        // tailreds9: the script's navigate steps come at ~6.4, 8.3, 9.0 and 9.9 s of the 10 s window, so
+                        // a 4th one is in it only by ~100 ms (0.1.72 tail: 3, the 4th just after). Three always are.
+                        check(seen >= navigates && navigates >= 3, "flicker: WebKit's driver sees every navigation start (\(seen) for \(navigates) navigate steps in the window)")
                         check(during.count >= 1, "flicker: copies were taken during the navigations (\(during.count)): the case meets the race")
                         check(shown == 0, "flicker: no WebKit copy taken during a navigation reaches the card (\(shown) of \(during.count) shown)")
                         stopRun(done)

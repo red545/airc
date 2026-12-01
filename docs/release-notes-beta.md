@@ -1,16 +1,28 @@
-# Airc 0.1.73 public beta
+# Airc 0.1.74 public beta
 
 Airc is an Arc-style browser with a native macOS interface on Chromium 156.0.8078.109.
-This update opens a page on the Safari engine again when its process stops before the page has loaded, so the Airc
-Agent's task pages stay put. It includes everything from 0.1.72. The release manifest records the exact build, source
-and checksums.
+This update keeps the Airc Agent's page on screen while it follows a link on the Chromium engine, so it never flashes
+empty, and makes full screen on the Safari engine always end when you switch tabs. It includes everything from
+0.1.73. The release manifest records the exact build, source and checksums.
 
 - **Mac:** Apple silicon only, macOS 14 or later. Tested on macOS 26.
 - **Installing:** open the signed, notarized DMG and drag Airc to Applications.
 - **Updates:** Stable checks automatically. Choose Nightly in Settings → General to try newer builds.
   Switching back never downgrades your data.
 
-## New since 0.1.72
+## New since 0.1.73
+
+- **Pages no longer flash empty when the Airc Agent follows a link.** With the Chromium engine, when the Airc Agent
+  clicks a link to another site, its page keeps showing the old page until the new one has drawn, instead of flashing
+  an empty frame in between.
+- **Full screen always ends when you switch tabs.** With the Safari engine, switching tabs while a video or other
+  page element was leaving full screen could leave it stuck in full screen with no window. Airc now lets the exit in
+  progress finish, and the page comes back in the browser window.
+- **The passkey QR code says why.** With the Chromium engine, when a site asks for a passkey and Airc shows a QR
+  code, the sheet now says that passkeys saved in Apple Passwords on this Mac can't be used in Airc yet, because Airc
+  is waiting for Apple's approval. Scan the code with the device that has your passkey, or sign in another way.
+
+## Included from 0.1.73
 
 - **Pages on the Safari engine load again if their process stops mid-load.** When a page's process stops while the
   page is still loading (for example after a graphics hang), Airc now opens that page again, once, instead of leaving
@@ -1086,3 +1098,5 @@ Source: `18c835f210053e2d3d9d21a104be32b31c4ecfc2`. Build: `202611300106`. Chann
 Source: `2e25405ccd1d9e88624c70a9b9791cfa19885d2c`. Build: `202611300551`. Channel: stable. Engine: official.
 
 Source: `d130865b9973ff9c9cea2c23f15d43284818e6f7`. Build: `202611301058`. Channel: stable. Engine: official.
+
+Source: `d93cbdb9ef89c52eded55c0e2aedbe8cd43b11bd`. Build: `202612010042`. Channel: stable. Engine: official.

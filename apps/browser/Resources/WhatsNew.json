@@ -2,6 +2,29 @@
   "schema": 1,
   "releases": [
     {
+      "version": "0.1.74",
+      "highlights": [
+        {
+          "title": "No blank flash on links",
+          "lead": "Pages no longer flash empty when the Airc Agent follows a link",
+          "detail": "With the Chromium engine, the Airc Agent's page keeps showing the old page until the next site has drawn, so following a link never flashes an empty frame.",
+          "icon": "rectangle.on.rectangle"
+        },
+        {
+          "title": "Full screen ends cleanly",
+          "lead": "Full screen always ends when you switch tabs",
+          "detail": "With the Safari engine, switching tabs while a video leaves full screen no longer leaves it stuck: the page comes back in the browser window.",
+          "icon": "arrow.down.right.and.arrow.up.left"
+        },
+        {
+          "title": "Passkey QR code says why",
+          "lead": "The passkey QR code says why",
+          "detail": "With the Chromium engine, the passkey QR code sheet now explains that passkeys in Apple Passwords on this Mac can't be used in Airc yet, while Airc waits for Apple's approval.",
+          "icon": "qrcode"
+        }
+      ]
+    },
+    {
       "version": "0.1.73",
       "highlights": [
         {
