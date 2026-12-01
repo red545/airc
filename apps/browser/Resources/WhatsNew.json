@@ -2,6 +2,17 @@
   "schema": 1,
   "releases": [
     {
+      "version": "0.1.76",
+      "highlights": [
+        {
+          "title": "Opens faster",
+          "lead": "Airc opens faster, and ⌘T right after opening no longer waits",
+          "detail": "Airc shows its window and takes your typing sooner after launch, and ⌘T right after opening no longer waits.",
+          "icon": "bolt"
+        }
+      ]
+    },
+    {
       "version": "0.1.75",
       "highlights": [
         {
