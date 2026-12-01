@@ -1098,5 +1098,3 @@ Source: `18c835f210053e2d3d9d21a104be32b31c4ecfc2`. Build: `202611300106`. Chann
 Source: `2e25405ccd1d9e88624c70a9b9791cfa19885d2c`. Build: `202611300551`. Channel: stable. Engine: official.
 
 Source: `d130865b9973ff9c9cea2c23f15d43284818e6f7`. Build: `202611301058`. Channel: stable. Engine: official.
-
-Source: `d93cbdb9ef89c52eded55c0e2aedbe8cd43b11bd`. Build: `202612010042`. Channel: stable. Engine: official.
