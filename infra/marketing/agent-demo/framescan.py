@@ -14,9 +14,7 @@ Exit 0 = clean, 1 = flagged frames (listed with their exact pts, so post.py's DR
 """
 import argparse, json, os, re, subprocess, sys
 
-import aidemo_tools  # noqa: E402
-
-FF = aidemo_tools.ffmpeg()
+FF = os.environ.get("AIDEMO_FFMPEG", os.path.expanduser("~/arcfork/artifacts/aidemo/tools/ffmpeg"))
 W, H = 160, 180
 
 ap = argparse.ArgumentParser()
@@ -34,7 +32,7 @@ a = ap.parse_args()
 
 pre = f"crop={a.crop}," if a.crop else ""
 vf = pre + f"crop=iw*0.53:ih*0.94:iw*0.17:ih*0.03,scale={W}:{H}:flags=area,format=gray,showinfo"
-p = subprocess.run([FF, "-nostdin", "-i", a.video, "-vf", vf, "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "gray", "-"],
+p = subprocess.run([FF, "-nostdin", "-i", a.video, "-vf", vf, "-vsync", "passthrough", "-f", "rawvideo", "-pix_fmt", "gray", "-"],
                    capture_output=True)
 if p.returncode != 0:
     print(p.stderr.decode()[-2000:])

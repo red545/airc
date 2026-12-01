@@ -17,9 +17,7 @@ import argparse, json, os, re, shutil, subprocess, sys, tempfile, unicodedata
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-import aidemo_tools  # noqa: E402
-
-FF = aidemo_tools.ffmpeg()
+FF = os.environ.get("AIDEMO_FFMPEG", os.path.expanduser("~/arcfork/artifacts/aidemo/tools/ffmpeg"))
 ap = argparse.ArgumentParser()
 ap.add_argument("take")
 ap.add_argument("out")

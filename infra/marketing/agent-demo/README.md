@@ -51,4 +51,4 @@ with `--publish-only` after a `--no-publish --keep` run, or a plain run.
 - `retake.sh`: the whole run (options: `--no-publish`, `--keep`, `--skip-build`, `--work`, `--takes`, `--publish-only <cut dir>`).
 - `record.sh`: one take on the build Mac (strict UI lock, real input, exact-PID watchdog).
 - `framescan.py`, `check.py`, `ocr.swift`: the checks. `post.py`: cuts, captions, chapters, crops, `site.json`.
-- Tools (Linux): ffmpeg with libass + Inter 4.1 in `~/arcfork/tools/aidemo` (`AIDEMO_TOOLS`, or `AIDEMO_FFMPEG` / `AIDEMO_FONTS`), never under `artifacts/` (a disk cleanup deleted the old `artifacts/aidemo/tools` on 2026-12-01). `aidemo_tools.py` finds and checks them (retake.sh runs it before the build; post.py, check.py and framescan.py stop with a clear message if one is missing); `tools-setup.sh` recreates the folder from the official releases.
+- Needs the static ffmpeg and Inter fonts under `~/arcfork/artifacts/aidemo/tools` (or `AIDEMO_FFMPEG`, `AIDEMO_FONTS`).

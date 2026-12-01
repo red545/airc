@@ -1036,5 +1036,11 @@
     "detail": "Airc now does its background launch work after the window is ready, so you can start typing sooner, especially with the Chromium engine.",
     "action": "none",
     "image": null
+  },
+  "Airc opens faster, and ⌘T right after opening no longer waits": {
+    "title": "Opens faster",
+    "detail": "Airc shows its window and takes your typing sooner after launch, and ⌘T right after opening no longer waits.",
+    "action": "none",
+    "image": null
   }
 }

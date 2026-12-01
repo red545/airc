@@ -18,10 +18,10 @@ Usage: post.py <take dir> <out dir> [--rev <cut> --version <x.y.z>]
 import argparse, json, os, shutil, subprocess
 from pathlib import Path
 
-import aidemo_tools  # ~/arcfork/tools/aidemo; stops with a clear message if ffmpeg or Inter is missing
-
-FF = aidemo_tools.ffmpeg(("ass",))
-FONTS = aidemo_tools.fonts()
+FF = os.environ.get("AIDEMO_FFMPEG") or next(
+    (c for c in (os.path.expanduser("~/arcfork/artifacts/aidemo/tools/ffmpeg"), shutil.which("ffmpeg")) if c and os.path.exists(c)),
+    "ffmpeg")
+FONTS = os.environ.get("AIDEMO_FONTS", os.path.expanduser("~/arcfork/artifacts/aidemo/tools/inter/extras/ttf"))
 CAP_ASK = os.environ.get("CAP_ASK", "⌘T, then Ask")
 
 ap = argparse.ArgumentParser()
