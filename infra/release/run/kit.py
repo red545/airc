@@ -50,6 +50,8 @@ DEFAULTS = {
     # Headline checks the planner leaves in the tail that this release's brief wants in the gate.
     'gate_force': [], 'gate_need': [], 'gate_add': [],
     'aidemo': '--if-changed',
+    # engine_mode new: the new framework's UUID when known (the engine agent's REPORT); mic-first and run-gate assert it.
+    'expect_engine_uuid': '',
 }
 
 
@@ -148,7 +150,7 @@ def values(kit: dict) -> dict:
     v = dict(kit['paths'])
     for k in ('agent', 'prev_agent', 'version', 'prev_version', 'prev_build', 'prev_revision', 'prev_cut',
               'engine_ready', 'engine_uuid', 'prev_engine_uuid', 'engine_mode', 'chromium', 'notes_basis', 'driver_sha',
-              'gate_basis', 'prepare_fast_gate_sha256', 'fast_gate_runner_sha256', 'aidemo'):
+              'gate_basis', 'prepare_fast_gate_sha256', 'fast_gate_runner_sha256', 'aidemo', 'expect_engine_uuid'):
         v[k.upper()] = str(kit.get(k, ''))
     for k in ('prev_revision', 'prev_cut', 'engine_ready', 'notes_basis'):
         v[k.upper() + '8'] = str(kit.get(k, ''))[:8]
@@ -362,6 +364,7 @@ def preflight(a) -> int:
                f'test -x tools/sparkle/bin/BinaryDelta && echo sparkle; '
                f'test -d updates-cache/public/{kit["prev_build"]}/Airc.app && echo prev-build; '
                "test -f 'chromium/src/out/AircOfficial/Airc Framework.framework/Airc Framework' && echo engine; "
+               "dwarfdump --uuid 'chromium/src/out/AircOfficial/Airc Framework.framework/Airc Framework' | awk '{print \"uuid \" $2}'; "
                "df -g /System/Volumes/Data | tail -1 | awk '{print \"free \" $4}'")
         r = subprocess.run(['ssh', '-n', '-o', 'ConnectTimeout=20', 'buildmac', cmd], capture_output=True, text=True)
         o = r.stdout.split()
@@ -371,6 +374,14 @@ def preflight(a) -> int:
             P.check('sparkle' in o, 'buildmac tools/sparkle BinaryDelta')
             P.check('prev-build' in o, f'buildmac updates-cache/public/{kit["prev_build"]} (delta base, timing baseline)')
             P.check('engine' in o, 'buildmac out/AircOfficial framework')
+            uuid = o[o.index('uuid') + 1] if 'uuid' in o else ''
+            if kit['engine_mode'] == 'unchanged':
+                P.check(uuid == kit['engine_uuid'], f'buildmac engine UUID {uuid[:8]} = the unchanged {kit["engine_uuid"][:8]}')
+            else:
+                P.check(uuid != kit['prev_engine_uuid'], f'buildmac engine UUID {uuid[:8]} is new (not {kit["prev_engine_uuid"][:8]})')
+                exp = kit.get('expect_engine_uuid', '')
+                P.check(not exp or uuid == exp, f'buildmac engine UUID {uuid[:8]} = expect_engine_uuid {exp[:8] or "(unset)"}',
+                        warn=not exp)
             free = int(o[o.index('free') + 1]) if 'free' in o else 0
             P.check(free >= 18, f'buildmac free disk {free} GiB (>= 18 to start a build)', warn=True)
     print(f'preflight: {"OK" if not P.fails else "FAIL"} ({len(P.fails)} fail, {len(P.warns)} warn)')

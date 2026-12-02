@@ -3,7 +3,11 @@ set -euo pipefail
 cd @@OUT@@
 bash queue-build.sh < /dev/null
 echo "$(date -u +%FT%TZ) test build done" >> pipeline.log
-# release088: engine unchanged (@@ENGINE_UUID8@@, as 0.1.75): no mic-first step (that was 0.1.75's new-engine first launch).
+# kit (release082/release086 rule): a NEW engine's fresh Chromium bundle has micprompt as its FIRST launch, without fake
+# devices, before the fast gate (mic-first.sh; 0 macOS prompts). An unchanged engine skips it.
+if [[ @@ENGINE_MODE@@ == new ]]; then
+  bash mic-first.sh < /dev/null || { echo "$(date -u +%FT%TZ) mic-first STOP" >> pipeline.log; exit 1; }
+fi
 python3 run-gate.py dev001 < /dev/null > gate-dev001-driver.log 2>&1 || { echo "$(date -u +%FT%TZ) dev001 runner rc $?" >> pipeline.log; }
 python3 gate-verdict.py gate-development/dev001 > gate-dev001-verdict.log 2>&1 || true
 grep -q '"verdict": "GO"' gate-development/dev001/verdict.json || { echo "$(date -u +%FT%TZ) dev001 STOP" >> pipeline.log; exit 1; }

@@ -1,7 +1,8 @@
 #!/bin/bash
 # release088 (buildmac): AircHost bundles for the Safe Storage guard checks, as safestorage's bm.sh "host" step built them:
-# host-new on out/AircOfficial (the cut's official engine042, @@ENGINE_READY8@@, UUID @@ENGINE_UUID8@@), host-old on published 0.1.75's framework
-# (0.1.75 = the same official engine042, UUID @@ENGINE_UUID8@@; 0.1.76 ships it unchanged) for chromeaccept's Safe Storage case (old writes, new reads).
+# host-new on out/AircOfficial (the cut's engine @@ENGINE_READY8@@, UUID @@ENGINE_UUID@@), host-old on the published
+# @@PREV_VERSION@@'s framework (UUID @@PREV_ENGINE_UUID@@; the same engine when engine_mode is unchanged) for chromeaccept's
+# Safe Storage case (old writes, new reads).
 set -euo pipefail
 exec < /dev/null
 w=$HOME/arcfork/work/@@AGENT@@-guard; x=$HOME/arcfork/work/@@AGENT@@
