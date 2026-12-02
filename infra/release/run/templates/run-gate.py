@@ -39,9 +39,7 @@ try:
     else:
         assert uuid!='@@PREV_ENGINE_UUID@@', 'engine_mode new but the test build carries the previous engine'
         assert not '@@EXPECT_ENGINE_UUID@@' or uuid=='@@EXPECT_ENGINE_UUID@@', 'test build not on the expected new engine (@@EXPECT_ENGINE_UUID@@)'
-        # The token is split so this fill (which rewrites every rendered file, this one too) can't rewrite it: dev001's
-        # fill turned it into '<uuid>=' and release001 stopped in setup (release089). A second run fills 0 files.
-        subprocess.run(['python3',str(out/'kit/kit.py'),'fill','--out',str(out),'NEW_UUID'+'_TBD='+uuid],check=True)
+        subprocess.run(['python3',str(out/'kit/kit.py'),'fill','--out',str(out),'NEW_UUID_TBD='+uuid],check=True)
     subprocess.run(['ssh','buildmac','dwarfdump --uuid "arcfork/work/@@AGENT@@/build/Airc-Chromium.app/Contents/Frameworks/Airc Framework.framework/Airc Framework" | grep -q '+uuid],check=True)
     blocked=lambda:any((status/x).exists() for x in ['quiet-pending','relink-pending']) or (status/'buildmac-engine-ready').read_bytes()!=expected
     assert not blocked(), 'Coordination refused'

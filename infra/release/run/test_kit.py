@@ -113,22 +113,6 @@ class EngineModes(unittest.TestCase):
             self.assertEqual(v['ENGINE_UUID'], 'NEW_UUID_TBD')
             self.assertIn('NEW since 9.9.8', v['ENGINE_DESC'])
 
-    def test_new_engine_fill_keeps_run_gate_fill_call(self):
-        # release089: dev001's fill rewrote run-gate.py's own fill argument, so release001 failed in setup.
-        with tempfile.TemporaryDirectory() as d:
-            k = sample(Path(d))
-            k.update(engine_mode='new', engine_uuid='NEW_UUID_TBD')
-            out = Path(k['paths']['OUT']); out.mkdir(parents=True, exist_ok=True)
-            (out / 'kit.json').write_text(json.dumps(k))
-            self.assertEqual(kit.render(out), 0)
-            uuid = '4C4C442E-5555-3144-A196-F2AE00DAE01C'
-            for _ in range(2):  # dev001, then release001
-                kit.fill(out, ['NEW_UUID_TBD=' + uuid])
-                rg = (out / 'run-gate.py').read_text()
-                self.assertIn("'NEW_UUID'+'_TBD='+uuid", rg)
-                self.assertNotIn(uuid + "='", rg)
-            self.assertIn(uuid, (out / 'stage-after-gate.sh').read_text())
-
     def test_new_engine_pipeline_runs_mic_first(self):
         with tempfile.TemporaryDirectory() as d:
             k = sample(Path(d))

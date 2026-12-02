@@ -1042,5 +1042,17 @@
     "detail": "Airc shows its window and takes your typing sooner after launch, and ⌘T right after opening no longer waits.",
     "action": "none",
     "image": null
+  },
+  "Security update: Chromium 156.0.8078.129 with Google's latest security fixes": {
+    "title": "Chromium security update",
+    "detail": "Airc's Chromium engine is now 156.0.8078.129, with Chrome's latest security fixes. Nothing to do: this update installs it.",
+    "action": "none",
+    "image": null
+  },
+  "Smoother tab switches with the Chromium engine": {
+    "title": "Smoother tab switches",
+    "detail": "With the Chromium engine, switching tabs no longer sometimes takes an extra frame: the page you leave now hides after the new one is on screen.",
+    "action": "none",
+    "image": null
   }
 }
