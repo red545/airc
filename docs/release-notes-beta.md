@@ -1,15 +1,23 @@
-# Airc 0.1.76 public beta
+# Airc 0.1.77 public beta
 
-Airc is an Arc-style browser with a native macOS interface on Chromium 156.0.8078.109.
-This update makes Airc open faster. It includes everything from 0.1.75. The release manifest records the exact build,
-source and checksums.
+Airc is an Arc-style browser with a native macOS interface on Chromium 156.0.8078.129.
+This update brings Chromium 156.0.8078.129 with Google's latest security fixes. It includes everything from 0.1.76.
+The release manifest records the exact build, source and checksums.
 
 - **Mac:** Apple silicon only, macOS 14 or later. Tested on macOS 26.
 - **Installing:** open the signed, notarized DMG and drag Airc to Applications.
 - **Updates:** Stable checks automatically. Choose Nightly in Settings → General to try newer builds.
   Switching back never downgrades your data.
 
-## New since 0.1.75
+## New since 0.1.76
+
+- **Security update: Chromium 156.0.8078.129 with Google's latest security fixes.** Airc's Chromium engine moves from
+  156.0.8078.109 to 156.0.8078.129, Chrome's Extended Stable update of 1 December 2026. It includes fixes for many
+  security issues, some of them rated critical. Nothing to do: the update installs it.
+- **Smoother tab switches with the Chromium engine.** When you switch tabs, the page you leave now hides right after
+  the new page is on screen, so a switch no longer sometimes takes an extra frame.
+
+## Included from 0.1.76
 
 - **Airc opens faster, and ⌘T right after opening no longer waits.** Airc shows its window and takes your typing
   sooner after launch, with both engines. Opening the Command Bar right after launch used to wait a moment while Airc
@@ -1117,3 +1125,5 @@ Source: `d93cbdb9ef89c52eded55c0e2aedbe8cd43b11bd`. Build: `202612010042`. Chann
 Source: `ec2603ae70ec069b2549cd81e29ce0b7446854cc`. Build: `202612010635`. Channel: stable. Engine: official.
 
 Source: `7354a54ad068ff1a3e08e3c9b85a95463a5aeb55`. Build: `202612011816`. Channel: stable. Engine: official.
+
+Source: `1063f30a3cff7043007e369786de4eba8364bcc5`. Build: `202612020415`. Channel: stable. Engine: official.

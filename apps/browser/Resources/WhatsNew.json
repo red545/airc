@@ -2,6 +2,23 @@
   "schema": 1,
   "releases": [
     {
+      "version": "0.1.77",
+      "highlights": [
+        {
+          "title": "Chromium security update",
+          "lead": "Security update: Chromium 156.0.8078.129 with Google's latest security fixes",
+          "detail": "Airc's Chromium engine is now 156.0.8078.129, with Chrome's latest security fixes. Nothing to do: this update installs it.",
+          "icon": "lock.shield"
+        },
+        {
+          "title": "Smoother tab switches",
+          "lead": "Smoother tab switches with the Chromium engine",
+          "detail": "With the Chromium engine, switching tabs no longer sometimes takes an extra frame: the page you leave now hides after the new one is on screen.",
+          "icon": "square.on.square"
+        }
+      ]
+    },
+    {
       "version": "0.1.76",
       "highlights": [
         {
