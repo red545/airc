@@ -243,7 +243,11 @@ static NSString* Flag(NSString* key) {
 - (void)quit:(id)sender { [AircEngine.sharedEngine quit]; }
 - (void)tabDidChangeURL:(AircTab*)tab {
   NSMutableDictionary* saved = [NSMutableDictionary dictionary];
-  for (AircTab* item in self.tabs) saved[item.profile.name] = item.url;
+  for (AircTab* item in self.tabs) {
+    // A navigation callback can arrive during finish: after a profile was cleared (engine042).
+    if (item.profile.name.length == 0 || item.url == nil) continue;
+    saved[item.profile.name] = item.url;
+  }
   [saved writeToFile:[self.dataDirectory stringByAppendingPathComponent:@"spike-tabs.plist"] atomically:YES];
 }
 - (void)smokeWhenReady:(int)attempt {

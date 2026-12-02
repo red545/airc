@@ -97,14 +97,20 @@ std::string TestGateRefusal() {
   if (!BrowserProcess()) {
     return "not the browser process";
   }
-  if (SignedForDistribution()) {
-    return "signed for distribution";
-  }
+  // Cheap checks first: every ordinary launch takes this decision on the main
+  // thread (PreSandboxStartup), and a person's launch never has the mock
+  // keychain, so it never pays for the signature check below. That check
+  // evaluates the Developer ID certificate chain (SecCodeCheckValidity and
+  // trust): 20-40 ms before the first window in signed builds (launchgap,
+  // 2026-11-30). Every condition still has to hold for a test instance.
   if (!CommandLine().HasSwitch(os_crypt::switches::kUseMockKeychain)) {
     return "not on the mock keychain";
   }
   if (!UserDataDirIsScratch()) {
     return "--user-data-dir isn't the scratch data dir's Chromium folder";
+  }
+  if (SignedForDistribution()) {
+    return "signed for distribution";
   }
   return std::string();
 }
