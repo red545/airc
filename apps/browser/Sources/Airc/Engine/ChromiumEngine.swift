@@ -426,6 +426,7 @@ final class ChromiumWindow: NSObject, EngineWindow, AircWindowDelegate {
               panes.allSatisfy({ $0.host.window === window }) else {
             throw EngineHostingError.rejected("invalidPanes")
         }
+        settlePendingHides()
         for tab in wrappedTabs.values where !tabs.contains(where: { $0 === tab }) {
             tab.core.setPageVisible(false)
         }
@@ -446,6 +447,7 @@ final class ChromiumWindow: NSObject, EngineWindow, AircWindowDelegate {
         guard let tab = tab as? ChromiumTab, let profile = profile as? ChromiumProfile else {
             throw EngineHostingError.rejected("wrongEngine")
         }
+        settlePendingHides()
         if let error = core.moveTab(tab.core, profile: profile.core, to: host) {
             throw EngineHostingError.rejected(error)
         }
@@ -477,14 +479,75 @@ final class ChromiumWindow: NSObject, EngineWindow, AircWindowDelegate {
         hostView.subviews.filter { $0.identifier?.rawValue == "failedChromiumPage" }.forEach { $0.removeFromSuperview() }
         guard let tab = tab as? ChromiumTab, tab.owner === self, !tab.isClosed else { return }
         // Returning to normal presentation hides every other pane/overlay.
-        wrappedTabs.values.filter { $0 !== tab }.forEach { $0.core.setPageVisible(false) }
+        if Self.defersPageHide {
+            // spaceframes: the page leaving is hidden by its layer in this frame; its engine hide (NSView hidden →
+            // WebContents WasHidden, 1.5–4 ms with the compositor's round trip) runs once this frame is committed.
+            cancelPendingHide(tab)
+            for other in wrappedTabs.values where other !== tab {
+                if other.core.pageVisible, !other.core.view.isHidden, let layer = other.core.view.layer {
+                    layer.isHidden = true
+                    pendingHides[ObjectIdentifier(other)] = other
+                } else if pendingHides[ObjectIdentifier(other)] == nil {
+                    other.core.setPageVisible(false)
+                }
+            }
+            if !pendingHides.isEmpty { hideAfterFrame() }
+        } else {
+            wrappedTabs.values.filter { $0 !== tab }.forEach { $0.core.setPageVisible(false) }
+        }
         selected = tab
         core.activate(tab.core)
         tab.core.attach(to: hostView)
         devToolsDock.watch()
         // Do not steal first responder from the command bar. UI calls focus() explicitly.
     }
+    /// Pages whose layer is hidden in this frame and whose engine hide waits for the commit (`activateChromiumTab`).
+    private var pendingHides: [ObjectIdentifier: ChromiumTab] = [:]
+    private var hideObserver: CFRunLoopObserver?
+
+    /// Test builds can hide the page leaving before the commit, as before spaceframes
+    /// (`AIRC_SPACEFRAMES_HIDE_BASELINE=1`), to compare in one binary.
+    static let defersPageHide: Bool = {
+        #if AIRC_TESTING
+        return ProcessInfo.processInfo.environment["AIRC_SPACEFRAMES_HIDE_BASELINE"] != "1"
+        #else
+        return true
+        #endif
+    }()
+
+    /// After Core Animation's before-waiting commit (order 2000000) in this turn, before any further event.
+    private func hideAfterFrame() {
+        guard hideObserver == nil else { return }
+        let o = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, false, CFIndex.max) { [weak self] _, _ in
+            self?.hideObserver = nil
+            self?.settlePendingHides()
+        }
+        hideObserver = o
+        CFRunLoopAddObserver(CFRunLoopGetMain(), o, .commonModes)
+    }
+
+    /// Runs the waiting engine hides now. Every other visibility path calls this first, so a page is never left
+    /// with only its layer hidden.
+    func settlePendingHides() {
+        guard !pendingHides.isEmpty else { return }
+        let tabs = pendingHides.values
+        pendingHides = [:]
+        for t in tabs {
+            // AppKit keeps a hidden view's layer hidden and shows it again with the view. A page shown again
+            // meanwhile left this list then (`cancelPendingHide`); the selected page is never hidden here.
+            guard !t.isClosed, t !== selected else { t.core.view.layer?.isHidden = false; continue }
+            t.core.setPageVisible(false)
+        }
+    }
+
+    /// `tab` is shown again before its hide ran: it keeps its engine visibility and gets its layer back.
+    private func cancelPendingHide(_ tab: ChromiumTab) {
+        guard pendingHides.removeValue(forKey: ObjectIdentifier(tab)) != nil else { return }
+        tab.core.view.layer?.isHidden = false
+    }
+
     func deactivateChromium() {
+        settlePendingHides()
         core.closeActionPopup()
         wrappedTabs.values.forEach { $0.core.setPageVisible(false) }
         core.activeProfile = nil
@@ -493,6 +556,7 @@ final class ChromiumWindow: NSObject, EngineWindow, AircWindowDelegate {
     }
     /// Hides every Chromium page but keeps the active profile (a WebKit page is shown).
     func hideChromiumPages() {
+        settlePendingHides()
         core.closeActionPopup()
         wrappedTabs.values.forEach { $0.core.setPageVisible(false) }
         selected = nil
