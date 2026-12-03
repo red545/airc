@@ -47,6 +47,17 @@ at promotion time and retains four items per channel. Dev only accepts dev. Prom
 higher build number after smoke tests and normally one day of owner use; expedite
 actively exploited security fixes. Do not rename or mutate published artifacts.
 
+## Signature policy for public channels
+
+Every build published on a public channel (Stable and Nightly) is Developer ID signed and notarized. Sparkle then
+checks two independent signatures on each update: the EdDSA (Ed25519) signature over the archive and the Developer ID
+code signature of the new app. Ed25519 alone is never the only check for people who use Airc. Ad-hoc builds stay on
+test and dev feeds, where Ed25519 is the only check (`UpdateWarmupRunner.swift`). Release agents stop and ask the lead
+if a public build would ship without Developer ID.
+
+When Sparkle supports post-quantum or hybrid update signatures, rotate the key in a release signed with both keys while
+the old key is still trusted, and turn on appcast feed signing in the same release.
+
 ## Tools and EdDSA keys
 
 Run `scripts/release/setup-sparkle.sh` to download official Sparkle 2.10.1 into
