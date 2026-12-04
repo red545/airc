@@ -30,7 +30,7 @@ With **Sync settings** on, a setting you change on one Mac changes on your other
 | Appearance | Airc's appearance (Auto, Light or Dark), the theme new Spaces start with, translucency, the app icon, sounds and haptics, tab previews, Site Previews, the Send Feedback button, the Space header, the sidebar's side |
 | Command Bar and search | Search suggestions, each profile's search engine and its suggestions, each profile's Site Searches (and which one is the default), Ask AI in the Command Bar, Instant Links |
 | Shortcuts | Your shortcut changes, and the ⌘1–9 and ⌥ sidebar choices |
-| Links | Air Traffic Control rules, where links from other apps open, Little Airc (its shortcut, looking up the selection, ⌥⌘-click, when Little Airc windows go to the Archive), Peek, Shared Quotes, dragging the window from the top of pages, picture in picture and its site choices |
+| Links | Air Traffic Control rules, where links from other apps open (by default, per app, and for local links), Little Airc (its shortcut, looking up the selection, ⌥⌘-click, when Little Airc windows go to the Archive, making it a tab when you enlarge it), Peek, Shared Quotes, dragging the window from the top of pages, picture in picture and its site choices |
 | Archive | Each profile's "Archive tabs after" |
 | AI | Tidy tab titles, Ask on Page, link previews and their never-list, Tidy downloads and Rename automatically |
 | General | When Airc starts, restarting to update by itself, what you see after an update, which app New Note uses |

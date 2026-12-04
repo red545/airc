@@ -75,6 +75,7 @@ public enum SyncSettings {
         "app.shortcuts", "app.sidebarNavigation",
         // Links, Little Airc and Peek
         "app.linkRules", "app.externalLinks", "app.littleArcGlobal", "app.peekEnabled", "app.sharedQuotes",
+        "app.appLinkRoutes", "app.localLinks", "app.littleArcExpandsOnEnlarge",
         "app.dragsWindowFromPageTop", "app.pipAutomatic", "app.pipSites",
         // Archive
         "profile.archiveAfter@",
@@ -92,7 +93,7 @@ public enum SyncSettings {
         "app.backupFolder", "app.librarySources", "app.developerAutomatic", "app.developerSites", "app.appleEventsJavaScript",
         "app.unloadAfterMinutes", "app.keepChatSitesLoaded", "app.pinnedExtensions", "app.littleArcProfiles",
         "app.defaultBrowser", "app.calendar", "app.sidebarItems", "app.dismissedSignIn", "app.memberName",
-        "app.onboardingStartedAt", "app.onboardingCompletedAt", "app.showWhatsNewAfterUpdates",
+        "app.onboardingStartedAt", "app.onboardingCompletedAt", "app.showWhatsNewAfterUpdates", "app.recentLinkSources",
     ]
 
     /// Whether `key` is on the allowlist (and well formed).

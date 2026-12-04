@@ -455,12 +455,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         DispatchQueue.main.async(execute: decide)
     }
 
-    /// Whether `routeExternal` sends this link to Little Airc (no rule's Space, Settings → Links says Little Airc).
+    /// Whether `routeExternal` sends this link to Little Airc (no rule's Space, and Settings → Links says Little Airc for
+    /// its app, its local address or by default).
     func routesToLittleArc(_ url: URL) -> Bool {
         guard ["http", "https"].contains(url.scheme?.lowercased() ?? ""), !BoostSharing.accepts(url) else { return false }
-        return settings.values.externalLinks == .littleArc
+        return externalTarget(for: url, source: peekTrace(for: url)?.source).target == .littleArc
             && LinkRouting.space(for: url, rules: settings.values.linkRules, existingSpaces: Set(store.state.spaces.keys)) == nil
     }
+
+    /// littleflow: Little Airc or the main window for a link from `source` (a bundle ID) that no rule sent to a Space.
+    func externalTarget(for url: URL, source: String?) -> (target: ExternalLinkTarget, reason: ExternalLinkReason) {
+        let v = settings.values
+        return LinkRouting.externalTarget(for: url, sourceBundleID: source, defaultTarget: v.externalLinks,
+                                          appRoutes: v.appLinkRoutes, localTarget: v.localLinks)
+    }
+
+    /// littleflow: the apps that sent links lately, for Settings › Links › Add App. Only real bundle IDs, never Airc's.
+    private func noteLinkSource(_ source: String?) {
+        guard let id = source, id.contains("."), !id.hasPrefix("pid "), id != Bundle.main.bundleIdentifier,
+              settings.values.recentLinkSources.first != id else { return }
+        var list = settings.values.recentLinkSources.filter { $0 != id }
+        list.insert(id, at: 0)
+        settings.values.recentLinkSources = Array(list.prefix(8))
+    }
+
+    /// The trace of a link from another app. The engine may hand back the link a little normalized ("http://host" as
+    /// "http://host/"), so an exact match is tried first, then the normalized form.
+    private func traceKey(for url: URL) -> String? {
+        let raw = url.absoluteString
+        if linkTraces[raw] != nil { return raw }
+        let n = Self.traceNormalized(raw)
+        return linkTraces.keys.first { Self.traceNormalized($0) == n }
+    }
+    private static func traceNormalized(_ s: String) -> String {
+        guard var c = URLComponents(string: s) else { return s }
+        c.scheme = c.scheme?.lowercased()
+        c.host = c.host?.lowercased()
+        if c.path.isEmpty { c.path = "/" }
+        return c.string ?? s
+    }
+    private func peekTrace(for url: URL) -> LinkTrace? { traceKey(for: url).flatMap { linkTraces[$0] } }
+    private func takeTrace(for url: URL) -> LinkTrace? { traceKey(for: url).flatMap { linkTraces.removeValue(forKey: $0) } }
 
     /// linklaunch: launched for links that open in Little Airc. The store, profiles and session are ready, but no browser
     /// window is made or ordered in; the session's windows come back when the person asks for one: the Dock
@@ -621,6 +656,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             linkTraces[url.absoluteString] = LinkTrace(source: source, activeAtReceipt: NSApp.isActive, front: senderState,
                                                        via: windowSession.browserReady ? "the app" : "the launch queue")
         }
+        noteLinkSource(source)
         // Before the first browser window (launching, onboarding). After it, a link with every window closed opens one
         // (routeExternal). A link whose profile isn't ready yet (launch) opens its window or tab at once; only its page
         // waits for the profile's blocking rules (WindowController.waitingForProfile, LittleArcController.waitingURL).
@@ -728,17 +764,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             BoostSharing.open(url, on: c.window)
             return
         }
-        let trace = linkTraces.removeValue(forKey: url.absoluteString)
+        let trace = takeTrace(for: url)
         // The full-screen app the link came from, if it was in full screen (every route takes it; Little Arc uses it).
         let fullScreenApp = LittleArcFullScreen.shared.takeLinkSource(for: url)
         let web = ["http", "https"].contains(url.scheme?.lowercased() ?? "")
         let rule = web ? LinkRouting.space(for: url, rules: settings.values.linkRules, existingSpaces: Set(store.state.spaces.keys)) : nil
-        if web, rule == nil, settings.values.externalLinks == .littleArc {
+        let choice = externalTarget(for: url, source: trace?.source)
+        let why = choice.reason == .app ? " (the app's choice)" : choice.reason == .local ? " (local address)" : ""
+        if web, rule == nil, choice.target == .littleArc {
             let open = { [weak self] in
                 guard let self else { return }
                 let l = self.openLittleArc(url: url, overFullScreenOf: fullScreenApp)
                 if let l, trace != nil { self.openedLittleArc = (l, Date()) }
-                self.logLink(url, trace, route: "Little Arc", window: l?.window, created: l != nil)
+                self.logLink(url, trace, route: "Little Arc" + why, window: l?.window, created: l != nil)
             }
             // A link that launched Airc (or one macOS switched away for): back to the full-screen app's Space first.
             // A link launch from an app that isn't in full screen: activated now, as Launch Services would have, so Little
@@ -762,7 +800,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         c.openExternal(url, inSpace: c.currentSpaceID)
         bringForward(c.window)
-        logLink(url, trace, route: web ? "a tab in the current Space" : "a tab (not a web link)", window: c.window, created: created)
+        logLink(url, trace, route: web ? "a tab in the current Space" + why : "a tab (not a web link)", window: c.window, created: created)
     }
 
     /// Links.log: the route, and half a second later where the key window is (a link that opened a window the person

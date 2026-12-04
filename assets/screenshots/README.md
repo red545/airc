@@ -131,6 +131,7 @@ profiles through Create Profile instead).
 | `settings-appearance-light.webp` | Settings: Appearance | Translucency, the default look of new Spaces and Show tab previews | 2026-11-10 | 202611100905 (909a26c) |
 | `settings-appearance-dark.webp` | Settings: Appearance, dark | The same page in dark mode | 2026-11-14 | 202611150013 (b517491c) |
 | `settings-links.webp` | Settings: Links | Air Traffic Control routes links leaving a site before Peek, and external links into Spaces | 2026-11-10 | 202611101039 (7de42be) |
+| `settings-links-apps.webp` | Settings: Links from other apps | Little Airc or the main window for links from other apps, per app (macOS Terminal and Mail) and for localhost links, and making Little Airc a tab when you enlarge it | 2026-12-04 | littleflow test build (f56cad55 + littleflow) |
 | `settings-privacy.webp` | Settings: Privacy | Anonymous usage data and crash reports, off with one switch | 2026-11-10 | 202611100905 (909a26c) |
 | `settings-privacy-events.webp` | See what Airc sends | The sheet listing every event Airc recorded, word for word | 2026-11-10 | 202611100905 (909a26c) |
 | `agents-watch.webp` | Follow along | The sidebar's Agents folder (one row for Claude's work: “Mailbox · filled a form”, Claude · Typing…) and Watch over the page: Claude typing in Mailbox's search field, outlined, with its caption, and “✦ Claude is using Airc” under the window's buttons (synthetic sites) | 2026-11-24 | test build (agentrows: one row per task) |

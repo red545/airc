@@ -136,6 +136,7 @@ final class SnapshotRunner {
         case "shortcuts": shortcutsScenario()
         case "shortcutremap": shortcutRemapScenario()
         case "littlearc": littleArcLinkScenario()
+        case "littleflow": littleFlowScenario()   // Little Airc off, per-app/local links, expand gestures (LittleFlowCheck.swift)
         case "littlearc-cold": littleArcColdStartScenario()
         case "littlearcstage": littleArcStageScenario()   // window lists bring Little Airc forward (LittleArcStageCheck.swift)
         case "linklaunch", "linklaunch-seed", "linklaunch-onboarding": linkLaunchScenario()   // LinkLaunchCheck.swift

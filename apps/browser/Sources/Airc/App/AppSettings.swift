@@ -55,6 +55,15 @@ final class AppSettings: ObservableObject {
         var linkRules: [LinkRule] = []
         var littleArcProfiles = LittleArcProfiles()
         var externalLinks: ExternalLinkTarget = .littleArc
+        /// littleflow: per-app choices (Little Airc or the main window) for links from other apps, ahead of `externalLinks`.
+        var appLinkRoutes: [AppLinkRoute] = []
+        /// littleflow: links to localhost, 127.0.0.1, *.local and the like: as other links (the default), or one place.
+        var localLinks: LocalLinkTarget = .asOthers
+        /// littleflow: bundle IDs of the apps that sent links lately, newest first (at most 8), offered by "Add App".
+        var recentLinkSources: [String] = []
+        /// littleflow: the green button, a double-click on the row, or dragging Little Airc almost as big as the screen
+        /// moves its page into the main window, as ⌘O does.
+        var littleArcExpandsOnEnlarge = true
         /// P06b: Little Arc from any app, looking up the selection, the archive interval (Browser/LittleArcGlobalActions.swift).
         var littleArcGlobal = LittleArcGlobalSettings()
         /// W07: Arc's "Allow window dragging from the top of webpages", on by default (Browser/PageDrag.swift).
@@ -171,6 +180,10 @@ final class AppSettings: ObservableObject {
             linkRules = (try? c.decodeIfPresent([LinkRule].self, forKey: .linkRules)) ?? []
             littleArcProfiles = (try? c.decodeIfPresent(LittleArcProfiles.self, forKey: .littleArcProfiles)) ?? LittleArcProfiles()
             externalLinks = (try? c.decodeIfPresent(ExternalLinkTarget.self, forKey: .externalLinks)) ?? d.externalLinks
+            appLinkRoutes = (try? c.decodeIfPresent([AppLinkRoute].self, forKey: .appLinkRoutes)) ?? []
+            localLinks = (try? c.decodeIfPresent(LocalLinkTarget.self, forKey: .localLinks)) ?? d.localLinks
+            recentLinkSources = (try? c.decodeIfPresent([String].self, forKey: .recentLinkSources)) ?? []
+            littleArcExpandsOnEnlarge = (try? c.decodeIfPresent(Bool.self, forKey: .littleArcExpandsOnEnlarge)) ?? d.littleArcExpandsOnEnlarge
             littleArcGlobal = (try? c.decodeIfPresent(LittleArcGlobalSettings.self, forKey: .littleArcGlobal)) ?? d.littleArcGlobal
             dragsWindowFromPageTop = (try? c.decodeIfPresent(Bool.self, forKey: .dragsWindowFromPageTop)) ?? d.dragsWindowFromPageTop
             showsSpaceHeaderOnSingleUnnamed = (try? c.decodeIfPresent(Bool.self, forKey: .showsSpaceHeaderOnSingleUnnamed)) ?? d.showsSpaceHeaderOnSingleUnnamed

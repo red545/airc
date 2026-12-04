@@ -24,6 +24,26 @@ clicked in stays as it is.
 - A Space of another profile says so: the page opens again there, signed in as that profile.
 - Under the Spaces are **Profile** (open the page in another profile) and **Copy Link** (⇧⌘C).
 
+## Making it bigger makes it a tab
+
+Asking Little Airc to be bigger moves its page into the main window, in the Space (and profile) on its Open in button,
+without reloading it. The window grows into the main window as it goes:
+
+- the green button at the top left, or **Window → Zoom**;
+- a double-click on its top row, when System Settings → Desktop & Dock says double-clicking a title bar zooms (the
+  default; "Minimize" minimizes it instead);
+- dragging its edge until it's almost as big as the screen. A hint says **Let go to open in** the Space; drag back
+  smaller to keep Little Airc.
+
+Turn it off with **Settings → Links → Make Little Airc a tab when you enlarge it**; the green button then zooms the
+window as before.
+
+## Turning Little Airc off for links
+
+**Settings → Links → Open links from other apps in → Main window** opens every link from another app as a new tab in
+your most recent Space instead. **⌥⌘N** and ⌥⌘-click still open Little Airc. You can also choose per app, and for local
+addresses such as `localhost` (see [Links](links.md)).
+
 ## From any app
 
 Turn on **Settings → Links → Little Airc → Open Little Airc when I press ⌥⌘N**, as in Arc. Then **⌥⌘N** opens a Little

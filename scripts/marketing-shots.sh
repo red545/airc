@@ -178,6 +178,7 @@ call-window|Call window|A resizable 800×600 call page (illustrated tiles, no ca
 settings-appearance-light|Settings: Appearance|Translucency, the default look of new Spaces and Show tab previews
 settings-appearance-dark|Settings: Appearance, dark|The same page in dark mode
 settings-links|Settings: Links|Air Traffic Control routes links leaving a site before Peek, and external links into Spaces
+settings-links-apps|Settings: Links from other apps|Little Airc or the main window for links from other apps, per app, and for localhost links
 settings-privacy|Settings: Privacy|Anonymous usage data and crash reports, off with one switch
 settings-privacy-events|See what Airc sends|The sheet listing every event Airc recorded, word for word
 agents-watch|Follow along|The sidebar'"'"'s Agents folder (one row for Claude'"'"'s work, working) and Watch over the page: Claude typing in Mailbox'"'"'s search field, outlined, with its caption (synthetic sites)

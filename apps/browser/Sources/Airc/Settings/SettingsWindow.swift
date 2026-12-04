@@ -4,6 +4,7 @@ import AircImport
 import AircKit
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Settings categories (SET-1, design §7 "Settings page").
 enum SettingsPage: String, CaseIterable, Identifiable {
@@ -528,14 +529,24 @@ private struct LinksPage: View {
                         Image(systemName: "checkmark.circle.fill").foregroundStyle(AircColor(0x2F9E62).color)
                     }
                 }
-                SettingsRow(title: "When no rule matches, open them in",
+                SettingsRow(title: "Open links from other apps in",
                             subtitle: model.settings.values.externalLinks == .littleArc
                                 ? "A Little Airc window in the profile remembered for the site, or your most recent Space’s profile. ⌘O moves it into the Space."
-                                : "A new tab in your most recent Space.") {
-                    AircPopUp(options: [("Little Airc", ExternalLinkTarget.littleArc), ("Most recent Space", .recentSpace)],
+                                : "The main window: a new tab in your most recent Space. Little Airc stays off for links.") {
+                    AircPopUp(options: [("Little Airc", ExternalLinkTarget.littleArc), ("Main window", .recentSpace)],
                               selection: model.settings.values.externalLinks, width: 170) { model.settings.values.externalLinks = $0 }
                 }
+                SettingsRow(title: "Local and development links",
+                            subtitle: "localhost, 127.0.0.1 and *.local, like the links a dev server or a terminal opens.") {
+                    AircPopUp(options: [("As other links", LocalLinkTarget.asOthers), ("Little Airc", .littleArc), ("Main window", .recentSpace)],
+                              selection: model.settings.values.localLinks, width: 170) { model.settings.values.localLinks = $0 }
+                }
+                AircToggleRow("Make Little Airc a tab when you enlarge it",
+                              subtitle: "The green button, a double-click on its top row, or dragging it almost as big as the screen moves the page into the main window.",
+                              isOn: Binding(get: { model.settings.values.littleArcExpandsOnEnlarge },
+                                            set: { model.settings.values.littleArcExpandsOnEnlarge = $0 }))
             }
+            AppLinkRoutesSection(model: model)
             LittleArcGlobalSettingsSection(settings: model.settings)
             SettingsSection(title: "Remembered profiles", help: "Little Airc remembers the profile you choose for each site. Air Traffic Control rules always win.") {
                 SettingsRow(title: "Little Airc", subtitle: "Sites remembered: \(model.settings.values.littleArcProfiles.domains.count)") {
@@ -583,6 +594,110 @@ private struct LinksPage: View {
     private func update(_ id: String, _ change: (inout LinkRule) -> Void) {
         guard let i = model.settings.values.linkRules.firstIndex(where: { $0.id == id }) else { return }
         change(&model.settings.values.linkRules[i])
+    }
+}
+
+// MARK: - Links from these apps (littleflow)
+
+/// Per-app choices for links from other apps: Little Airc or the main window, ahead of "Open links from other apps in".
+/// "Add App" offers the apps that sent links lately, then any app from the Applications folder.
+struct AppLinkRoutesSection: View {
+    @ObservedObject var model: SettingsModel
+    @Environment(\.aircTheme) var theme
+
+    private var routes: [AppLinkRoute] { model.settings.values.appLinkRoutes }
+
+    var body: some View {
+        SettingsSection(title: "Links from these apps",
+                        help: "Choose where links from one app open, like a terminal’s localhost links in the main window. Air Traffic Control rules still come first.") {
+            ForEach(routes) { route in routeRow(route) }
+            SettingsRow(title: routes.isEmpty ? "No apps yet" : "Another app",
+                        subtitle: routes.isEmpty ? "Like Terminal → Main window, Mail → Little Airc." : nil) {
+                Button("Add App") { AppLinkPicker.show(model: model) }.buttonStyle(.airc(.secondary))
+            }
+        }
+    }
+}
+
+extension AppLinkRoutesSection {
+    /// The app's icon and name, then Little Airc or Main window and the remove button.
+    func routeRow(_ route: AppLinkRoute) -> some View {
+        HStack(spacing: 10) {
+            Image(nsImage: AppLinkPicker.icon(for: route.bundleID)).resizable().frame(width: 20, height: 20)
+            Text(route.name).aircFont(AircFont.body).foregroundStyle(theme.surfaceText.color).lineLimit(1)
+            Spacer(minLength: 12)
+            AircPopUp(options: [("Little Airc", ExternalLinkTarget.littleArc), ("Main window", .recentSpace)],
+                      selection: route.target, width: 150) { t in
+                guard let i = model.settings.values.appLinkRoutes.firstIndex(where: { $0.bundleID == route.bundleID }) else { return }
+                model.settings.values.appLinkRoutes[i].target = t
+            }
+            Button { model.settings.values.appLinkRoutes.removeAll { $0.bundleID == route.bundleID } } label: { Image(systemName: "minus.circle") }
+                .buttonStyle(.airc(.plain)).accessibilityLabel("Remove \(route.name)")
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .frame(minHeight: 44)
+        .testAnchor("settings.appLink." + route.bundleID)
+    }
+}
+
+/// "Add App": a menu of the apps that sent links lately (not chosen yet), then Choose App… (the Applications folder).
+@MainActor
+enum AppLinkPicker {
+    static func appURL(_ bundleID: String) -> URL? { NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) }
+
+    static func name(for bundleID: String) -> String {
+        guard let url = appURL(bundleID) else { return bundleID }
+        return FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
+    }
+
+    static func icon(for bundleID: String) -> NSImage {
+        if let url = appURL(bundleID) { return NSWorkspace.shared.icon(forFile: url.path) }
+        return NSImage(systemSymbolName: "app", accessibilityDescription: nil) ?? NSImage()
+    }
+
+    /// The menu's apps: recent link senders that are installed and not chosen yet.
+    static func candidates(_ values: AppSettings.Values) -> [String] {
+        let chosen = Set(values.appLinkRoutes.map { $0.bundleID.lowercased() })
+        return values.recentLinkSources.filter { !chosen.contains($0.lowercased()) && appURL($0) != nil }
+    }
+
+    static func add(_ bundleID: String, name: String, model: SettingsModel) {
+        guard !model.settings.values.appLinkRoutes.contains(where: { $0.bundleID.lowercased() == bundleID.lowercased() }) else { return }
+        // A new app goes to the main window: the one choice that differs from the default (Little Airc).
+        let target: ExternalLinkTarget = model.settings.values.externalLinks == .littleArc ? .recentSpace : .littleArc
+        model.settings.values.appLinkRoutes.append(AppLinkRoute(bundleID: bundleID, name: name, target: target))
+    }
+
+    static func show(model: SettingsModel) {
+        let menu = NSMenu()
+        let recent = candidates(model.settings.values)
+        if !recent.isEmpty {
+            let header = NSMenuItem(title: "Sent links lately", action: nil, keyEquivalent: "")
+            header.isEnabled = false
+            menu.addItem(header)
+        }
+        for id in recent {
+            let title = name(for: id)
+            let item = menu.add(title) { add(id, name: title, model: model) }
+            let image = icon(for: id).copy() as? NSImage
+            image?.size = NSSize(width: 16, height: 16)
+            item.image = image
+        }
+        if !recent.isEmpty { menu.addItem(.separator()) }
+        menu.add("Choose App…") { choose(model: model) }
+        menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+    }
+
+    static func choose(model: SettingsModel) {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.allowedContentTypes = [.application]
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        panel.prompt = "Add"
+        guard panel.runModal() == .OK, let url = panel.url, let id = Bundle(url: url)?.bundleIdentifier else { return }
+        add(id, name: FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: ""), model: model)
     }
 }
 

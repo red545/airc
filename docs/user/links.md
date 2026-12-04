@@ -45,6 +45,19 @@ their own links.
 - **Settings → Links** decides where links from other apps open, and Air Traffic Control rules send a site's links to
   a Space.
 
+## Where links from other apps open
+
+In **Settings → Links**, in this order:
+
+1. **Air Traffic Control** rules: a matching link opens in the rule's Space.
+2. **Links from these apps**: choose **Little Airc** or **Main window** for one app, for example Terminal's or your
+   code editor's links in the main window and Mail's in Little Airc. **Add App** lists the apps that sent links lately,
+   and **Choose App…** any app in Applications.
+3. **Local and development links**: links to `localhost`, `127.0.0.1`, `[::1]` and `*.local`, like the ones a dev
+   server or a terminal opens. **As other links** (the default), **Little Airc** or **Main window**.
+4. **Open links from other apps in**: **Little Airc** (the default) or **Main window**, a new tab in your most recent
+   Space.
+
 ## Links that open another app
 
 A page can hand you to an app: a desktop app's sign-in ("You're signed in, return to the app"), a Zoom or Slack link,

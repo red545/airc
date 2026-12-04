@@ -68,7 +68,9 @@ final class LittleArcController: NSObject, NSWindowDelegate {
     private(set) var menusMade = 0
     private(set) weak var shownMenu: NSMenu?
 
-    private var store: SpacesStore? { app?.store }
+    var store: SpacesStore? { app?.store }
+    /// littleflow: the green button, Window › Zoom, a double-click on the row and live resizes (LittleArcExpand.swift).
+    let expandState = LittleArcExpandState()
     private var main: WindowController? { app?.controller }
 
     init(app: AppDelegate, url: URL?, spaceID: String, frame: NSRect, overFullScreen: Bool = false, deferPage: Bool = false) {
@@ -208,6 +210,7 @@ final class LittleArcController: NSObject, NSWindowDelegate {
         chip.onMenu = { [weak self] in self?.showChipMenu() }
         span?.step("traffic lights")
         lights = TrafficLights(window: w, centers: AircMetrics.LittleArc.trafficLightCenters)
+        installExpandButton()
         span?.step("chrome")
         refreshChrome()
     }
@@ -362,8 +365,9 @@ final class LittleArcController: NSObject, NSWindowDelegate {
 
     // MARK: Open in Space (⌘O, ⌥⌘O)
 
-    /// ⌘O: into the chip's Space, the same live page (no reload), as a new Today tab; this window closes.
-    func openInSpace(_ target: String? = nil) {
+    /// ⌘O: into the chip's Space, the same live page (no reload), as a new Today tab; this window closes. A picture of
+    /// the window grows into the main window as it goes (littleflow, LittleArcExpand.swift).
+    func openInSpace(_ target: String? = nil, animated: Bool = true) {
         #if AIRC_TESTING
         LittleArcOpenInMenu.note("openInSpace: page \(page != nil), store \(store != nil), browser window \(app?.browserWindow() != nil)")
         #endif
@@ -384,6 +388,7 @@ final class LittleArcController: NSObject, NSWindowDelegate {
             main.showToast("Opened in \(space.name), with its own profile")
         }
         bringForward(main.window)
+        if animated { showExpandGhost(into: main.window) }
         closeWindow()
     }
 
@@ -1140,6 +1145,11 @@ final class LittleArcRootView: NSView {
 final class LittleArcBarView: NSView {
     override var isFlipped: Bool { true }
     override var mouseDownCanMoveWindow: Bool { true }
+    /// littleflow: a double-click on the row does what a title-bar double-click does (zoom expands into the main window).
+    override func mouseDown(with event: NSEvent) {
+        if event.clickCount == 2, let c = (window?.contentView as? LittleArcRootView)?.controller { return c.rowDoubleClicked() }
+        window?.performDrag(with: event)
+    }
 }
 
 /// The compact address: the host while it shows, in the text colour and medium; a click edits the whole URL

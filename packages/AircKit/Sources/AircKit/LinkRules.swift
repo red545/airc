@@ -58,6 +58,36 @@ public enum ExternalLinkTarget: String, Codable, Hashable, Sendable {
     case recentSpace
 }
 
+/// littleflow: where links from one app go, ahead of the default (Settings › Links › "Links from these apps").
+/// Arc's Air Traffic Control routed by source app too; Airc offers Little Airc or the main window per app.
+public struct AppLinkRoute: Codable, Hashable, Sendable, Identifiable {
+    public var id: String { bundleID }
+    /// The sending app's bundle identifier (the GURL Apple event's sender).
+    public var bundleID: String
+    /// The app's name as Finder shows it, for the list.
+    public var name: String
+    public var target: ExternalLinkTarget
+
+    public init(bundleID: String, name: String, target: ExternalLinkTarget) {
+        self.bundleID = bundleID
+        self.name = name
+        self.target = target
+    }
+}
+
+/// littleflow: where local and development links (localhost, 127.0.0.1, ::1, *.localhost, *.local) from other apps go.
+public enum LocalLinkTarget: String, Codable, Hashable, Sendable {
+    /// As any other link (the default; Airc's behaviour before the setting).
+    case asOthers
+    case littleArc
+    case recentSpace
+}
+
+/// Why a link from another app goes where it goes (Links.log and the checks).
+public enum ExternalLinkReason: String, Sendable {
+    case app, local, defaultSetting
+}
+
 public enum LinkRouting {
     /// PSL site identity shared with Boosts, including private suffixes and exact-host fallbacks.
     /// Missing/non-web origins are not a known same site.
@@ -102,6 +132,36 @@ public enum LinkRouting {
         if command { return shift ? "foreground_tab" : "background_tab" }
         if shift { return "window" }
         return newFrame ? "foreground_tab" : "current_tab"
+    }
+
+    /// littleflow: a local or development address: localhost and its subdomains, the loopback range 127.0.0.0/8, ::1,
+    /// 0.0.0.0, and mDNS names (*.local). A link from a dev server, a terminal or an IDE usually points at one.
+    public static func isLocalDevelopment(_ url: URL) -> Bool {
+        guard ["http", "https"].contains(url.scheme?.lowercased() ?? ""), var host = url.host?.lowercased(), !host.isEmpty else {
+            return false
+        }
+        if host.hasPrefix("[") && host.hasSuffix("]") { host = String(host.dropFirst().dropLast()) }
+        if host.hasSuffix(".") { host.removeLast() }
+        if host == "localhost" || host.hasSuffix(".localhost") || host.hasSuffix(".local") { return true }
+        if host == "::1" || host == "0:0:0:0:0:0:0:1" || host == "0.0.0.0" { return true }
+        let parts = host.split(separator: ".", omittingEmptySubsequences: false)
+        if parts.count == 4, parts[0] == "127", parts.allSatisfy({ p in UInt8(p) != nil }) { return true }
+        return false
+    }
+
+    /// littleflow: where a link from another app goes once no Air Traffic Control rule sent it to a Space. The sending
+    /// app's own choice wins (it's the most specific thing the person set), then the local-links choice for a local
+    /// address, then the default ("Open links from other apps in").
+    public static func externalTarget(for url: URL, sourceBundleID: String?, defaultTarget: ExternalLinkTarget,
+                                      appRoutes: [AppLinkRoute], localTarget: LocalLinkTarget)
+        -> (target: ExternalLinkTarget, reason: ExternalLinkReason) {
+        if let source = sourceBundleID?.lowercased(), let route = appRoutes.first(where: { $0.bundleID.lowercased() == source }) {
+            return (route.target, .app)
+        }
+        if localTarget != .asOthers, isLocalDevelopment(url) {
+            return (localTarget == .littleArc ? .littleArc : .recentSpace, .local)
+        }
+        return (defaultTarget, .defaultSetting)
     }
 
     /// The Space the first matching rule names (rules whose Space is gone are passed over), else nil.
