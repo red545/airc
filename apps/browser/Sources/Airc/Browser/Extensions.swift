@@ -99,6 +99,7 @@ extension WindowController {
         // extaccess: the puzzle stays in the URL field once the profile has an extension that's on (the toolbar has its
         // own). Only off ones (e.g. one a Mac app installed for every browser, never turned on): on hover, as with none.
         field?.hasExtensions = all.contains(where: \.isEnabled) && pageToolbar == nil
+        ToolbarExtensions.enabledByProfile[currentProfileID] = all.contains(where: \.isEnabled)
         if let toolbar = pageToolbar {
             toolbar.setExtensions(actions)
             field?.setExtensions([])
@@ -116,9 +117,20 @@ extension WindowController {
     /// extaccess: the URL field's pins and puzzle show without hover now, so they follow the shown page and Space
     /// like the toolbar's: asked again a moment after the Space, page, address or load state changed, once for a
     /// burst. Loading progress alone doesn't ask (the key below stays the same).
+    /// extrefresh (release092): never while the shown page loads, and not at all for a profile whose last answer had
+    /// no extension that's on. Asking the engine for every action state and icon 150 ms into each page load put
+    /// main-thread work inside link launch -> first paint (signed linkpaint +0.10/+0.15 s warm vs 0.1.79). The answer
+    /// comes at load end instead, which also changes the key below. Hover, ⌘E, a pin, an install or Turn On/Off ask
+    /// directly (refreshExtensionButtons), so a newly enabled extension still shows. AIRC_EXTREFRESH_OLD=1 restores
+    /// 7d8c3eb0's behaviour, for A/B timings only.
     func scheduleExtensionsRefresh() {
         guard app?.engine.supportsExtensions == true else { return }
+        let old = ToolbarExtensions.oldRefresh
         let page = shownTabID.flatMap { engineTab(for: $0) }
+        if !old {
+            if page?.isLoading == true { return }
+            if ToolbarExtensions.enabledByProfile[currentProfileID] == false, pageToolbar == nil { return }
+        }
         let state = "\(currentSpaceID)|\(shownTabID ?? "")|\(page?.url?.absoluteString ?? "")|\(page?.isLoading ?? false)|\(pageToolbar != nil)"
         let key = ObjectIdentifier(self)
         guard ToolbarExtensions.lastState[key] != state, !ToolbarExtensions.pending.contains(key) else { return }
@@ -127,6 +139,8 @@ extension WindowController {
             ToolbarExtensions.pending.remove(key)
             guard let self else { return }
             let page = self.shownTabID.flatMap { self.engineTab(for: $0) }
+            // A load that started in the meantime: its end asks again (the key isn't recorded, so it differs).
+            if !old, page?.isLoading == true { return }
             ToolbarExtensions.lastState[key] = "\(self.currentSpaceID)|\(self.shownTabID ?? "")|\(page?.url?.absoluteString ?? "")|\(page?.isLoading ?? false)|\(self.pageToolbar != nil)"
             self.refreshExtensionButtons()
         }
@@ -804,4 +818,8 @@ enum ToolbarExtensions {
     static var pending = Set<ObjectIdentifier>()
     /// What each window's pins were last asked for (Space, page, address, load state, toolbar).
     static var lastState: [ObjectIdentifier: String] = [:]
+    /// Whether each profile had an extension that's on at its last full answer (nil = not asked yet).
+    static var enabledByProfile: [String: Bool] = [:]
+    /// AIRC_EXTREFRESH_OLD=1: 7d8c3eb0's page-driven refresh (during loads, profiles without extensions), for A/Bs.
+    static let oldRefresh = ProcessInfo.processInfo.environment["AIRC_EXTREFRESH_OLD"] == "1"
 }
