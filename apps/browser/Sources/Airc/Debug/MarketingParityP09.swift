@@ -10,6 +10,8 @@ import AircCore
 
 /// The marketing shot of pinned extensions in the toolbar (P09), the marketing scenario's part "parityp09"
 /// (`scripts/marketing-shots.sh --parts parityp09`, which opens the engine's test gate for this part):
+///   - extensions-url-field (extaccess): the URL field's puzzle and pinned extensions without hover, one with a badge,
+///     ⌘E's list open under the puzzle (made-up extensions only).
 ///   - toolbar-extensions: Work on linear.app with Show Toolbar on; two made-up extensions (synthetic, unpacked into the
 ///     run's folder) pinned at its top right, ⌘E's list open under the puzzle.
 extension SnapshotRunner {
@@ -80,6 +82,43 @@ extension SnapshotRunner {
         run { [self] in
             note("marketing: toolbar extensions: \(c.pageToolbar?.extensionButtons.map(\.toolTip) ?? [])")
             if c.pageToolbar != nil { c.togglePageToolbar() }
+        }
+        // extaccess: the URL field's puzzle and pins without hover (one with a badge), ⌘E's list under the puzzle.
+        #if canImport(AircCore)
+        step { [self] done in
+            guard Self.engineTestGateOpens, ids.count == 2, let profile = c.engineTab(for: c.shownTabID ?? "")?.profile as? ChromiumProfile else { return done() }
+            let folder = dir.appendingPathComponent("marketing-extension-badge", isDirectory: true)
+            Self.writeExtAccessExtension(folder, title: "Inbox Zero Timer", symbol: "envelope", badge: "4")
+            profile.core.loadUnpackedExtension(forTesting: folder.path) { id, error in
+                DispatchQueue.main.async {
+                    if let error { self.note("marketing: Inbox Zero Timer: \(error)") }
+                    if let id { self.c.setExtension(id, pinned: true); ExtensionTesting.onlyIDs = Set(ids + [id]) }
+                    done()
+                }
+            }
+        }
+        #endif
+        wait(2)
+        run { [self] in
+            if c.pageToolbar != nil { c.togglePageToolbar() }
+            c.pageView(for: c.currentSpaceID)?.urlField.sidebarHovered = false
+            c.refreshExtensionButtons()
+        }
+        wait(0.6)
+        mkWindowShot("extensions-url-field") { [self] frame in
+            guard ids.count == 2, let field = c.pageView(for: c.currentSpaceID)?.urlField, let puzzle = field.visiblePuzzle else { return [] }
+            c.showExtensions()
+            guard let p = c.extensionsPopover, let view = p.contentViewController?.view else { return [] }
+            view.layoutSubtreeIfNeeded()
+            let image = render(view)
+            p.close()
+            ExtensionTesting.onlyIDs = nil
+            guard let image else { return [] }
+            let r = puzzle.convert(puzzle.bounds, to: nil)
+            let size = view.bounds.size
+            return [MarketingStudio.Layer(image: image, frame: NSRect(x: frame.minX + max(8, r.midX - 40), y: frame.minY + r.minY - 8 - size.height,
+                                                                      width: size.width, height: size.height),
+                                          radius: 12, dark: mkIsDark(), shadow: .panel)]
         }
     }
 }

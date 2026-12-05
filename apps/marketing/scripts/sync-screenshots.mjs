@@ -38,6 +38,7 @@ const used = [
   "remembered-profiles",
   "settings-links",
   "settings-links-apps", // littleflow f395bb89: per-app and local-link choices (released in 0.1.78)
+  "extensions-url-field", // extaccess 7d8c3eb0: puzzle and pins in the address field, ⌘E list (released in 0.1.80)
   "favorite-split",
   "private-window",
   "onboarding-import-browsers",

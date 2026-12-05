@@ -12,10 +12,13 @@ final class URLFieldView: NSView {
     private let label = AircAddressFieldLabel(theme: DesignTheme.default.resolved(systemIsDark: false))
     private let copyButton = GlyphButton(symbol: "link", size: 12)
     private let siteButton = GlyphButton(symbol: "slider.horizontal.3", size: 12)
-    /// ⌘E's list (engine/PASS7.md: the puzzle menu), shown on hover (with no extensions yet it leads to the Web Store).
+    /// ⌘E's list (engine/PASS7.md: the puzzle menu). extaccess: always shown once this Space's profile has an
+    /// extension, so they're easy to find; with none, on hover (its list then leads to the Web Store).
     private let puzzleButton = GlyphButton(symbol: "puzzlepiece.extension", size: 12)
-    /// Pinned extension actions with their badges, shown on hover.
+    /// Pinned extension actions with their badges: always shown, like the puzzle (pinning one is asking to see it).
     private var extensionButtons: [ExtensionButton] = []
+    /// This Space's profile has at least one extension (set by refreshExtensionButtons; nothing polls).
+    var hasExtensions = false { didSet { if hasExtensions != oldValue { needsLayout = true } } }
     /// Camera, microphone, screen, location, blocked pop-up and site-settings icons (SiteControls/SiteIndicators.swift).
     let siteIndicators = SiteIndicatorsView()
     private let progress = CALayer()
@@ -46,6 +49,8 @@ final class URLFieldView: NSView {
         addSubview(siteIndicators)
         puzzleButton.toolTip = "Extensions ⌘E"
         puzzleButton.action = { [weak self] in self?.controller?.showExtensions() }
+        // Right-click (and ⌃-click) only: a `menuProvider` would take the left click too.
+        puzzleButton.contextMenuProvider = { [weak self] in self?.controller?.extensionsPuzzleMenu() }
         layer?.addSublayer(progress)
         copyButton.toolTip = "Copy URL"
         siteButton.toolTip = "Site Controls"
@@ -83,6 +88,8 @@ final class URLFieldView: NSView {
         }
         CATransaction.commit()
         siteIndicators.refresh(palette: palette)
+        // extaccess: the pins show without hover, so their badges follow the page (once per change, not per tick).
+        controller?.scheduleExtensionsRefresh()
         // Loading a page can replace the placeholder while hover remains unchanged.
         // Button visibility and label width depend on that placeholder state.
         needsLayout = true
@@ -105,25 +112,41 @@ final class URLFieldView: NSView {
         }
         copyButton.isHidden = !showButtons
         siteButton.isHidden = !showButtons
-        siteButton.frame = NSRect(x: bounds.width - 3 - b, y: (bounds.height - b) / 2, width: b, height: b)
+        let y = (bounds.height - b) / 2
+        // extaccess: once the profile has an extension, the puzzle and the pins hold the field's end and never move:
+        // the pointer coming to click one hovers the sidebar, so hover's buttons (copy, Site Controls) appear to their
+        // left instead of pushing them aside. Pins keep at least 72 pt of the host readable without hover (the rest
+        // are in ⌘E's list); while hovered, the host gives way to copy and Site Controls.
+        if hasExtensions, chip == nil {
+            var minX = end
+            puzzleButton.isHidden = false
+            puzzleButton.frame = NSRect(x: minX - b, y: y, width: b, height: b)
+            minX -= b
+            for e in extensionButtons.reversed() {
+                e.isHidden = minX - b < 72
+                guard !e.isHidden else { continue }
+                e.frame = NSRect(x: minX - b, y: y, width: b, height: b)
+                minX -= b
+            }
+            siteButton.frame = NSRect(x: minX - b, y: y, width: b, height: b)
+            copyButton.frame = siteButton.frame.offsetBy(dx: -b, dy: 0)
+            let indicatorsMinX = siteIndicators.place(endingAt: showButtons ? copyButton.frame.minX : minX, hovered: showButtons)
+            label.frame = AircAddressFieldLabel.frame(inField: bounds, trailingControlMinX: indicatorsMinX)
+            return
+        }
+        siteButton.frame = NSRect(x: bounds.width - 3 - b, y: y, width: b, height: b)
         copyButton.frame = siteButton.frame.offsetBy(dx: -b, dy: 0)
         // Site Controls' icons: left of the buttons, or at the field's end while they're hidden.
         let indicatorsMinX = siteIndicators.place(endingAt: showButtons ? copyButton.frame.minX : end, hovered: showButtons)
-        // Extensions to the left of copy: the puzzle, then the pinned actions (Chrome's order, right to left).
-        // The puzzle shows on hover even with no extensions yet: its list is the way to the Web Store.
-        var minX = showButtons ? indicatorsMinX : copyButton.frame.minX
+        // No extensions yet: the puzzle on hover, left of copy (its list is the way to the Web Store). Pins can't
+        // exist without an extension, but a stale set (an extension just removed) hides here too.
+        var minX = indicatorsMinX
         puzzleButton.isHidden = !showButtons
         if !puzzleButton.isHidden {
-            puzzleButton.frame = NSRect(x: minX - b, y: (bounds.height - b) / 2, width: b, height: b)
+            puzzleButton.frame = NSRect(x: minX - b, y: y, width: b, height: b)
             minX = puzzleButton.frame.minX
         }
-        for e in extensionButtons.reversed() {
-            // At least 72 pt of the host stays readable; pins beyond that are in ⌘E's list.
-            e.isHidden = !showButtons || minX - b < 72
-            guard !e.isHidden else { continue }
-            e.frame = NSRect(x: minX - b, y: (bounds.height - b) / 2, width: b, height: b)
-            minX = e.frame.minX
-        }
+        extensionButtons.forEach { $0.isHidden = true }
         label.frame = AircAddressFieldLabel.frame(inField: bounds, trailingControlMinX: showButtons ? minX
                                                   : !siteIndicators.isEmpty ? indicatorsMinX : chip != nil ? end : nil)
     }
@@ -152,10 +175,18 @@ final class URLFieldView: NSView {
         needsLayout = true
     }
 
-    /// Where an action's popup anchors: its pinned button, else the field's trailing end.
+    /// Where an action's popup anchors: its pinned button, else the puzzle, else the field's trailing end.
     func extensionAnchor(for id: String) -> NSRect {
         if let b = extensionButtons.first(where: { $0.id == id && !$0.isHidden }) { return b.frame }
+        if !puzzleButton.isHidden, puzzleButton.frame.width > 0 { return puzzleButton.frame }
         return NSRect(x: bounds.width - 40, y: 0, width: 36, height: bounds.height)
+    }
+
+    /// The puzzle while it shows (⌘E's list anchors under it), for the list and the checks.
+    var visiblePuzzle: NSView? { puzzleButton.isHidden || puzzleButton.frame.width == 0 ? nil : puzzleButton }
+    /// The pinned buttons that show now, left to right (checks).
+    var visibleExtensionIDs: [String] {
+        extensionButtons.filter { !$0.isHidden }.sorted { $0.frame.minX < $1.frame.minX }.map(\.id)
     }
 }
 

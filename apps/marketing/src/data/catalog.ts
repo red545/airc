@@ -9,7 +9,7 @@
 // makes untrue, a Coming row it delivers); `from` shows a row only then. Previews show the state after the newest
 // release. `shot` names a file in src/assets/screens (scripts/sync-screenshots.mjs).
 
-export type Since = "0.1.0" | "0.1.2" | "0.1.3" | "0.1.4" | "0.1.5" | "0.1.6" | "0.1.7" | "0.1.8" | "0.1.9" | "0.1.10" | "0.1.11" | "0.1.12" | "0.1.13" | "0.1.14" | "0.1.15" | "0.1.16" | "0.1.17" | "0.1.18" | "0.1.19" | "0.1.20" | "0.1.21" | "0.1.22" | "0.1.23" | "0.1.24" | "0.1.25" | "0.1.26" | "0.1.27" | "0.1.28" | "0.1.29" | "0.1.30" | "0.1.31" | "0.1.32" | "0.1.33" | "0.1.34" | "0.1.35" | "0.1.36" | "0.1.37" | "0.1.42" | "0.1.78" | "next" | "coming";
+export type Since = "0.1.0" | "0.1.2" | "0.1.3" | "0.1.4" | "0.1.5" | "0.1.6" | "0.1.7" | "0.1.8" | "0.1.9" | "0.1.10" | "0.1.11" | "0.1.12" | "0.1.13" | "0.1.14" | "0.1.15" | "0.1.16" | "0.1.17" | "0.1.18" | "0.1.19" | "0.1.20" | "0.1.21" | "0.1.22" | "0.1.23" | "0.1.24" | "0.1.25" | "0.1.26" | "0.1.27" | "0.1.28" | "0.1.29" | "0.1.30" | "0.1.31" | "0.1.32" | "0.1.33" | "0.1.34" | "0.1.35" | "0.1.36" | "0.1.37" | "0.1.42" | "0.1.78" | "0.1.80" | "next" | "coming";
 
 export interface Feature {
   title: string;
@@ -61,6 +61,7 @@ export const shotAlt: Record<string, string> = {
   "capture-portrait": "Capture in Portrait Mode: a Lisbon trip page framed on a soft cyan gradient with the Airc mark, the background choices under it, then Copy, Save and Share.",
   "developer-mode-site-controls": "Site Controls on a local app, with the Developer Mode row: On automatically for localhost, and its switch.",
   "developer-mode-toolbar-card": "Developer Mode on localhost: the full address, and Inspect, Network, Reload and a console badge of 2 under it.",
+  "extensions-url-field": "Three pinned extensions, Reading List, Focus Timer and Inbox Zero Timer with a badge, and the puzzle at the end of the sidebar's address field, with ⌘E's list open: a pin and a ⋯ menu for each, Manage Extensions and Chrome Web Store.",
   "toolbar-extensions-card": "Two pinned extensions, Focus Timer and Reading List, at the toolbar's top right, and ⌘E's Extensions list under the puzzle button.",
   "update-playing-card": "Restart to update Airc? over the sidebar: music or video is playing and restarting stops it, your Spaces and tabs come back as they are, See What's New, Restart and Not Now.",
   "whats-new-card": "Airc 0.1.12 is here, above the sidebar's footer: five highlights from 0.1.12 and 0.1.11, And more, See All and ×.",
@@ -460,6 +461,7 @@ export const groups: Group[] = [
       { title: "Into the profiles you choose", line: "Review an extension once and install it into the profiles you pick, with a result for each. Arc import's checklist has Install all.", since: "0.1.4" },
       { title: "Password manager extensions", line: "1Password's Unlock opens its popup, popups open at full size, and 1Password's extension finds its Mac app. In Settings → Passwords, let your password manager's extension save and fill logins instead of Airc.", since: "0.1.32" },
       { title: "No fill on load when it's off", line: "With Offer to save and fill passwords off for a profile, Airc doesn't fill a saved login when a page loads, so your password manager's extension does.", since: "0.1.35" },
+      { title: "Always in the address field", line: "Pinned extensions, with their badges, and the puzzle stay at the end of the sidebar's address field once an extension is on. ⌘E lists them with a pin and a ⋯ menu each, and the Command Bar can open, pin or turn off any of them.", since: "0.1.80", shot: "extensions-url-field" },
       { title: "Extensions in the toolbar", line: "With View › Show Toolbar (⇧⌘D) on, pinned extensions sit at the toolbar's top right, always visible, as in Arc.", since: "0.1.3", shot: "toolbar-extensions-card" },
       { title: "Airc's own prompts", line: "Camera, location, password and sign-in prompts appear in Airc's cards, over the right page.", since: "0.1.0" },
       { title: "Saved logins", line: "Pick a saved login from a list under the field.", since: "0.1.0" },

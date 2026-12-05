@@ -8,7 +8,9 @@ Every helper here replaced a hand-ported shell line that broke in some release:
 - crash window: computed and range-checked here, so a bad value stops instead of turning
   `find -mmin -$mins` into a silent no-op (release087: `mins=` behind a comment);
 - blockers: a lead ruling is the exact BLOCKED line, nothing looser;
-- the red scan after the gate starts at the last resume marker;
+- the red scan after the gate starts at the last structured resume/gate line ("<time> <marker>" at the line start,
+  never a marker quoted inside another line) and fails closed without one (release090, release091);
+- queue.md waiters match "## <agent> <ISO>Z: DONE" headings here (the time has colons; enginetoday);
 - the site check waits for the PUSHED identity commit, not the pre-rebase one.
 
 CLI (used by the rendered scripts; exit 0 = yes/ok, 1 = no, 2 = usage or unreadable input):
@@ -16,7 +18,9 @@ CLI (used by the rendered scripts; exit 0 = yes/ok, 1 = no, 2 = usage or unreada
   kitlib.py crash-mins HISTORY.md           print minutes since the freeze (+1), range-checked
   kitlib.py blockers BLOCKERS [RULED]       OK / lead-ruled / BLOCKED (exit 1)
   kitlib.py gate-ruled PIPELINE.log RULING  exit 0 when the ruling's first line is in the log
-  kitlib.py red-scan PIPELINE.log           print red lines after the gate (exit 1 when any)
+  kitlib.py red-scan PIPELINE.log           print red lines after the gate (exit 1 when any, 2 without an anchor)
+  kitlib.py mark PIPELINE.log KIND [NOTE]   append a structured anchor line; KIND resume | gate-ruled | note
+  kitlib.py queue-done QUEUE.md AGENT [SINCE]  print the newest "## AGENT <time>: DONE" heading (exit 1 if none)
   kitlib.py deployment DEPLOYMENTS.json REV print the one deployment URL built from REV
   kitlib.py notes-expect NOTES.md           print the visible lines the changelog page must show
   kitlib.py get KIT.json KEY                print a kit.json value (lists one per line)
@@ -73,23 +77,91 @@ def gate_ruled(pipeline_log: str, ruling_text: str) -> bool:
     return bool(first.strip()) and first in pipeline_log
 
 
-RED = re.compile(r' rc [1-9]| GUARD FAIL|STOP')
+TS = r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ'
+# Structured pipeline.log lines: "<ISO time> <marker>" at the line start, written by the kit's own writers (the step
+# scripts, timing-step.sh, resume-from-stage.sh, `kitlib.py mark`). Only these count as anchors; text that quotes a
+# marker later in a line (a chain STOP line, an FYI, a hand note) never does (release091: the chain's STOP line quoted
+# the resume marker and the scan anchored on it).
+STAMPED = re.compile(rf'^{TS} (.*)$')
+ANCHOR_RESUME = re.compile(rf'^{TS} resume: distribution\b')
+ANCHOR_GATE = re.compile(rf'^{TS} (?:gate smokes rc 0(?::|$)|gate RULED\b)')
+MARKS = {'resume': 'resume: distribution', 'gate-ruled': 'gate RULED', 'note': 'note:'}
+
+
+RED = re.compile(r'(?:^|[ (])rc [1-9]|\bSTOP\b|-> FAIL\b')
+QUOTED_TS = re.compile(TS)
+
+
+def is_red(line: str) -> bool:
+    """A red is a structured line: "<time> <step> … rc N" (N != 0), "… STOP", "… -> FAIL", or a zero-guard
+    "GUARD FAIL …" line (its fixed prefix at the line start). Never red: unstamped or indented lines, the chain's own
+    lines ("<time> chain: …", which quote reds the chain already stopped on), the anchor and note lines `kitlib.py mark`
+    writes ("<time> resume: distribution …", "<time> gate RULED …", "<time> note: …"; their text may say anything),
+    and anything after a second timestamp inside a line (a quoted line, e.g. "gate smokes rc 0: <time> gate smokes
+    complete …")."""
+    if line.startswith('GUARD FAIL '):
+        return True
+    m = STAMPED.match(line)
+    if not m:
+        return False
+    body = m.group(1)
+    if body.startswith(('chain:', 'note:', MARKS['resume'], MARKS['gate-ruled'])):
+        return False
+    q = QUOTED_TS.search(body)
+    return bool(RED.search(body[:q.start()] if q else body))
 
 
 def red_scan(pipeline_log: str) -> list[str]:
-    """Red lines after the gate. The scan starts at the last "resume: distribution" marker when a
-    stage stop was fixed and the later steps reran, else at the first green/ruled gate line. The
-    chain's own lines are skipped (they quote reds they already reported)."""
+    """Red lines after the gate. The scan starts after the last structured "<time> resume: distribution" marker when a
+    stage stop was fixed and the later steps reran, else after the first structured "<time> gate smokes rc 0" /
+    "<time> gate RULED" line. No anchor = KitError (fail closed: release090 had none, and a scan over nothing must
+    never pass)."""
     lines = pipeline_log.splitlines()
     start = None
     for i, line in enumerate(lines):
-        if 'resume: distribution' in line:
+        if ANCHOR_RESUME.match(line):
             start = i
     if start is None:
-        start = next((i for i, l in enumerate(lines) if 'gate smokes rc 0' in l or 'gate RULED' in l), None)
+        start = next((i for i, l in enumerate(lines) if ANCHOR_GATE.match(l)), None)
     if start is None:
-        raise KitError('no "gate smokes rc 0" / "gate RULED" line in pipeline.log')
-    return [l for l in lines[start:] if ' chain: ' not in l and RED.search(l)]
+        raise KitError('no "<time> gate smokes rc 0" / "<time> gate RULED" / "<time> resume: distribution" line at a '
+                       'line start in pipeline.log')
+    return [l for l in lines[start + 1:] if is_red(l)]
+
+
+def mark_line(kind: str, note: str = '', now: _dt.datetime | None = None) -> str:
+    """A structured line for pipeline.log: "<time> resume: distribution (<note>)" or "<time> gate RULED (<note>)"
+    (anchors), or "<time> note: (<note>)" (an FYI). The note is one line and may say anything (rc text, STOP): these
+    lines are never red, and only a marker at the line start anchors."""
+    if kind not in MARKS:
+        raise KitError(f'mark: kind must be one of {sorted(MARKS)}')
+    now = now or _dt.datetime.now(_dt.timezone.utc)
+    note = ' '.join(note.split())
+    return f'{now:%Y-%m-%dT%H:%M:%SZ} {MARKS[kind]}' + (f' ({note})' if note else '')
+
+
+# queue.md headings: "## <agent> <ISO>Z: <KIND> …". The time has colons (2026-12-05T05:58Z), so a waiter regex like
+# "^## agent [^:]*: DONE" never matches (enginetoday's relink waiter would have waited forever). Use this helper.
+QUEUE_HEADING = re.compile(r'^## (\S+) (\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d)?Z): ([A-Z][A-Za-z-]*)\b(.*)$')
+
+
+def queue_headings(queue_md: str, agent: str | None = None, kind: str | None = None,
+                   since: str | None = None) -> list[tuple[str, str, str, str]]:
+    """(agent, time, kind, rest) for every "## <agent> <time>: <KIND>" heading, filtered by exact agent, exact kind
+    (e.g. DONE) and time >= since (ISO, minutes or seconds). A quoted heading inside a post body (not at the line
+    start) never counts."""
+    def key(ts: str) -> str:
+        return ts[:-1] if len(ts) == 20 else ts[:-1] + ':00'
+    out = []
+    for line in queue_md.splitlines():
+        m = QUEUE_HEADING.match(line)
+        if not m:
+            continue
+        a, ts, k, rest = m.groups()
+        if agent and a != agent or kind and k != kind or since and key(ts) < key(since):
+            continue
+        out.append((a, ts, k, rest))
+    return out
 
 
 def deployment_for(deployments: dict, rev: str) -> str:
@@ -172,6 +244,17 @@ def main(argv: list[str]) -> int:
         if cmd == 'red-scan':
             bad = red_scan(Path(args[0]).read_text())
             print('\n'.join(bad[:3])); return 1 if bad else 0
+        if cmd == 'mark':
+            line = mark_line(args[1], ' '.join(args[2:]))
+            with open(args[0], 'a') as f:
+                f.write(line + '\n')
+            print(line); return 0
+        if cmd == 'queue-done':
+            hs = queue_headings(Path(args[0]).read_text(), agent=args[1], kind='DONE', since=args[2] if len(args) > 2 else None)
+            if hs:
+                a, ts, k, rest = hs[-1]
+                print(f'## {a} {ts}: {k}{rest}')
+            return 0 if hs else 1
         if cmd == 'deployment':
             url = deployment_for(json.loads(Path(args[0]).read_text()), args[1])
             print(url); return 0 if url else 1

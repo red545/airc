@@ -5,4 +5,58 @@ release review, so they wait here and ride with the next engine build (a Chromiu
 agent doing that build applies them, relinks once, and removes them from this file in the same commit. (Not
 `pending-update.md`: that one is the watcher's generated, untracked dispatch brief.)
 
-(None queued. chromium129 applied the launchgap test-gate reorder and the engine042 host nil-key guard with the 156.0.8078.129 build, 2026-12-02.)
+## extaccess (2026-12-04): extension on/off/remove in place, options URL
+
+The app's Extensions list (apps/browser/Sources/Airc/Browser/Extensions.swift) turns extensions off through
+`disableBlockingExtension:profile:` today. Turning one on and removing it open its row on chrome://extensions until
+the engine has the calls below; the app looks them up at run time (`ChromiumEngine.callProfile`, `responds(to:)`), so
+no app change is needed when they land. After the build: run `--script extaccess` on Chromium; its "turn on in place"
+and "remove in place" cases stop saying SKIP.
+
+`engine/core/public/Airc.h`, after `@interface AircProfile (ExtensionTesting)`:
+
+```objc
+// extaccess: the person's own choices from Airc's Extensions list (the app confirms a removal first). Each returns
+// @YES when done, @NO when policy forbids it or the extension isn't installed. Main thread.
+@interface AircProfile (ExtensionManagement)
+- (NSNumber*)enableExtension:(NSString*)extensionID;
+- (NSNumber*)uninstallExtension:(NSString*)extensionID;
+@end
+```
+
+`engine/core/airc_blocking.mm` (it already includes the registrar, registry, system and management policy):
+
+```objc
+@implementation AircProfile (ExtensionManagement)
+- (NSNumber*)enableExtension:(NSString*)extensionID {
+  if (!self.chromeProfile || self.chromeProfile->IsOffTheRecord()) return @NO;
+  auto* context = self.chromeProfile; auto id = base::SysNSStringToUTF8(extensionID);
+  auto* registry = extensions::ExtensionRegistry::Get(context);
+  auto* extension = registry->disabled_extensions().GetByID(id);
+  auto* system = extensions::ExtensionSystem::Get(context);
+  if (!extension || !system || system->management_policy()->MustRemainDisabled(extension, nullptr)) return @NO;
+  extensions::ExtensionRegistrar::Get(context)->EnableExtension(id);
+  return @(registry->enabled_extensions().Contains(id));
+}
+- (NSNumber*)uninstallExtension:(NSString*)extensionID {
+  if (!self.chromeProfile || self.chromeProfile->IsOffTheRecord()) return @NO;
+  auto* context = self.chromeProfile; auto id = base::SysNSStringToUTF8(extensionID);
+  auto* extension = extensions::ExtensionRegistry::Get(context)->GetInstalledExtension(id);
+  auto* system = extensions::ExtensionSystem::Get(context);
+  if (!extension || !system || system->management_policy()->MustRemainInstalled(extension, nullptr)) return @NO;
+  std::u16string error;
+  return @(extensions::ExtensionRegistrar::Get(context)->UninstallExtension(
+      id, extensions::UNINSTALL_REASON_USER_INITIATED, &error));
+}
+@end
+```
+(plus `#include "extensions/browser/uninstall_reason.h"`).
+
+`engine/core/airc_host_api.mm`, `-[AircProfile extensions]`: add the options page to each entry, so the list's
+Settings… opens it directly instead of the extension's chrome://extensions row:
+
+```objc
+const GURL& options = extensions::OptionsPageInfo::GetOptionsPage(extension.get());
+// … @"optionsURL": options.is_valid() ? base::SysUTF8ToNSString(options.spec()) : @"",
+```
+(plus `#include "extensions/common/manifest_handlers/options_page_info.h"`).

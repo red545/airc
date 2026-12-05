@@ -3621,6 +3621,7 @@ extension WindowController: CommandBarHost {
                 })
             }
         }
+        a += Perf.time("cb.actions.extensions") { extensionCommandActions() }   // extaccess: Open X, X Settings…, Pin, Turn Off (Browser/Extensions.swift)
         a += Perf.time("cb.actions.context") { contextCommandActions() }   // the menus' actions (Browser/WindowActions.swift)
         a += Perf.time("cb.actions.parity") { menuParityCommandActions() }   // S09: Mute All Tabs, Rename Current Tab, Pin to “Folder” (Browser/MenuMoveAndBulk.swift)
         a += Perf.time("cb.actions.menu") { menuCommandActions(excluding: Set(a.map(\.title)), prepared: prepared) }   // the menu bar's (App/ParityCommandCatalog.swift)

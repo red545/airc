@@ -1072,5 +1072,17 @@
     "detail": "Settings › Links › Links from these apps: open one app's links in Little Airc or the main window. Local and development links (localhost, .local) get their own choice. They sync.",
     "action": "none",
     "image": null
+  },
+  "Today tabs no longer reload every time you go back to them": {
+    "title": "Today tabs stay loaded",
+    "detail": "Going back to a Today tab no longer reloads it. Tabs unload only after the time in Settings › General › Memory (30 minutes by default) or when memory runs critically low.",
+    "action": "settingsGeneral",
+    "image": null
+  },
+  "Picture in picture no longer turns black when the video changes size while the player is collapsed": {
+    "title": "No more black PiP",
+    "detail": "A collapsed Mini Player no longer turns the picture-in-picture window black when the video changes size, for example when a YouTube ad ends.",
+    "action": "none",
+    "image": null
   }
 }

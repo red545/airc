@@ -5,14 +5,25 @@ Space shows the extensions of its profile.
 
 ## Using an extension
 
-- **⌘E**, or the puzzle button, lists the profile's extensions. Click one to use it; its switch pins it.
-- **Pinned extensions** show their icon and badge. Click one to open its popup under it.
-- Without the toolbar, they're in the sidebar's URL field while the pointer is over the sidebar.
-- With the toolbar on (**View › Show Toolbar**, **⇧⌘D**), they move to the toolbar's top right, as in Arc. They're
-  always visible there, with the puzzle button after them. Turn the toolbar off and they go back to the URL field. They
-  keep the same order either way.
-- Pins keep the order you pinned them in; a newly pinned extension goes last. If the toolbar is too narrow for all of
-  them, the rest are in ⌘E's list.
+- **The puzzle button** in the sidebar's URL field is always there once the profile has an extension that's on (with none yet,
+  it shows when the pointer is over the sidebar). Click it, or press **⌘E**, for the profile's extensions.
+- In that list, click an extension to use it. **The pin** next to it keeps its icon in the URL field. **⋯** has the
+  rest: **Pin** or **Unpin**, **Turn Off** or **Turn On**, **Settings…** (its options and details), **Install in All
+  Profiles…** and **Remove…**. An extension that's off stays in the list, dimmed, marked **Off**. Right-click the puzzle
+  for **Manage Extensions…** and **Chrome Web Store…**.
+- **Pinned extensions** show their icon and badge in the URL field all the time, left of the puzzle. Click one to open
+  its popup under it. They stay put when the pointer comes over the sidebar: Copy URL and Site Controls appear to
+  their left.
+- **The Command Bar** (⌘T) finds them too: type an extension's name for **Open <name>**, **<name> Settings…**, **Pin**
+  or **Unpin**, **Turn Off** or **Turn On**; "extensions" for the list, **Manage Extensions…** and **Chrome Web
+  Store**. Opening one from there shows its popup under its pinned button, or under the puzzle.
+- With the toolbar on (**View › Show Toolbar**, **⇧⌘D**), they move to the toolbar's top right, as in Arc, with the
+  puzzle button after them. Turn the toolbar off and they go back to the URL field. They keep the same order either
+  way.
+- With no extensions yet, the list says so and has **Open Chrome Web Store**. Airc's Safari-engine (WebKit) build runs
+  no extensions; its list says that they need the Chromium engine.
+- Pins keep the order you pinned them in; a newly pinned extension goes last. If the URL field or toolbar is too
+  narrow for all of them, the rest are in ⌘E's list.
 - A popup opens under its button. In the toolbar, or with the sidebar on the right, its right edge lines up with the
   button's; with the sidebar on the left, its left edge does. It always stays on the screen.
 - An extension can open its own popup too (Chrome's `chrome.action.openPopup`), for example 1Password's **Unlock
@@ -26,11 +37,14 @@ Space shows the extensions of its profile.
 
 ## Adding extensions
 
-Open **Chrome Web Store…** from ⌘E's list (or go to chromewebstore.google.com) in a Space of the profile you want, then
+Open **Chrome Web Store…** from ⌘E's list or the Command Bar (or go to chromewebstore.google.com) in a Space of the profile you want, then
 choose **Add to Chrome**. Airc shows what the extension can do and which profile it goes to before it's added.
 **Manage Extensions…** opens chrome://extensions for that profile.
 
-**Install in all profiles…** (right-click an extension in ⌘E's list) asks Chromium to install it in each profile.
+**Turn On** and **Remove…** open the extension's row on chrome://extensions, where its switch and **Remove** are, until
+the next engine update does them in place (Remove then asks first). **Turn Off** works in place.
+
+**Install in All Profiles…** (an extension's **⋯** in ⌘E's list) asks Chromium to install it in each profile.
 Each new installation has its own permission review, showing the destination profile. Profiles that already have the
 extension are skipped. A profile without a Space uses the current window for its review; no Space or tab is created.
 The result lists installed, already installed, denied, failed (with a reason), or blocked by policy for each profile.

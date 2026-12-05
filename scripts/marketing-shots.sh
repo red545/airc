@@ -99,6 +99,7 @@ settings-site-search|Settings: Site Search|Each profile'"'"'s sites with their s
 settings-profiles-search|Settings: Profiles search|Settings › Profiles: each profile'"'"'s default search engine (Personal DuckDuckGo) and Include search engine suggestions
 extension-profile-results|Extension installation results|Synthetic per-profile outcomes after permission review
 capture-page-menu|Capture from the page menu|The app-provided Capture commands, drawn from the menu model
+extensions-url-field|Extensions in the URL field|Work on linear.app: the puzzle and pinned extensions always in the URL field, one with a badge, ⌘E'"'"'s list with pin and more buttons
 toolbar-extensions|Extensions in the toolbar|Show Toolbar (⇧⌘D) in Work on linear.app: the pinned extensions at its top right, ⌘E'"'"'s list under the puzzle
 live-folders|Live Folders|A Pull Requests folder in Work that fills itself from GitHub, from a synthetic GitHub on loopback with fictional pull requests
 task-manager|Task Manager|Help › Troubleshooting › Open Task Manager over Work: each tab, the browser and its helpers with memory, CPU and process ID

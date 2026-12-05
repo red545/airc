@@ -195,6 +195,7 @@ final class SnapshotRunner {
         case "cbflicker": commandBarFlickerCheck()   // suggestion rows never drop out while typing (CommandBarFlickerCheck)
         case "cmdtrust": cmdTrustScenario()   // Command Bar icons, the official-sites mark, row kinds (CmdTrustCheck)
         case "parityp09": parityP09Scenario()   // P09: pinned extensions in the toolbar, their popups
+        case "extaccess": extAccessScenario()   // extensions easy to see and reach: puzzle and pins without hover, list, Command Bar (ExtAccessCheck.swift)
         case "parityp07": parityP07Scenario()   // P07a: Site Search, suggestion deletion, input methods
         case "paritybangs": parityBangsScenario()   // DuckDuckGo-style !bangs in the Command Bar (ParityBangsCheck)
         case "frames": framesScenario()

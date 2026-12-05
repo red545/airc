@@ -20,6 +20,9 @@ struct ExtensionAction: Identifiable, Equatable {
     var isActive: Bool
     /// Why no extension runs on this page (a WebKit page of the Chromium build), for its tooltip and the list.
     var unavailable: String?
+    /// Its options page, when the engine says (`optionsURL`, engine change queued by extaccess); else Settings…
+    /// opens its row on chrome://extensions, which links its options.
+    var optionsURL: URL? = nil
 
     static func color(_ hex: Any?) -> NSColor? {
         guard let s = hex as? String, let c = RGBA(hex: s.hasPrefix("#") ? String(s.dropFirst()) : s) else { return nil }
@@ -42,7 +45,11 @@ extension WindowController {
     /// or profile).
     func extensionActions() -> [ExtensionAction] {
         guard let engine = app?.engine, let profile = profiles.engineProfile(for: currentProfileID) else { return [] }
-        let installed = engine.installedExtensions(for: profile)
+        var installed = engine.installedExtensions(for: profile)
+        #if AIRC_TESTING
+        // Marketing shots list only their made-up extensions (a build Mac can have real ones installed system-wide).
+        if let only = ExtensionTesting.onlyIDs { installed = installed.filter { only.contains($0["id"] as? String ?? "") } }
+        #endif
         guard !installed.isEmpty else { return [] }
         let ids = installed.compactMap { $0["id"] as? String }
         let page = shownTabID.flatMap { id in store.tab(id)?.profileID == currentProfileID ? engineTab(for: id) : nil }
@@ -57,7 +64,8 @@ extension WindowController {
                                    badge: s["badgeText"] as? String ?? "", badgeColor: ExtensionAction.color(s["badgeColor"]),
                                    badgeTextColor: ExtensionAction.color(s["badgeTextColor"]),
                                    isEnabled: e["enabled"] as? Bool ?? true,
-                                   isActive: unavailable == nil && s["enabled"] as? Bool ?? (page != nil), unavailable: unavailable)
+                                   isActive: unavailable == nil && s["enabled"] as? Bool ?? (page != nil), unavailable: unavailable,
+                                   optionsURL: (e["optionsURL"] as? String).flatMap { $0.isEmpty ? nil : URL(string: $0) })
         }
     }
 
@@ -88,6 +96,9 @@ extension WindowController {
         let actions = pinned.compactMap { id in all.first { $0.id == id && $0.isEnabled } }
         PasswordManagerOffer.consider(in: self, actions: all)
         let field = pageView(for: currentSpaceID)?.urlField
+        // extaccess: the puzzle stays in the URL field once the profile has an extension that's on (the toolbar has its
+        // own). Only off ones (e.g. one a Mac app installed for every browser, never turned on): on hover, as with none.
+        field?.hasExtensions = all.contains(where: \.isEnabled) && pageToolbar == nil
         if let toolbar = pageToolbar {
             toolbar.setExtensions(actions)
             field?.setExtensions([])
@@ -98,12 +109,25 @@ extension WindowController {
 
     /// The toolbar's actions again a moment after its page or Space changed (badges, greyed out), once for a burst.
     func scheduleToolbarExtensionsRefresh() {
+        guard pageToolbar != nil else { return }
+        scheduleExtensionsRefresh()
+    }
+
+    /// extaccess: the URL field's pins and puzzle show without hover now, so they follow the shown page and Space
+    /// like the toolbar's: asked again a moment after the Space, page, address or load state changed, once for a
+    /// burst. Loading progress alone doesn't ask (the key below stays the same).
+    func scheduleExtensionsRefresh() {
+        guard app?.engine.supportsExtensions == true else { return }
+        let page = shownTabID.flatMap { engineTab(for: $0) }
+        let state = "\(currentSpaceID)|\(shownTabID ?? "")|\(page?.url?.absoluteString ?? "")|\(page?.isLoading ?? false)|\(pageToolbar != nil)"
         let key = ObjectIdentifier(self)
-        guard pageToolbar != nil, !ToolbarExtensions.pending.contains(key) else { return }
+        guard ToolbarExtensions.lastState[key] != state, !ToolbarExtensions.pending.contains(key) else { return }
         ToolbarExtensions.pending.insert(key)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
             ToolbarExtensions.pending.remove(key)
-            guard let self, self.pageToolbar != nil else { return }
+            guard let self else { return }
+            let page = self.shownTabID.flatMap { self.engineTab(for: $0) }
+            ToolbarExtensions.lastState[key] = "\(self.currentSpaceID)|\(self.shownTabID ?? "")|\(page?.url?.absoluteString ?? "")|\(page?.isLoading ?? false)|\(self.pageToolbar != nil)"
             self.refreshExtensionButtons()
         }
     }
@@ -117,6 +141,9 @@ extension WindowController {
             return (toolbar.puzzle, toolbar.puzzle.bounds)
         }
         guard let field = pageView(for: currentSpaceID)?.urlField, field.window != nil, !sidebarHidden else { return nil }
+        // extaccess: under the puzzle when it shows (a popover from the whole field pointed at its middle).
+        field.layoutSubtreeIfNeeded()
+        if let puzzle = field.visiblePuzzle { return (puzzle, puzzle.bounds) }
         return (field, field.bounds)
     }
 
@@ -163,8 +190,9 @@ extension WindowController {
         #endif
     }
 
-    /// ⌘E and the puzzle button: every extension of this profile, with pin toggles, under the toolbar's puzzle while
-    /// the toolbar shows, else under the URL field.
+    /// ⌘E, the puzzle and the Command Bar's "Extensions": every extension of this profile, each with its pin and a
+    /// menu (on/off, settings, remove), under the toolbar's puzzle while the toolbar shows, else under the URL field's.
+    /// With none yet, how to get some (extaccess).
     func showExtensions() {
         guard let anchor = extensionsListAnchor else { return showExtensionsMenu() }
         extensionsPopover?.close()
@@ -175,61 +203,202 @@ extension WindowController {
         p.animates = true
         p.appearance = NSAppearance(named: ui.isDark ? .darkAqua : .aqua)
         let list = ExtensionsList(actions: actions, pinned: Set(pinnedExtensionIDs),
+                                  profileName: store.profile(ofSpace: currentSpaceID).name,
+                                  engineRunsExtensions: app?.engine.supportsExtensions == true,
                                   note: extensionsListNote(),
-                                  pinPlace: pageToolbar != nil ? "Show in the toolbar" : "Show in the URL field",
+                                  pinPlace: pageToolbar != nil ? "the toolbar" : "the URL field",
                                   onRun: { [weak self, weak p] id in
                                       p?.close()
-                                      guard let self, let a = self.extensionAnchor(for: id) else { return }
-                                      self.runExtension(id, anchor: a.view, rect: a.rect)
+                                      self?.openExtension(id)
                                   },
                                   onPin: { [weak self] id, on in self?.setExtension(id, pinned: on) },
-                                  onInstallAll: { [weak self, weak p] id in
+                                  onCommand: { [weak self, weak p] id, command in
                                       p?.close()
-                                      self?.offerExtensionInAllProfiles(id, name: actions.first { $0.id == id }?.name ?? id)
+                                      self?.extensionCommand(command, id: id, name: actions.first { $0.id == id }?.name ?? id)
                                   },
                                   onManage: { [weak self, weak p] in p?.close(); self?.openExtensionsPage() },
-                                  onStore: { [weak self, weak p] in
-                                      p?.close()
-                                      self?.navigate(to: URL(string: "https://chromewebstore.google.com/")!, newTab: true)
-                                  })
+                                  onStore: { [weak self, weak p] in p?.close(); self?.openExtensionStore() })
         let host = NSHostingController(rootView: list.aircTheme(DesignTheme.default.resolved(systemIsDark: ui.isDark)))
         p.contentViewController = host
         p.contentSize = host.view.fittingSize
-        // Both anchors are flipped views: maxY is their bottom edge.
+        // The anchors are flipped views: maxY is their bottom edge.
         p.show(relativeTo: anchor.rect, of: anchor.view, preferredEdge: anchor.view.isFlipped ? .maxY : .minY)
         extensionsPopover = p
+    }
+
+    /// Runs an extension's action as its button would: the popup under its pinned button, else under the puzzle
+    /// (the Command Bar's "Open …", the list's rows).
+    func openExtension(_ id: String) {
+        refreshExtensionButtons()
+        if let a = extensionAnchor(for: id) {
+            runExtension(id, anchor: a.view, rect: a.rect)
+        } else {
+            runExtension(id, anchor: card, rect: NSRect(x: 8, y: card.isFlipped ? 8 : card.bounds.maxY - 8, width: 1, height: 1))
+        }
+    }
+
+    enum ExtensionCommand { case pin, unpin, turnOn, turnOff, settings, remove, installAll }
+
+    /// The list's, the puzzle menu's and the Command Bar's extension commands.
+    func extensionCommand(_ command: ExtensionCommand, id: String, name: String) {
+        switch command {
+        case .pin: setExtension(id, pinned: true)
+        case .unpin: setExtension(id, pinned: false)
+        case .turnOff: setExtensionEnabled(id, name: name, enabled: false)
+        case .turnOn: setExtensionEnabled(id, name: name, enabled: true)
+        case .settings: openExtensionSettings(id)
+        case .remove: removeExtension(id, name: name)
+        case .installAll: offerExtensionInAllProfiles(id, name: name)
+        }
+    }
+
+    /// Its options page in a new tab when the engine names it, else its row on chrome://extensions (details, site
+    /// access, its options link, the on/off switch and Remove), Chrome's own place for them.
+    func openExtensionSettings(_ id: String) {
+        if let url = extensionActions().first(where: { $0.id == id })?.optionsURL {
+            return navigate(to: url, newTab: true)
+        }
+        navigate(to: URL(string: "chrome://extensions/?id=\(id)")!, newTab: true)
+    }
+
+    /// Off goes through the engine (Chrome's user-action disable). On and Remove use the engine's calls once it has
+    /// them (`enableExtension:` / `uninstallExtension:`, queued in infra/chromium/queued-engine-changes.md); until
+    /// then they open its row on chrome://extensions, where its switch and Remove are.
+    func setExtensionEnabled(_ id: String, name: String, enabled: Bool) {
+        guard let engine = app?.engine, let profile = profiles.engineProfile(for: currentProfileID) else { return }
+        if let done = engine.setExtensionEnabled(id, enabled: enabled, profile: profile) {
+            showToast(done ? "\(name) is \(enabled ? "on" : "off")" : "\(name) can't be turned \(enabled ? "on" : "off") here")
+        } else {
+            navigate(to: URL(string: "chrome://extensions/?id=\(id)")!, newTab: true)
+            showToast("Turn \(name) on with its switch")
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.refreshExtensionButtons() }
+    }
+
+    /// "Remove “X” from Work?" then the engine's uninstall; without that call yet, its row on chrome://extensions.
+    func removeExtension(_ id: String, name: String) {
+        guard let engine = app?.engine, let profile = profiles.engineProfile(for: currentProfileID) else { return }
+        guard engine.canUninstallExtensions else {
+            navigate(to: URL(string: "chrome://extensions/?id=\(id)")!, newTab: true)
+            return showToast("Remove \(name) at the bottom of its page")
+        }
+        let alert = NSAlert()
+        alert.messageText = "Remove “\(name)” from \(store.profile(ofSpace: currentSpaceID).name)?"
+        alert.informativeText = "Its settings and data in this profile are deleted. Other profiles keep their copy."
+        alert.addButton(withTitle: "Remove")
+        alert.addButton(withTitle: "Cancel")
+        alert.beginSheetModal(for: window) { [weak self] answer in
+            guard answer == .alertFirstButtonReturn, let self else { return }
+            var pins = self.pinnedExtensionIDs
+            pins.removeAll { $0 == id }
+            self.app?.settings.values.pinnedExtensions[self.currentProfileID] = pins
+            self.showToast(engine.uninstallExtension(id, profile: profile) ? "\(name) was removed" : "\(name) can't be removed")
+            self.refreshExtensionButtons()
+        }
+    }
+
+    func openExtensionStore() {
+        navigate(to: URL(string: "https://chromewebstore.google.com/")!, newTab: true)
+    }
+
+    /// The puzzle's right-click: the same commands as a menu, for the pinned ones first.
+    func extensionsPuzzleMenu() -> NSMenu {
+        let menu = NSMenu()
+        menu.add("Extensions…") { [weak self] in self?.showExtensions() }
+        menu.addItem(.separator())
+        if app?.engine.supportsExtensions == true {
+            menu.add("Manage Extensions…") { [weak self] in self?.openExtensionsPage() }
+            menu.add("Chrome Web Store…") { [weak self] in self?.openExtensionStore() }
+        }
+        return menu
+    }
+
+    /// The Command Bar's extension rows (extaccess): "Open X" and "X Settings…" for each of this profile's
+    /// extensions, pin/unpin and on/off, then the list, Manage Extensions and the Web Store. One engine call per
+    /// opening (the Command Bar builds its command list once per opening).
+    func extensionCommandActions() -> [CommandAction] {
+        guard let engine = app?.engine else { return [] }
+        let words = ["extension", "extensions", "add-on", "plugin"]
+        // The list itself (⌘E), with its own puzzle rather than the menu bar's generic row.
+        var a: [CommandAction] = [.init(title: "Extensions", symbol: "puzzlepiece.extension", hint: ShortcutCenter.hint("view.extensions", "⌘E"),
+                                        keywords: words + ["puzzle", "pinned"]) { [weak self] in self?.showExtensions() }]
+        if engine.supportsExtensions, let profile = profiles.engineProfile(for: currentProfileID) {
+            let pinned = Set(pinnedExtensionIDs)
+            for e in engine.installedExtensions(for: profile) {
+                guard let id = e["id"] as? String else { continue }
+                let name = e["name"] as? String ?? id
+                let on = e["enabled"] as? Bool ?? true
+                if on {
+                    a.append(.init(title: "Open \(name)", symbol: "puzzlepiece.extension", hint: "", keywords: words + [name]) { [weak self] in
+                        self?.openExtension(id)
+                    })
+                }
+                a.append(.init(title: "\(name) Settings…", symbol: "gearshape", hint: "", keywords: words + [name, "options", "preferences"]) { [weak self] in
+                    self?.openExtensionSettings(id)
+                })
+                if on {
+                    let isPinned = pinned.contains(id)
+                    a.append(.init(title: isPinned ? "Unpin \(name)" : "Pin \(name)", symbol: isPinned ? "pin.slash" : "pin", hint: "",
+                                   keywords: words + [name, "toolbar", "url field"]) { [weak self] in
+                        self?.setExtension(id, pinned: !isPinned)
+                    })
+                }
+                a.append(.init(title: on ? "Turn Off \(name)" : "Turn On \(name)", symbol: on ? "power" : "power.circle", hint: "",
+                               keywords: words + [name, on ? "disable" : "enable"]) { [weak self] in
+                    self?.setExtensionEnabled(id, name: name, enabled: !on)
+                })
+            }
+            a.append(.init(title: "Manage Extensions…", symbol: "puzzlepiece.extension", hint: "",
+                           keywords: words + ["chrome://extensions", "settings", "remove", "uninstall"]) { [weak self] in self?.openExtensionsPage() })
+            a.append(.init(title: "Chrome Web Store", symbol: "bag", hint: "", keywords: words + ["install", "add", "store", "web store"]) { [weak self] in
+                self?.openExtensionStore()
+            })
+        }
+        return a
     }
 
     /// With the sidebar hidden: the same list as a menu at the window's top left.
     private func showExtensionsMenu() {
         let menu = NSMenu()
         let actions = extensionActions()
-        if actions.isEmpty { menu.addItem(withTitle: "No extensions in this profile", action: nil, keyEquivalent: "").isEnabled = false }
+        let runs = app?.engine.supportsExtensions == true
+        if actions.isEmpty {
+            menu.addItem(withTitle: runs ? "No extensions in this profile yet" : "Extensions need the Chromium engine", action: nil, keyEquivalent: "").isEnabled = false
+        }
         if let note = extensionsListNote() {
             menu.addItem(withTitle: note, action: nil, keyEquivalent: "").isEnabled = false
             menu.addItem(.separator())
         }
         let pinned = Set(pinnedExtensionIDs)
         for a in actions {
-            let item = menu.add(a.title + (a.badge.isEmpty ? "" : "  " + a.badge)) { [weak self] in
-                guard let self else { return }
-                self.runExtension(a.id, anchor: self.card, rect: NSRect(x: 8, y: self.card.bounds.maxY - 8, width: 1, height: 1))
+            let item = menu.add(a.title + (a.badge.isEmpty ? "" : "  " + a.badge) + (a.isEnabled ? "" : " (off)")) { [weak self] in
+                self?.openExtension(a.id)
             }
             item.image = a.icon.map { img in NSImage(size: NSSize(width: 16, height: 16), flipped: false) { r in img.draw(in: r); return true } }
             item.isEnabled = a.isEnabled
-            let pin = menu.add(pinned.contains(a.id) ? "Unpin \(a.name)" : "Pin \(a.name) to the \(pageToolbar != nil ? "toolbar" : "URL field")") { [weak self] in
-                self?.setExtension(a.id, pinned: !pinned.contains(a.id))
+            let sub = NSMenu()
+            if a.isEnabled {
+                sub.add(pinned.contains(a.id) ? "Unpin" : "Pin to \(pageToolbar != nil ? "the Toolbar" : "the URL Field")") { [weak self] in
+                    self?.setExtension(a.id, pinned: !pinned.contains(a.id))
+                }
             }
-            let all = menu.add("Install \(a.name) in all profiles…") { [weak self] in
-                self?.offerExtensionInAllProfiles(a.id, name: a.name)
-            }
-            all.isEnabled = Self.extensionStoreURL(a.id) != nil
-            pin.isAlternate = true
-            pin.keyEquivalentModifierMask = .option
+            sub.add(a.isEnabled ? "Turn Off" : "Turn On") { [weak self] in self?.setExtensionEnabled(a.id, name: a.name, enabled: !a.isEnabled) }
+            sub.add("Settings…") { [weak self] in self?.openExtensionSettings(a.id) }
+            sub.add("Install in All Profiles…") { [weak self] in self?.offerExtensionInAllProfiles(a.id, name: a.name) }
+                .isEnabled = Self.extensionStoreURL(a.id) != nil
+            sub.addItem(.separator())
+            sub.add("Remove…") { [weak self] in self?.removeExtension(a.id, name: a.name) }
+            let more = NSMenuItem(title: a.name, action: nil, keyEquivalent: "")
+            more.submenu = sub
+            more.isAlternate = true
+            more.keyEquivalentModifierMask = .option
+            menu.addItem(more)
         }
-        menu.addItem(.separator())
-        menu.add("Manage Extensions…") { [weak self] in self?.openExtensionsPage() }
-        menu.add("Chrome Web Store…") { [weak self] in self?.navigate(to: URL(string: "https://chromewebstore.google.com/")!, newTab: true) }
+        if runs {
+            menu.addItem(.separator())
+            menu.add("Manage Extensions…") { [weak self] in self?.openExtensionsPage() }
+            menu.add("Chrome Web Store…") { [weak self] in self?.openExtensionStore() }
+        }
         menu.popUp(positioning: nil, at: NSPoint(x: 12, y: AircMetrics.Sidebar.urlFieldTop), in: root)
     }
 
@@ -313,23 +482,29 @@ extension WindowController {
     }
 }
 
-/// The ⌘E list (design: a calm list on `surface`, like the command bar's rows): icon, title and badge run the action;
-/// the switch pins it to the URL field.
-private struct ExtensionsList: View {
+/// The ⌘E list (design: a calm list on `surface`, like the command bar's rows). extaccess: each row runs the action
+/// (icon, badge, name), then its pin (filled while it shows in the URL field or toolbar) and a ⋯ menu: pin, on/off,
+/// settings, install in all profiles, remove. An extension that's off stays listed, dimmed, with "Off". With none yet,
+/// an empty state that says where extensions come from: the Chrome Web Store, or why this engine runs none.
+struct ExtensionsList: View {
     let actions: [ExtensionAction]
     @State var pinned: Set<String>
+    /// The Space's profile: extensions are per profile.
+    let profileName: String
+    /// False on the WebKit engine: no extensions at all.
+    let engineRunsExtensions: Bool
     /// Why the shown page runs none of them (Safari's engine).
     let note: String?
-    /// The pin switch's help: where a pinned action shows now.
+    /// Where a pinned action shows now ("the URL field", "the toolbar").
     let pinPlace: String
     let onRun: (String) -> Void
     let onPin: (String, Bool) -> Void
-    let onInstallAll: (String) -> Void
+    let onCommand: (String, WindowController.ExtensionCommand) -> Void
     let onManage: () -> Void
     let onStore: () -> Void
     @Environment(\.aircTheme) private var ui
 
-    private func footerRow(_ title: String, symbol: String, action: @escaping () -> Void) -> some View {
+    private func footerRow(_ title: String, symbol: String, id: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 8) {
                 Image(systemName: symbol).font(.system(size: 12, weight: .medium)).foregroundStyle(ui.surfaceTextSecondary.color)
@@ -341,13 +516,20 @@ private struct ExtensionsList: View {
             .padding(.horizontal, 8)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ExtensionRowStyle())
+        .accessibilityIdentifier(id).testAnchor(id)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text("Extensions").aircFont(AircFont.caption).foregroundStyle(ui.surfaceTextTertiary.color)
-                .padding(.horizontal, 8).padding(.bottom, 4)
+            HStack(alignment: .firstTextBaseline) {
+                Text("Extensions").aircFont(AircFont.caption).foregroundStyle(ui.surfaceTextTertiary.color)
+                Spacer(minLength: 8)
+                if !actions.isEmpty {
+                    Text(profileName).aircFont(AircFont.caption).foregroundStyle(ui.surfaceTextTertiary.color).lineLimit(1)
+                }
+            }
+            .padding(.horizontal, 8).padding(.bottom, 4)
             if let note {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Image(systemName: "safari").font(.system(size: 11, weight: .medium)).foregroundStyle(ui.surfaceTextSecondary.color)
@@ -358,44 +540,143 @@ private struct ExtensionsList: View {
                 .padding(.horizontal, 8).padding(.bottom, 6)
             }
             if actions.isEmpty {
-                Text("No extensions in this profile yet.").aircFont(AircFont.body).foregroundStyle(ui.surfaceTextSecondary.color)
-                    .padding(.horizontal, 8).padding(.vertical, 6)
+                emptyState
             }
-            ForEach(actions) { a in
-                HStack(spacing: 8) {
-                    Button { onRun(a.id) } label: {
-                        HStack(spacing: 8) {
-                            ExtensionIcon(icon: a.icon, badge: a.badge, badgeColor: a.badgeColor, badgeTextColor: a.badgeTextColor)
-                            Text(a.title).aircFont(AircFont.body).foregroundStyle(ui.surfaceText.color).lineLimit(1)
-                            Spacer(minLength: 0)
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(!a.isEnabled)
-                    .opacity(a.isEnabled && a.isActive ? 1 : 0.45)
-                    .help(!a.isEnabled ? "\(a.name) is turned off" : a.unavailable ?? a.title)
-                    AircSwitch(isOn: Binding(get: { pinned.contains(a.id) }, set: { on in
-                        if on { pinned.insert(a.id) } else { pinned.remove(a.id) }
-                        onPin(a.id, on)
-                    }))
-                    .help(pinPlace)
-                    .accessibilityLabel("Pin \(a.name)")
-                }
-                .frame(height: 32)
-                .padding(.horizontal, 8)
-                .contextMenu {
-                    Button("Install in all profiles…") { onInstallAll(a.id) }
-                        .disabled(WindowController.extensionStoreURL(a.id) == nil)
+            ForEach(actions) { a in row(a) }
+            if engineRunsExtensions {
+                Rectangle().fill(ui.surfaceBorder.color).frame(height: 0.5).padding(.vertical, 6)
+                footerRow("Manage Extensions…", symbol: "gearshape", id: "extensions.manage", action: onManage)
+                if !actions.isEmpty {
+                    footerRow("Chrome Web Store…", symbol: "bag", id: "extensions.store", action: onStore)
                 }
             }
-            Rectangle().fill(ui.surfaceBorder.color).frame(height: 0.5).padding(.vertical, 6)
-            footerRow("Manage Extensions…", symbol: "gearshape", action: onManage)
-            footerRow("Chrome Web Store…", symbol: "bag", action: onStore)
         }
         .padding(10)
         .frame(width: 300)
         .background(ui.surface.color)
+        .testAnchorRoot()
+    }
+
+    /// No extensions yet: what they are and where they come from, with one clear way there.
+    @ViewBuilder private var emptyState: some View {
+        VStack(spacing: 8) {
+            Image(systemName: "puzzlepiece.extension")
+                .font(.system(size: 26, weight: .regular))
+                .foregroundStyle(ui.surfaceTextTertiary.color)
+                .padding(.top, 6)
+            if engineRunsExtensions {
+                Text("No extensions in \(profileName) yet").aircFont(AircFont.title3).foregroundStyle(ui.surfaceText.color)
+                    .multilineTextAlignment(.center)
+                Text("Add Chrome extensions from the Chrome Web Store. They stay in this profile; pin one to keep it in \(pinPlace).")
+                    .aircFont(AircFont.callout).foregroundStyle(ui.surfaceTextSecondary.color)
+                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                Button("Open Chrome Web Store", action: onStore)
+                    .buttonStyle(.airc(.primary, size: .regular, fullWidth: true))
+                    .accessibilityIdentifier("extensions.empty.store").testAnchor("extensions.empty.store")
+                    .padding(.top, 4)
+            } else {
+                Text("Extensions need the Chromium engine").aircFont(AircFont.title3).foregroundStyle(ui.surfaceText.color)
+                    .multilineTextAlignment(.center)
+                Text("This copy of Airc runs pages with Safari's engine (WebKit), which can't load Chrome or Safari extensions. Airc's standard engine, Chromium, runs Chrome Web Store extensions.")
+                    .aircFont(AircFont.callout).foregroundStyle(ui.surfaceTextSecondary.color)
+                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 12).padding(.bottom, 8)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("extensions.empty")
+    }
+
+    private func row(_ a: ExtensionAction) -> some View {
+        let isPinned = pinned.contains(a.id)
+        return HStack(spacing: 4) {
+            Button { onRun(a.id) } label: {
+                HStack(spacing: 8) {
+                    ExtensionIcon(icon: a.icon, badge: a.isEnabled ? a.badge : "", badgeColor: a.badgeColor, badgeTextColor: a.badgeTextColor)
+                    Text(a.isEnabled ? a.title : a.name).aircFont(AircFont.body).foregroundStyle(ui.surfaceText.color).lineLimit(1)
+                    if !a.isEnabled {
+                        Text("Off").aircFont(AircFont.micro).foregroundStyle(ui.surfaceTextSecondary.color)
+                            .padding(.horizontal, 5).frame(height: 15)
+                            .background(Capsule().fill(ui.surfaceHover.color))
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 8)
+                .frame(height: 32)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(ExtensionRowStyle())
+            .disabled(!a.isEnabled)
+            .opacity(a.isEnabled && a.isActive ? 1 : 0.5)
+            .help(!a.isEnabled ? "\(a.name) is off" : a.unavailable ?? "Open \(a.title)")
+            .accessibilityIdentifier("extensions.run.\(a.id)").testAnchor("extensions.run.\(a.id)")
+            if a.isEnabled {
+                Button {
+                    if isPinned { pinned.remove(a.id) } else { pinned.insert(a.id) }
+                    onPin(a.id, !isPinned)
+                } label: {
+                    Image(systemName: isPinned ? "pin.fill" : "pin")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle((isPinned ? ui.accentText : ui.surfaceTextTertiary).color)
+                        .frame(width: 26, height: 26)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(ExtensionRowStyle())
+                .help(isPinned ? "Unpin from \(pinPlace)" : "Pin to \(pinPlace)")
+                .accessibilityLabel(isPinned ? "Unpin \(a.name)" : "Pin \(a.name)")
+                .accessibilityIdentifier("extensions.pin.\(a.id)").testAnchor("extensions.pin.\(a.id)")
+            }
+            Menu {
+                if a.isEnabled {
+                    Button(isPinned ? "Unpin" : "Pin to \(pinPlace.capitalizedPlace)") {
+                        onCommand(a.id, isPinned ? .unpin : .pin)
+                    }
+                }
+                Button(a.isEnabled ? "Turn Off" : "Turn On") { onCommand(a.id, a.isEnabled ? .turnOff : .turnOn) }
+                Button("Settings…") { onCommand(a.id, .settings) }
+                Button("Install in All Profiles…") { onCommand(a.id, .installAll) }
+                    .disabled(WindowController.extensionStoreURL(a.id) == nil)
+                Divider()
+                Button("Remove…", role: .destructive) { onCommand(a.id, .remove) }
+            } label: {
+                Image(systemName: "ellipsis").font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(ui.surfaceTextSecondary.color)
+                    .frame(width: 26, height: 26)
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help("More for \(a.name)")
+            .accessibilityLabel("More for \(a.name)")
+            .accessibilityIdentifier("extensions.more.\(a.id)").testAnchor("extensions.more.\(a.id)")
+        }
+        .padding(.trailing, 2)
+    }
+}
+
+private extension String {
+    /// "the URL field" → "the URL Field" for a menu title.
+    var capitalizedPlace: String {
+        split(separator: " ").map { w in w == "the" || w == "URL" ? String(w) : w.prefix(1).uppercased() + w.dropFirst() }.joined(separator: " ")
+    }
+}
+
+/// The list's rows: a hover plate on `surfaceHover`, a little deeper while pressed.
+private struct ExtensionRowStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { ExtensionRowBody(configuration: configuration) }
+}
+
+private struct ExtensionRowBody: View {
+    let configuration: ButtonStyleConfiguration
+    @Environment(\.aircTheme) private var ui
+    @Environment(\.isEnabled) private var enabled
+    @State private var hovered = false
+    var body: some View {
+        configuration.label
+            .background(RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .fill(enabled && (hovered || configuration.isPressed) ? ui.surfaceHover.color.opacity(configuration.isPressed ? 1 : 0.8) : .clear))
+            .onHover { hovered = $0 }
     }
 }
 
@@ -511,7 +792,16 @@ final class ExtensionButton: NSView {
     override func mouseDown(with event: NSEvent) { action?(self) }
 }
 
+#if AIRC_TESTING
+/// Scripted runs: only these extensions are listed (nil: all).
+enum ExtensionTesting {
+    static var onlyIDs: Set<String>?
+}
+#endif
+
 /// The toolbar's pending refreshes, one per window.
 enum ToolbarExtensions {
     static var pending = Set<ObjectIdentifier>()
+    /// What each window's pins were last asked for (Space, page, address, load state, toolbar).
+    static var lastState: [ObjectIdentifier: String] = [:]
 }

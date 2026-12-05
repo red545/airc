@@ -28,7 +28,9 @@ exits=(gate stage distribution web-build wkrules-bundle)
 while read -r kind engine; do [[ -n $kind ]] && exits+=("prelive-$kind-$engine"); done < <(python3 $K get kit.json prelive_timing)
 for f in hook-*.exit; do [[ -e $f ]] && exits+=("${f%.exit}"); done
 for e in "${exits[@]}"; do [[ $(cat $e.exit 2>/dev/null) == 0 ]] || stop "$e.exit = $(cat $e.exit 2>/dev/null)"; done
-# Reds after the gate: from the last "resume: distribution" marker when a stage stop was fixed, else from the gate line.
+# Reds after the gate: after the last structured "<time> resume: distribution" line (write it with
+# `python3 kit/kitlib.py mark pipeline.log resume "<note>"`) when a stage stop was fixed, else after the first
+# "<time> gate smokes rc 0" / "<time> gate RULED" line. Only line-start markers count; none = STOP (fails closed).
 bad=$(python3 $K red-scan pipeline.log 2>&1); rc=$?
 [[ $rc == 0 ]] || stop "red after the gate: $(echo "$bad" | head -3 | tr '\n' ' ')"
 # New crash/hang reports since the freeze (never self-ruled). The window comes from the anchored freeze line; a bad

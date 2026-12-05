@@ -373,6 +373,12 @@ release's artifacts folder** and never hand-edit rendered scripts: put brief-spe
 the privacy scanner in `infra/release/public-privacy-scan.py`, the upload config only in `secrets/`. A dry run
 (`--dry-run`) runs the freeze checks and the chain without a cut branch, upload, push or units.
 
+The chain's red scan after the gate reads only structured `pipeline.log` lines (`<ISO time>Z <marker>` at the line
+start). It starts after the last `resume: distribution`, else after the first `gate smokes rc 0` / `gate RULED`
+line, and stops the chain when none exists. Quoted markers inside other lines never count. Write markers and notes
+with `kit/kitlib.py mark pipeline.log resume|gate-ruled|note "<text>"`, never by hand (README, "pipeline.log markers
+and the red scan"). Waiters on another agent's queue.md DONE use `kit/kitlib.py queue-done queue.md <agent> [since]`.
+
 ## Per-release procedure
 
 Build reviewed source, run app and engine acceptance tests (the scripted suite runs on a dev/test build:

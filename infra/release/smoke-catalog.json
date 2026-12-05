@@ -1995,7 +1995,7 @@
     "S/App/AppDelegate.swift",
     "K/LinkRules.swift"
    ],
-   "note": "littleflow f395bb89 (artifacts/littleflow/REPORT.md): Settings \u203a Links routing (8 cases incl. a real GURL event), Little Airc grows into the main window (green button, Window \u203a Zoom, row double-click, live resize, \u2318O) posted + real (driver click on the green button, real \u2318O, real corner drag). Real input in a dedicated session = pfg. C 21/0, W 21/0."
+   "note": "littleflow f395bb89 (artifacts/littleflow/REPORT.md): Settings › Links routing (8 cases incl. a real GURL event), Little Airc grows into the main window (green button, Window › Zoom, row double-click, live resize, ⌘O) posted + real (driver click on the green button, real ⌘O, real corner drag). Real input in a dedicated session = pfg. C 21/0, W 21/0."
   },
   {
    "id": "parityp06d-pfg",
@@ -2014,7 +2014,7 @@
     "S/Browser/LittleArc*.swift",
     "K/LinkRules.swift"
    ],
-   "note": "P06d: \u2325\u2318-clicked links open in Little Airc. The \u2325\u2318-click line needs real clicks (posted: 6/1); littleflow's run with real clicks: C 11/0, W 11/0."
+   "note": "P06d: ⌥⌘-clicked links open in Little Airc. The ⌥⌘-click line needs real clicks (posted: 6/1); littleflow's run with real clicks: C 11/0, W 11/0."
   },
   {
    "id": "pipreturn-bg",
@@ -2629,6 +2629,103 @@
     "S/CommandBar/CommandBar.swift"
    ],
    "note": "launchfix2: ⌘T + first key right after the launch's first idle; no spell checker UI made by the key or an index rebuild; Show Spelling and Grammar / Show Substitutions validate (C 8/0, W 8/0 on 64f01b6c, open -g as launchfix2 ran it; nf-check has no \"posted\" mode: release088's gate ran 0 assertions with it). seconds are an estimate until a tail measures them."
+  },
+  {
+   "id": "extaccess-gate-real",
+   "kind": "nf",
+   "script": "extaccess",
+   "mode": "gate",
+   "tag": "-real",
+   "nf_env": [
+    "AIRC_REAL_CLICKS=1",
+    "AIRC_REAL_KEYS=1",
+    "AIRC_LA_AS_OWNER=1"
+   ],
+   "idle": 6,
+   "engines": {
+    "chromium": 28
+   },
+   "seconds": {
+    "chromium": 60
+   },
+   "paths": [
+    "S/Browser/Extensions.swift",
+    "S/Sidebar/SpacePage.swift",
+    "S/CommandBar/CommandBar.swift",
+    "S/Engine/ChromiumEngine.swift",
+    "S/Engine/BrowserEngine.swift"
+   ]
+  },
+  {
+   "id": "extaccess-gate",
+   "kind": "nf",
+   "script": "extaccess",
+   "mode": "gate",
+   "engines": {
+    "chromium": 23
+   },
+   "seconds": {
+    "chromium": 45
+   },
+   "paths": [
+    "S/Browser/Extensions.swift",
+    "S/Sidebar/SpacePage.swift",
+    "S/CommandBar/CommandBar.swift",
+    "S/Engine/ChromiumEngine.swift",
+    "S/Engine/BrowserEngine.swift"
+   ]
+  },
+  {
+   "id": "extaccess-bg",
+   "kind": "nf",
+   "script": "extaccess",
+   "mode": "bg",
+   "engines": {
+    "webkit": 5
+   },
+   "seconds": {
+    "webkit": 20
+   },
+   "paths": [
+    "S/Browser/Extensions.swift",
+    "S/Sidebar/SpacePage.swift",
+    "S/CommandBar/CommandBar.swift",
+    "S/Engine/ChromiumEngine.swift",
+    "S/Engine/BrowserEngine.swift"
+   ]
+  },
+  {
+   "id": "parityp09-gate",
+   "kind": "nf",
+   "script": "parityp09",
+   "mode": "gate",
+   "engines": {
+    "chromium": 19,
+    "webkit": 2
+   },
+   "seconds": {
+    "chromium": 30,
+    "webkit": 15
+   },
+   "paths": [
+    "S/Browser/Extensions.swift",
+    "S/Sidebar/SpacePage.swift"
+   ]
+  },
+  {
+   "id": "followups3-gate",
+   "kind": "nf",
+   "script": "followups3",
+   "mode": "gate",
+   "engines": {
+    "chromium": 41
+   },
+   "seconds": {
+    "chromium": 40
+   },
+   "paths": [
+    "S/Browser/Extensions.swift"
+   ]
   }
  ],
  "signed": [

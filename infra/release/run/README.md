@@ -55,9 +55,23 @@ listing, live site, relproxy). The meaningful dry run is a replay of a published
 - `kit.py`: init / render / preflight / fill. `fill` writes the freeze's cut and build revision (and a new engine's
   UUID after the test build) into every rendered file except the running `freeze.sh`.
 - `kitlib.py` (+ `test_kitlib.py`): the parsers the scripts call: freeze time (anchored line only), crash window
-  (range-checked, never empty), blockers ruling (exact BLOCKED line), gate ruling, red scan after the gate (from the
-  last `resume: distribution`), the Vercel deployment for the pushed identity commit, the changelog lines a notes file
-  must show.
+  (range-checked, never empty), blockers ruling (exact BLOCKED line), gate ruling, red scan after the gate, the
+  Vercel deployment for the pushed identity commit, the changelog lines a notes file must show, and queue.md
+  `## <agent> <time>: DONE` headings (`queue-done`; the time has colons, so `[^:]*: DONE` never matches).
+
+## pipeline.log markers and the red scan
+
+The chain's red scan reads only **structured** lines: `<ISO time>Z <marker>` at the line start, as the kit's writers
+emit them. It starts after the last `<time> resume: distribution` line, else after the first `<time> gate smokes rc 0`
+or `<time> gate RULED` line, and **fails closed** (chain STOP) when there is none. A marker quoted later in a line
+(the chain's own STOP lines, a hand note) is never an anchor. Reds after the anchor: a stamped line with `rc N`
+(N != 0), `STOP` or `-> FAIL` before any quoted timestamp, or a `GUARD FAIL` line; chain lines and marker lines are
+never red.
+
+Never write markers by hand; use `python3 kit/kitlib.py mark pipeline.log resume "<why>"` (after fixing a post-gate
+stop and rerunning the later steps), `… mark pipeline.log gate-ruled "<ruling>"` (resume-from-stage.sh does this
+itself after a matching gate-ruling.txt) or `… mark pipeline.log note "<text>"` for an FYI. Their text may quote
+rc/STOP freely. Any other line you add that says `rc 1` or `STOP` counts as red.
 - `templates/`: the run scripts (from release088, the newest port with every fix). `@@NAME@@` placeholders come from
   `kit.json`; `BUILDREV_TBD`/`CUT_TBD`/`TAIL_N`/`NEW_UUID_TBD` are filled at the freeze or after the test build.
   `templates/inputs/` are the release's own inputs.

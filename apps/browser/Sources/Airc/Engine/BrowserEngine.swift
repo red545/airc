@@ -54,6 +54,13 @@ protocol BrowserEngine: AnyObject {
     @discardableResult func presentExtensionAction(_ id: String, for tab: EngineTab,
                                                    anchorRect: NSRect, in view: NSView) -> Bool
     func closeExtensionPopup(in window: EngineWindow)
+    /// extaccess: turns an extension of `profile` on or off as the person's own choice (Chrome's user action). nil:
+    /// the engine can't do this one in place (turning on, until the queued engine call lands); the app then opens
+    /// its row on chrome://extensions.
+    func setExtensionEnabled(_ id: String, enabled: Bool, profile: EngineProfile) -> Bool?
+    /// extaccess: the engine can uninstall an extension in place (after the app's own confirmation).
+    var canUninstallExtensions: Bool { get }
+    func uninstallExtension(_ id: String, profile: EngineProfile) -> Bool
 
     var reportsPageShortcuts: Bool { get }
     /// A close the app asks for reports how it ended: completed (`tabRequestedClose`) or refused (`tabCancelledClose`,
@@ -95,6 +102,9 @@ extension BrowserEngine {
     func presentExtensionAction(_ id: String, for tab: EngineTab,
                                 anchorRect: NSRect, in view: NSView) -> Bool { false }
     func closeExtensionPopup(in window: EngineWindow) {}
+    func setExtensionEnabled(_ id: String, enabled: Bool, profile: EngineProfile) -> Bool? { nil }
+    var canUninstallExtensions: Bool { false }
+    func uninstallExtension(_ id: String, profile: EngineProfile) -> Bool { false }
 
     /// CB-3: the engine tells the app whether a page used a ⌘/⌃ shortcut (EngineTabDelegate
     /// tab(_:didReceiveShortcut:pageUsedIt:)). Without it the browser's shortcuts always come first.

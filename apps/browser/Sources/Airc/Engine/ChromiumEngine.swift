@@ -200,6 +200,27 @@ final class ChromiumEngine: BrowserEngine {
         (profile as? ChromiumProfile)?.core.extensions ?? []
     }
     var supportsExtensions: Bool { true }
+    /// Off: Chrome's user-action disable (the engine's, as the blocker conflict uses). On and uninstall: the engine's
+    /// `enableExtension:` / `uninstallExtension:` once the engine has them (queued in
+    /// infra/chromium/queued-engine-changes.md); looked up at run time so this app builds on either engine.
+    func setExtensionEnabled(_ id: String, enabled: Bool, profile: EngineProfile) -> Bool? {
+        guard let p = (profile as? ChromiumProfile)?.core else { return false }
+        if !enabled { return core.disableBlockingExtension(id, profile: p) }
+        return Self.callProfile(p, "enableExtension:", id)
+    }
+    var canUninstallExtensions: Bool {
+        AircProfile.instancesRespond(to: NSSelectorFromString("uninstallExtension:"))
+    }
+    func uninstallExtension(_ id: String, profile: EngineProfile) -> Bool {
+        guard let p = (profile as? ChromiumProfile)?.core else { return false }
+        return Self.callProfile(p, "uninstallExtension:", id) ?? false
+    }
+    /// `- (NSNumber*)<selector>(NSString*)` on the profile, nil where this engine doesn't have it.
+    private static func callProfile(_ p: AircProfile, _ name: String, _ id: String) -> Bool? {
+        let sel = NSSelectorFromString(name)
+        guard p.responds(to: sel) else { return nil }
+        return (p.perform(sel, with: id)?.takeUnretainedValue() as? NSNumber)?.boolValue ?? false
+    }
     func passwordsOffered(for profile: EngineProfile) -> Bool? { (profile as? ChromiumProfile)?.core.passwordsOffered }
     func setPasswordsOffered(_ offered: Bool, for profile: EngineProfile) { (profile as? ChromiumProfile)?.core.passwordsOffered = offered }
     func extensionActions(_ ids: [String], for tab: EngineTab) -> [String: [String: Any]] {
