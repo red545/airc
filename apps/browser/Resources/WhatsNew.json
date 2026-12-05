@@ -2,6 +2,24 @@
   "schema": 1,
   "releases": [
     {
+      "version": "0.1.79",
+      "highlights": [
+        {
+          "title": "Today tabs stay loaded",
+          "lead": "Today tabs no longer reload every time you go back to them",
+          "detail": "Going back to a Today tab no longer reloads it. Tabs unload only after the time in Settings › General › Memory (30 minutes by default) or when memory runs critically low.",
+          "icon": "square.on.square",
+          "action": "settingsGeneral"
+        },
+        {
+          "title": "No more black PiP",
+          "lead": "Picture in picture no longer turns black when the video changes size while the player is collapsed",
+          "detail": "A collapsed Mini Player no longer turns the picture-in-picture window black when the video changes size, for example when a YouTube ad ends.",
+          "icon": "play.rectangle"
+        }
+      ]
+    },
+    {
       "version": "0.1.78",
       "highlights": [
         {

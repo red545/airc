@@ -1,15 +1,26 @@
-# Airc 0.1.78 public beta
+# Airc 0.1.79 public beta
 
 Airc is an Arc-style browser with a native macOS interface on Chromium 156.0.8078.129.
-This update lets you choose where links from other apps open, and turns Little Airc into a tab when you make it
-bigger. It includes everything from 0.1.77. The release manifest records the exact build, source and checksums.
+This update keeps your Today tabs loaded when you go back to them and fixes a black picture-in-picture window. It
+includes everything from 0.1.78. The release manifest records the exact build, source and checksums.
 
 - **Mac:** Apple silicon only, macOS 14 or later. Tested on macOS 26.
 - **Installing:** open the signed, notarized DMG and drag Airc to Applications.
 - **Updates:** Stable checks automatically. Choose Nightly in Settings → General to try newer builds.
   Switching back never downgrades your data.
 
-## New since 0.1.77
+## New since 0.1.78
+
+- **Today tabs no longer reload every time you go back to them.** On a busy Mac, macOS often reports moderate memory
+  pressure for hours, and Airc unloaded a hidden tab every few seconds while it did, so going back to a Today tab
+  reloaded it. Now a tab unloads only after the time set in Settings › General › Memory (30 minutes by default) or
+  when memory is critically low, and an unloaded tab comes back where you left it.
+- **Picture in picture no longer turns black when the video changes size while the player is collapsed.** With the
+  Mini Player collapsed to its small pill, a video that changed size (an ad ending on YouTube, a quality change, a
+  new Short) could turn the picture-in-picture window black. The player now stays the pill and the video keeps
+  showing.
+
+## Included from 0.1.78
 
 - **Choose where links from other apps open: Little Airc or the main window.** In Settings › Links, "Open links from
   other apps in" now offers Little Airc or Main window. Main window opens every link from another app as a new tab in
