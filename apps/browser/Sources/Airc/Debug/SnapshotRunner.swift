@@ -184,6 +184,7 @@ final class SnapshotRunner {
         case "parityp16a", "parityp16a-video": parityP16aScenario()
         case "webkitmedia": webKitMediaScenario()
         case "pipreturn", "pipreturn-tray", "pipreturn-return", "pipreturn-aspect", "pipreturn-rapid": pipReturnScenario()
+        case "pipblack", "pipblack-long", "pipblack-pill": pipBlackScenario()   // PiP never goes black (PiPBlackCheck.swift)
         case "histsugg": historySuggestionsCheck()
         case "histsuggcap": historyCapCheck()
         case "histsuggbrowse": historyCapCheck(keepBrowsing: true)

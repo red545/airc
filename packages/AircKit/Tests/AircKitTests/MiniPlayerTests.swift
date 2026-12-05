@@ -25,4 +25,16 @@ final class MiniPlayerTests: XCTestCase {
         state.minimize(from: frame.offsetBy(dx: 40, dy: 0))
         XCTAssertEqual(state.expand(), frame.offsetBy(dx: 40, dy: 0))
     }
+    /// pipblack: a refit while collapsed (a new video size) becomes the frame expanding restores; expanded, it's ignored.
+    func testRefitWhileCollapsed() {
+        var state = MiniPlayerState()
+        let film = CGRect(x: 100, y: 80, width: 480, height: 270), vertical = CGRect(x: 400, y: 80, width: 203, height: 360)
+        state.refit(vertical)
+        XCTAssertFalse(state.isMinimized)
+        state.minimize(from: film)
+        state.refit(vertical)
+        XCTAssertTrue(state.isMinimized)
+        XCTAssertEqual(state.expand(), vertical)
+        XCTAssertNil(state.expand())
+    }
 }

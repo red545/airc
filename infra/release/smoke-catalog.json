@@ -2055,6 +2055,39 @@
    "idle": 125
   },
   {
+   "id": "pipblack-bg",
+   "kind": "nf",
+   "script": "pipblack",
+   "mode": "bg",
+   "engines": {
+    "chromium": 33,
+    "webkit": 5
+   },
+   "seconds": {
+    "chromium": 150,
+    "webkit": 30
+   },
+   "paths": [
+    "S/PictureInPicture/*",
+    "K/MiniPlayer.swift"
+   ]
+  },
+  {
+   "id": "pipblack-long-bg",
+   "kind": "nf",
+   "script": "pipblack-long",
+   "mode": "bg",
+   "engines": {
+    "chromium": 24
+   },
+   "seconds": {
+    "chromium": 150
+   },
+   "paths": [
+    "S/PictureInPicture/*"
+   ]
+  },
+  {
    "id": "pipcontrols-pfg",
    "kind": "nf",
    "script": "pipcontrols",

@@ -14,6 +14,10 @@ final class MiniPlayerPresentation: NSObject {
     private var aspect = NSSize.zero
     private var videoAspect: CGFloat?
     private var monitor: Any?
+    private var resizeObserver: NSObjectProtocol?, moveObserver: NSObjectProtocol?
+    /// The pill's frame while collapsed; our own spring is running (its frames aren't the engine's refits).
+    private var pillFrame: NSRect?
+    private var animating = false
     private lazy var animator = FrameAnimator(view: controls ?? pill)
     let pill = NSView()
     let title = PiPButton(symbol: "arrow.up.left.and.arrow.down.right", size: 11, style: .pill, label: "Expand Mini Player")
@@ -32,7 +36,20 @@ final class MiniPlayerPresentation: NSObject {
         play.action = { [weak controls] in controls?.actions.playPause() }
     }
 
-    deinit { if let monitor { NSEvent.removeMonitor(monitor) } }
+    deinit {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        for o in [resizeObserver, moveObserver].compactMap({ $0 }) { NotificationCenter.default.removeObserver(o) }
+    }
+
+    /// pipblack A/B: the old behaviour, where an engine refit while collapsed left a video-sized window under the pill's
+    /// dark plate (test builds only).
+    static var keepsCollapsedOnRefit: Bool {
+        #if AIRC_TESTING
+        return ProcessInfo.processInfo.environment["AIRC_PIPBLACK_OFF"] != "1"
+        #else
+        return true
+        #endif
+    }
 
     /// The minus button hides the window, never the media, tracks or page.
     func hideWindow() {
@@ -54,7 +71,18 @@ final class MiniPlayerPresentation: NSObject {
 
     func attach() {
         if let monitor { NSEvent.removeMonitor(monitor); self.monitor = nil }
-        guard controls?.window != nil else { return }
+        for o in [resizeObserver, moveObserver].compactMap({ $0 }) { NotificationCenter.default.removeObserver(o) }
+        resizeObserver = nil; moveObserver = nil
+        guard let window = controls?.window else { return }
+        resizeObserver = NotificationCenter.default.addObserver(forName: NSWindow.didResizeNotification, object: window, queue: .main) {
+            [weak self] _ in self?.windowResized()
+        }
+        // A dragged pill stays where it was put.
+        moveObserver = NotificationCenter.default.addObserver(forName: NSWindow.didMoveNotification, object: window, queue: .main) {
+            [weak self, weak window] _ in
+            guard let self, let window, self.state.isMinimized, !self.animating, let pill = self.pillFrame, window.frame.size == pill.size else { return }
+            self.pillFrame = window.frame
+        }
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.rightMouseDown, .keyDown, .leftMouseDown]) { [weak self] event in
             guard let self, let c = self.controls, let window = c.window, event.window === window else { return event }
             let onChrome = self.handlesPointer(at: event.locationInWindow)
@@ -98,6 +126,7 @@ final class MiniPlayerPresentation: NSObject {
         videoAspect = CGFloat(width / height)
         if let destination = expandingTo, let window = controls?.window {
             animator.cancel("miniPlayer")
+            animating = false
             window.setFrame(fittingVideo(destination, in: window), display: true)
             window.minSize = minimum
             window.contentAspectRatio = aspect
@@ -121,6 +150,29 @@ final class MiniPlayerPresentation: NSObject {
         return result
     }
 
+    /// The engine refits its window to every new video size (Chromium's UpdateNaturalSize: an ad, then the film; a quality
+    /// change; a vertical video), also while collapsed. Without this the window grew back to a video-sized frame that
+    /// the pill's dark plate covered entirely: a black picture in picture. The refit is where expanding goes; the
+    /// window stays the pill.
+    private func windowResized() {
+        guard Self.keepsCollapsedOnRefit, state.isMinimized, !animating, let pill = pillFrame, let window = controls?.window else { return }
+        let f = window.frame
+        guard f.size != pill.size else { return }
+        // The new video's shape at the size the person had (the engine refits from the pill's small frame), from the
+        // pill's corner, as collapsing took it.
+        let before = state.expandedFrame ?? f, ratio = f.width / max(1, f.height), area = before.width * before.height
+        let size = NSSize(width: (area * ratio).squareRoot(), height: (area / ratio).squareRoot())
+        state.refit(NSRect(x: pill.maxX - size.width, y: pill.minY, width: size.width, height: size.height))
+        if window.minSize.height > pill.height { minimum = window.minSize }
+        DispatchQueue.main.async { [weak self, weak window] in
+            guard let self, let window, self.state.isMinimized, !self.animating, let pill = self.pillFrame, window.frame != pill else { return }
+            window.minSize = NSSize(width: 260, height: 48)
+            window.contentAspectRatio = .zero
+            window.setFrame(pill, display: true)
+            self.update()
+        }
+    }
+
     func setMinimized(_ minimized: Bool, animated: Bool = true) {
         guard let c = controls, let window = c.window, state.isMinimized != minimized else { return }
         animator.cancel("miniPlayer")
@@ -134,18 +186,22 @@ final class MiniPlayerPresentation: NSObject {
             window.minSize = NSSize(width: 260, height: 48)
             window.contentAspectRatio = .zero
             target = NSRect(x: from.maxX - 260, y: from.minY, width: 260, height: 48)
+            pillFrame = target
         } else {
+            pillFrame = nil
             target = fittingVideo(state.expand() ?? from, in: window)
             expandingTo = target
         }
         update()
         let finish = { [weak self, weak window] in
             guard let self, let window else { return }
+            self.animating = false
             window.setFrame(target, display: true)
             if !minimized { window.minSize = self.minimum; window.contentAspectRatio = self.aspect; self.expandingTo = nil }
             self.controls?.flashControls()
         }
-        if !animated || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { finish(); return }
+        if !animated || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { animating = true; finish(); return }
+        animating = true
         animator.spring("miniPlayer", from: 0, to: 1, spring: Spring(response: 0.32, dampingRatio: 1), update: { [weak window] t in
             window?.setFrame(NSRect(x: from.minX + (target.minX - from.minX) * t, y: from.minY + (target.minY - from.minY) * t,
                                    width: from.width + (target.width - from.width) * t, height: from.height + (target.height - from.height) * t), display: true)

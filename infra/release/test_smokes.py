@@ -189,6 +189,29 @@ class Standing(unittest.TestCase):
         self.assertFalse(smokes.judge(text + never, dict(r, want=21), {}, 11.63, at)[0])
         self.assertFalse(smokes.judge(text + 'FAIL other\n', dict(r, want=21), {}, 11.63, at)[0])
 
+    def test_repo_split_divider_tick_ruling_at_load(self):
+        """Lead 2026-12-05T08:30Z: the split divider-tick p95 timing line, measured at load (0.1.78 tail: 198 PASS +
+        p95 8.992 ms at load 9.81 + the pace line; rerun 262 PASS + p95 11.135 ms at load 23.53); never at low load."""
+        import re
+        rules = smokes.load_rules(smokes.standing_rulings())['chromium-events-fg']
+        tick = next(x for x in rules if 'divider tick' in x[0])
+        self.assertEqual((tick[1], tick[2]), (1, 8.0))
+        line = 'FAIL split (resize): each divider tick fits a 120 Hz frame (p95 8.992 ms of 8.3)'
+        pace = "FAIL split (resize): the drag kept the display's pace: 16 of 77 frames longer than 1.5 intervals at 120 Hz"
+        self.assertTrue(re.search(tick[0], line))
+        self.assertFalse(re.search(tick[0], 'FAIL split (resize): each divider tick fits a 120 Hz frame (never)'))
+        self.assertFalse(re.search(tick[0], 'FAIL split (resize): the app hung'))
+        at = smokes.load_rules(smokes.standing_rulings())
+        r = dict(case='events-fg', id='chromium-events-fg', engine='chromium', want=200, allow_env=None)
+        tail = 'PASS x\n' * 198 + line + '\n' + pace + '\n'
+        ok, _, _, left, allowed, info = smokes.judge(tail, r, {}, 9.81, at)
+        self.assertTrue(ok); self.assertEqual(sorted(allowed), sorted([line, pace])); self.assertEqual(left, [])
+        self.assertFalse(smokes.judge(tail, r, {}, 7.5, at)[0])                       # quiet machine: red
+        rerun = 'PASS x\n' * 262 + 'FAIL split (resize): each divider tick fits a 120 Hz frame (p95 11.135 ms of 8.3)\n'
+        self.assertTrue(smokes.judge(rerun, r, {}, 23.53, at)[0])
+        self.assertFalse(smokes.judge(tail + line + '\n', r, {}, 9.81, at)[0])          # max 1 tick line
+        self.assertFalse(smokes.judge(tail + 'FAIL other\n', r, {}, 9.81, at)[0])
+
     PIP = 'SKIP pipcontrols: owner HID idle must be at least 120 seconds'
 
     def test_env_skip_is_not_a_red(self):

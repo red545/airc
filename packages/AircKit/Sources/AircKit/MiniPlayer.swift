@@ -26,6 +26,11 @@ public struct MiniPlayerState: Equatable {
     public mutating func minimize(from frame: CGRect) {
         if expandedFrame == nil { expandedFrame = frame }
     }
+    /// While collapsed, the window was refitted to a new video (an ad, then the film; a quality change): expanding goes
+    /// there. No effect when expanded.
+    public mutating func refit(_ frame: CGRect) {
+        if expandedFrame != nil { expandedFrame = frame }
+    }
     public mutating func expand() -> CGRect? {
         defer { expandedFrame = nil }
         return expandedFrame
