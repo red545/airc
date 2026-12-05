@@ -1054,5 +1054,23 @@
     "detail": "With the Chromium engine, switching tabs no longer sometimes takes an extra frame: the page you leave now hides after the new one is on screen.",
     "action": "none",
     "image": null
+  },
+  "Choose where links from other apps open: Little Airc or the main window": {
+    "title": "Where links open",
+    "detail": "Settings › Links › Open links from other apps in: pick Little Airc or Main window. Main window opens links from other apps as a new tab in your most recent Space.",
+    "action": "none",
+    "image": null
+  },
+  "Make Little Airc bigger to turn it into a tab": {
+    "title": "Little Airc becomes a tab",
+    "detail": "The green button, a double-click on the top row or dragging Little Airc almost to full screen moves its page into the main window. The green button no longer zooms it; turn this off in Settings › Links.",
+    "action": "none",
+    "image": null
+  },
+  "Choose per app, and for local development links": {
+    "title": "Links per app",
+    "detail": "Settings › Links › Links from these apps: open one app's links in Little Airc or the main window. Local and development links (localhost, .local) get their own choice. They sync.",
+    "action": "none",
+    "image": null
   }
 }
