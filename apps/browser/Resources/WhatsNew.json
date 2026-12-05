@@ -2,6 +2,17 @@
   "schema": 1,
   "releases": [
     {
+      "version": "0.1.80",
+      "highlights": [
+        {
+          "title": "Extensions in plain sight",
+          "lead": "Extensions are easy to find: pinned icons and the puzzle sit in the address field",
+          "detail": "Pinned extensions and the puzzle now stay in the sidebar's address field. Press ⌘E for the list, with a pin and a ⋯ menu for each extension.",
+          "icon": "puzzlepiece.extension"
+        }
+      ]
+    },
+    {
       "version": "0.1.79",
       "highlights": [
         {
