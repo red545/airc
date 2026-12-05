@@ -1084,5 +1084,11 @@
     "detail": "A collapsed Mini Player no longer turns the picture-in-picture window black when the video changes size, for example when a YouTube ad ends.",
     "action": "none",
     "image": null
+  },
+  "Extensions are easy to find: pinned icons and the puzzle sit in the address field": {
+    "title": "Extensions in plain sight",
+    "detail": "Pinned extensions and the puzzle now stay in the sidebar's address field. Press ⌘E for the list, with a pin and a ⋯ menu for each extension.",
+    "action": "none",
+    "image": null
   }
 }

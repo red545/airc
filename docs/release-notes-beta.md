@@ -1,15 +1,24 @@
-# Airc 0.1.79 public beta
+# Airc 0.1.80 public beta
 
 Airc is an Arc-style browser with a native macOS interface on Chromium 156.0.8078.129.
-This update keeps your Today tabs loaded when you go back to them and fixes a black picture-in-picture window. It
-includes everything from 0.1.78. The release manifest records the exact build, source and checksums.
+This update puts your extensions in plain sight in the address field. It includes everything from 0.1.79. The release
+manifest records the exact build, source and checksums.
 
 - **Mac:** Apple silicon only, macOS 14 or later. Tested on macOS 26.
 - **Installing:** open the signed, notarized DMG and drag Airc to Applications.
 - **Updates:** Stable checks automatically. Choose Nightly in Settings → General to try newer builds.
   Switching back never downgrades your data.
 
-## New since 0.1.78
+## New since 0.1.79
+
+- **Extensions are easy to find: pinned icons and the puzzle sit in the address field.** Once an extension is on, the
+  puzzle and your pinned extensions, with their badges, stay at the end of the sidebar's address field instead of
+  showing only while the pointer is over the sidebar. ⌘E lists the profile's extensions with a pin and a ⋯ menu for
+  each (Pin, Turn Off or On, Settings, Install in All Profiles, Remove), and the Command Bar finds them by name to
+  open, pin or turn off. With no extensions yet, the list links to the Chrome Web Store. Turning one back on or
+  removing it still opens chrome://extensions for now.
+
+## Included from 0.1.79
 
 - **Today tabs no longer reload every time you go back to them.** On a busy Mac, macOS often reports moderate memory
   pressure for hours, and Airc unloaded a hidden tab every few seconds while it did, so going back to a Today tab
