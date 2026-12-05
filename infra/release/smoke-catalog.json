@@ -1976,6 +1976,47 @@
    ]
   },
   {
+   "id": "littleflow-pfg",
+   "kind": "nf",
+   "script": "littleflow",
+   "mode": "pfg",
+   "engines": {
+    "chromium": 21,
+    "webkit": 21
+   },
+   "limit": 420,
+   "seconds": {
+    "chromium": 45,
+    "webkit": 45
+   },
+   "paths": [
+    "S/Browser/LittleArc*.swift",
+    "S/Settings/SettingsWindow.swift",
+    "S/App/AppDelegate.swift",
+    "K/LinkRules.swift"
+   ],
+   "note": "littleflow f395bb89 (artifacts/littleflow/REPORT.md): Settings \u203a Links routing (8 cases incl. a real GURL event), Little Airc grows into the main window (green button, Window \u203a Zoom, row double-click, live resize, \u2318O) posted + real (driver click on the green button, real \u2318O, real corner drag). Real input in a dedicated session = pfg. C 21/0, W 21/0."
+  },
+  {
+   "id": "parityp06d-pfg",
+   "kind": "nf",
+   "script": "parityp06d",
+   "mode": "pfg",
+   "engines": {
+    "chromium": 11,
+    "webkit": 11
+   },
+   "seconds": {
+    "chromium": 25,
+    "webkit": 25
+   },
+   "paths": [
+    "S/Browser/LittleArc*.swift",
+    "K/LinkRules.swift"
+   ],
+   "note": "P06d: \u2325\u2318-clicked links open in Little Airc. The \u2325\u2318-click line needs real clicks (posted: 6/1); littleflow's run with real clicks: C 11/0, W 11/0."
+  },
+  {
    "id": "pipreturn-bg",
    "kind": "nf",
    "script": "pipreturn",

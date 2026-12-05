@@ -37,6 +37,7 @@ const used = [
   "show-toolbar",
   "remembered-profiles",
   "settings-links",
+  "settings-links-apps", // littleflow f395bb89: per-app and local-link choices (released in 0.1.78)
   "favorite-split",
   "private-window",
   "onboarding-import-browsers",

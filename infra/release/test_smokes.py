@@ -143,7 +143,7 @@ class Standing(unittest.TestCase):
         """The lead's 2026-12-01T05:41Z standing rulings: the 0.1.74 tail lines match, the stuck forms don't."""
         at = smokes.load_rules(smokes.standing_rulings())
         fs = at['cbfocus-tfg-C'][0]; ev = at['chromium-events-fg'][0]
-        self.assertEqual((fs[1], fs[2], ev[1], ev[2]), (1, 8.0, 1, 8.0))
+        self.assertEqual((fs[1], fs[2], ev[1], ev[2]), (4, 8.0, 1, 8.0))
         import re
         self.assertTrue(re.search(fs[0], self.FS))
         self.assertFalse(re.search(fs[0], 'FAIL cbfocus (WebKit, fix) fsrace: left element full screen within 1500 ms (never)'))
@@ -156,7 +156,7 @@ class Standing(unittest.TestCase):
         engines, at load >= 8; never a stuck/never line. 0.1.75's tail: fsbutton 1782 ms at load 17.96."""
         import re
         rx, mx, lmin = smokes.load_rules(smokes.standing_rulings())['cbfocus-tfg-C'][0]
-        self.assertEqual((mx, lmin), (1, 8.0))
+        self.assertEqual((mx, lmin), (4, 8.0))
         for case in ('fsrace', 'fsbutton', 'fsesc', 'fstab'):
             for eng in ('WebKit', 'Chromium'):
                 self.assertTrue(re.search(rx, f'FAIL cbfocus ({eng}, fix) {case}: left element full screen within 1500 ms (1782 ms)'), (case, eng))
@@ -171,6 +171,23 @@ class Standing(unittest.TestCase):
         at = smokes.load_rules(smokes.standing_rulings())
         self.assertTrue(smokes.judge(text, r, {}, 17.96, at)[0])
         self.assertFalse(smokes.judge(text, r, {}, 7.5, at)[0])
+
+    def test_repo_exit_time_ruling_covers_several_lines_in_one_run(self):
+        """Lead 2026-12-04T23:38Z: any number of exit-time lines (0.1.77's tail: fsbutton 2065, fstab 1545, fsrace
+        1610 ms in one WebKit run, load 4.68 at start, 11.63 at end); never a "never left" line."""
+        r = dict(case='cbfocus-tfg-C', id='webkit-cbfocus-tfg-C', engine='webkit', want=20, allow_env=None)
+        lines = [f'FAIL cbfocus (WebKit, fix) {c}: left element full screen within 1500 ms ({ms} ms)'
+                 for c, ms in (('fsbutton', 2065), ('fstab', 1545), ('fsrace', 1610))]
+        text = 'PASS x\n' * 17 + '\n'.join(lines) + '\n'
+        at = smokes.load_rules(smokes.standing_rulings())
+        ok, _, _, left, allowed, info = smokes.judge(text, r, {}, 11.63, at)
+        self.assertTrue(ok); self.assertEqual(allowed, lines); self.assertEqual(info['want_effective'], 17)
+        self.assertFalse(smokes.judge(text, r, {}, 7.5, at)[0])                      # quiet machine: red
+        four = text + 'FAIL cbfocus (WebKit, fix) fsesc: left element full screen within 1500 ms (1700 ms)\n'
+        self.assertTrue(smokes.judge(four, dict(r, want=21), {}, 11.63, at)[0])       # all four exit cases
+        never = 'FAIL cbfocus (WebKit, fix) fsesc: left element full screen within 1500 ms (never)\n'
+        self.assertFalse(smokes.judge(text + never, dict(r, want=21), {}, 11.63, at)[0])
+        self.assertFalse(smokes.judge(text + 'FAIL other\n', dict(r, want=21), {}, 11.63, at)[0])
 
     PIP = 'SKIP pipcontrols: owner HID idle must be at least 120 seconds'
 

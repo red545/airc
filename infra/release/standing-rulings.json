@@ -76,7 +76,16 @@
    "max": 1,
    "load_min": 8,
    "ruled": "lead 2026-12-01T16:01Z (fsrace since 2026-12-01T05:41Z)",
-   "why": "measured at load: a full-screen EXIT-time line just over its 1500 ms budget while buildmac's load was high (0.1.75 tail: fsbutton 1782 ms at load 18.0; earlier fsrace 1738 ms). Every exit case (fsrace, fsbutton, fsesc, fstab), both engines; excused only when the 1-min load at the run's start or end was >= 8. Never a stuck form: \"(never)\" or \"never stuck\" lines stay red."
+   "why": "measured at load: a full-screen EXIT-time line just over its 1500 ms budget while buildmac's load was high (0.1.75 tail: fsbutton 1782 ms at load 18.0; earlier fsrace 1738 ms). Every exit case (fsrace, fsbutton, fsesc, fstab), both engines; excused only when the 1-min load at the run's start or end was >= 8. Never a stuck form: \"(never)\" or \"never stuck\" lines stay red.",
+   "lifted": "lead 2026-12-04T23:38Z: replaced by the cbfocus-tfg-C entry for any number of full-screen exit-time lines (max 4: one per exit case)"
+  },
+  {
+   "target": "cbfocus-tfg-C",
+   "regex": "^FAIL cbfocus \\((WebKit|Chromium), fix\\) (fsrace|fsbutton|fsesc|fstab): left element full screen within 1500 ms \\([0-9]+ ms\\)$",
+   "max": 4,
+   "load_min": 8,
+   "ruled": "lead 2026-12-04T23:38Z (any number of exit-time lines; every exit case since 2026-12-01T16:01Z, fsrace since 2026-12-01T05:41Z)",
+   "why": "measured at load: full-screen EXIT-time lines just over their 1500 ms budget while buildmac's load was high (0.1.75 tail: fsbutton 1782 ms at load 18.0; 0.1.77 tail: fsbutton 2065, fstab 1545, fsrace 1610 ms in one run at end load 11.6, all left). Any number of exit cases (fsrace, fsbutton, fsesc, fstab: max 4, one per case), both engines; excused only when the 1-min load at the run's start or end was >= 8. Never a stuck form: \"(never)\" or \"never stuck\" lines stay red, and any other FAIL keeps the run red."
   },
   {
    "target": "chromium-events-fg",

@@ -9,7 +9,7 @@
 // makes untrue, a Coming row it delivers); `from` shows a row only then. Previews show the state after the newest
 // release. `shot` names a file in src/assets/screens (scripts/sync-screenshots.mjs).
 
-export type Since = "0.1.0" | "0.1.2" | "0.1.3" | "0.1.4" | "0.1.5" | "0.1.6" | "0.1.7" | "0.1.8" | "0.1.9" | "0.1.10" | "0.1.11" | "0.1.12" | "0.1.13" | "0.1.14" | "0.1.15" | "0.1.16" | "0.1.17" | "0.1.18" | "0.1.19" | "0.1.20" | "0.1.21" | "0.1.22" | "0.1.23" | "0.1.24" | "0.1.25" | "0.1.26" | "0.1.27" | "0.1.28" | "0.1.29" | "0.1.30" | "0.1.31" | "0.1.32" | "0.1.33" | "0.1.34" | "0.1.35" | "0.1.36" | "0.1.37" | "0.1.42" | "next" | "coming";
+export type Since = "0.1.0" | "0.1.2" | "0.1.3" | "0.1.4" | "0.1.5" | "0.1.6" | "0.1.7" | "0.1.8" | "0.1.9" | "0.1.10" | "0.1.11" | "0.1.12" | "0.1.13" | "0.1.14" | "0.1.15" | "0.1.16" | "0.1.17" | "0.1.18" | "0.1.19" | "0.1.20" | "0.1.21" | "0.1.22" | "0.1.23" | "0.1.24" | "0.1.25" | "0.1.26" | "0.1.27" | "0.1.28" | "0.1.29" | "0.1.30" | "0.1.31" | "0.1.32" | "0.1.33" | "0.1.34" | "0.1.35" | "0.1.36" | "0.1.37" | "0.1.42" | "0.1.78" | "next" | "coming";
 
 export interface Feature {
   title: string;
@@ -84,6 +84,7 @@ export const shotAlt: Record<string, string> = {
   "little-arc-window": "Little Airc: a link from another app in its own small window, with Open in Personal at the top.",
   "remembered-profiles": "Settings → Links: links from other apps, the remembered Little Airc profiles, and Peek.",
   "settings-links": "Settings → Links: Air Traffic Control with a rule that sends figma.com to the Studio Space.",
+  "settings-links-apps": "Settings → Links: links from other apps open in Little Airc, local and development links in the main window, and per-app choices: Terminal → Main window, Mail → Little Airc.",
   "split-view-3": "Split View with three panes in the Travel Space: a map, the Lisbon article and its trams.",
   "pinned-split": "A split pinned as one row in the Studio sidebar: Bauhaus beside Helvetica.",
   "favorite-split": "A split kept as one Favorite tile in the dark Work Space: two pages side by side.",
@@ -206,6 +207,9 @@ export const groups: Group[] = [
       { title: "It remembers your profile", line: "Little Airc keeps the profile you pick for each site. Settings → Links forgets them.", since: "0.1.2", shot: "remembered-profiles" },
       { title: "Open in any Space", line: "The chip's chevron (⇧⌘O) lists your Spaces in their colours and says which would reload the page in another profile. Search Spaces (⌥⌘O) finds one as you type.", since: "0.1.3", shot: "little-arc-menu-window" },
       { title: "From any app", line: "Turn it on for any app in Settings → Links, then press ⌥⌘N in any app, even one in full screen.", since: "0.1.3" },
+      { title: "Or straight to your window", line: "Settings → Links → Open links from other apps in: Little Airc, or Main window for a new tab in your most recent Space.", since: "0.1.78" },
+      { title: "Bigger becomes a tab", line: "The green button, Window → Zoom, a double-click on the top row or dragging Little Airc almost to full screen moves its page into the main window, growing into place. A switch in Settings → Links keeps the old zoom.", since: "0.1.78" },
+      { title: "Per app, and for localhost", line: "Send one app's links to Little Airc or the main window, like Terminal's to the main window and Mail's to Little Airc, and choose for local development links (localhost, 127.0.0.1, .local). Air Traffic Control rules come first.", since: "0.1.78", shot: "settings-links-apps" },
       { title: "Rules for Peek too", line: "Air Traffic Control rules also apply to links that would open in Peek.", since: "0.1.2", shot: "settings-links" },
       { title: "⌥⌘-click a link", line: "⌥⌘-click any link to open it in Little Airc.", since: "0.1.4" },
       { title: "Show or close them all", line: "Window → Show Little Airc Windows brings every one back, minimized ones too. Close Little Airc Windows puts their pages in the Archive. Both are in ⌘T.", since: "0.1.5" },
