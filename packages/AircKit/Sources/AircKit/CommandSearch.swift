@@ -323,6 +323,22 @@ public enum CommandSearch {
     public static let maxSites = 2
     public static let maxSitesForName = 4
 
+    /// Whether `query` names a command by its title: at least 4 typed characters that start one of the title's words
+    /// ("chrome" or "web st" → "Chrome Web Store"; "chr", "store x", or a keyword-only match like "chrome" → "Manage
+    /// Extensions…" don't). Commands that rank below the person's pages (the extension commands) keep their place
+    /// when named.
+    public static func namesCommand(_ query: String, title: String) -> Bool {
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        guard q.count >= 4 else { return false }
+        let t = Array(title.lowercased())
+        let typed = Array(q)
+        guard typed.count <= t.count else { return false }
+        for i in 0...(t.count - typed.count) where i == 0 || !(t[i - 1].isLetter || t[i - 1].isNumber) {
+            if t[i] == typed[0], Array(t[i..<(i + typed.count)]) == typed { return true }
+        }
+        return false
+    }
+
     /// Your results (`personal`, ranked: open tabs, pinned items, Favorites, history, Spaces, commands) and built-in
     /// sites in one list. Yours keep their order. A site goes after every result of yours that matches as well (within
     /// `siteMargin`), so it never pushes down one you would have picked; a site you have open, pinned or in history

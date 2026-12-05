@@ -3220,6 +3220,18 @@ extension WindowController: CommandBarHost {
     /// Open tabs, pinned items, Favorites and history of the current profile (SP-24), Spaces, commands, the search row
     /// and the profile's search suggestions. "/…" lists only actions.
     /// Test builds can build every candidate for an empty query as before (`AIRC_CB_EMPTY_BASELINE=1`, P02b).
+    /// Extension commands below the person's pages unless named (0.1.81); test builds bring back 0.1.80's ranking with
+    /// `AIRC_CB_EXTCMDS_OLD=1` for A/Bs.
+    private static let demotesExtensionCommands: Bool = {
+        #if AIRC_TESTING
+        return ProcessInfo.processInfo.environment["AIRC_CB_EXTCMDS_OLD"] != "1"
+        #else
+        return true
+        #endif
+    }()
+    /// How many more than the seven shown are ranked, so pages a demoted command pushed out can move up.
+    private static let belowPagesSlack = 6
+
     private static let prunesEmptyQuery: Bool = {
         #if AIRC_TESTING
         return ProcessInfo.processInfo.environment["AIRC_CB_EMPTY_BASELINE"] != "1"
@@ -3373,10 +3385,32 @@ extension WindowController: CommandBarHost {
         // or two of them (more for a site's exact name); not the one already completed inline, nor the address typed.
         var personal = Perf.time("cb.rank") { () -> [CommandSearch.Result] in
             // Only the bar's own keys narrow: what another caller ranks must not change what the next key may skip.
-            guard reuses else { return CommandSearch.rank(q, candidates, limit: 7) }
-            var n = block.narrowing
-            defer { block.narrowing = n }
-            return CommandSearch.rank(q, candidates, limit: 7, stable: stable, narrowing: &n, prepared: session?.prepared)
+            // A few more than shown, so pages a demoted command would have pushed out are there to move up.
+            let top: [CommandSearch.Result]
+            if reuses {
+                var n = block.narrowing
+                top = CommandSearch.rank(q, candidates, limit: 7 + Self.belowPagesSlack, stable: stable, narrowing: &n,
+                                         prepared: session?.prepared)
+                block.narrowing = n
+            } else {
+                top = CommandSearch.rank(q, candidates, limit: 7 + Self.belowPagesSlack)
+            }
+            // Extension commands go below the person's own pages (tabs, pinned, history) unless what's typed names
+            // them: a word of the command's title starts with at least 4 of the typed characters (lead, 0.1.81).
+            let below = { (r: CommandSearch.Result) -> Bool in
+                guard Self.demotesExtensionCommands, r.candidate.kind == .action, let i = block.lastIndex[r.candidate.id],
+                      commandList[i].belowPages else { return false }
+                return !CommandSearch.namesCommand(q, title: commandList[i].title)
+            }
+            let pages: Set<CommandSearch.Kind> = [.history, .openTab, .pinned, .favorite]
+            var out = top
+            if let lastPage = top.lastIndex(where: { pages.contains($0.candidate.kind) }) {
+                let moved = top[..<lastPage].filter(below)
+                if !moved.isEmpty {
+                    out = top[..<lastPage].filter { !below($0) } + [top[lastPage]] + moved + top[(lastPage + 1)...]
+                }
+            }
+            return Array(out.prefix(7))
         }
         // cbfixes: "New ChatGPT Message" (Ask Claude…) from two letters on ("gp", "ne", "ask"), never for the first
         // one: with Automatic on for ChatGPT users, "g" showed it and its row cost the first key ~1 ms (askai's cbperf).
@@ -3535,6 +3569,9 @@ extension WindowController: CommandBarHost {
         var symbol: String
         var hint: String
         var keywords: [String]
+        /// Ranks below the person's own pages unless what's typed names it (`CommandSearch.namesCommand`): the
+        /// extension commands (0.1.81), so "chrome" doesn't push a visited Web Store page out of the eight rows.
+        var belowPages = false
         var run: () -> Void
     }
 

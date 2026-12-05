@@ -368,6 +368,8 @@ extension WindowController {
                 self?.openExtensionStore()
             })
         }
+        // Below the person's own pages unless named (0.1.81): "chrome" must not push a visited page out.
+        for i in a.indices { a[i].belowPages = true }
         return a
     }
 
