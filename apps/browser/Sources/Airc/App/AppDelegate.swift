@@ -216,6 +216,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         ProfileHost.migrateColors(in: store)
         settings = AppSettings(directory: AppPaths.dataDirectory)
+        let earlySources = linkSourcesBeforeSettings; linkSourcesBeforeSettings = []
+        earlySources.forEach { noteLinkSource($0) }
         // darkfix: Settings › Appearance (Auto follows macOS; Light / Dark force it), before any window draws.
         AppAppearance.start(app: self)
         let services = LaunchTimeline.begin("telemetry, crash reports, feedback")
@@ -471,9 +473,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// littleflow: the apps that sent links lately, for Settings › Links › Add App. Only real bundle IDs, never Airc's.
+    /// A link that launches Airc can arrive before applicationDidFinishLaunching has loaded `settings` (the GURL event
+    /// comes during AppKit's reopen step); its sender is noted once the settings exist.
+    private var linkSourcesBeforeSettings: [String] = []
+
     private func noteLinkSource(_ source: String?) {
-        guard let id = source, id.contains("."), !id.hasPrefix("pid "), id != Bundle.main.bundleIdentifier,
-              settings.values.recentLinkSources.first != id else { return }
+        guard let id = source, id.contains("."), !id.hasPrefix("pid "), id != Bundle.main.bundleIdentifier else { return }
+        guard settings != nil else { linkSourcesBeforeSettings.append(id); return }
+        guard settings.values.recentLinkSources.first != id else { return }
         var list = settings.values.recentLinkSources.filter { $0 != id }
         list.insert(id, at: 0)
         settings.values.recentLinkSources = Array(list.prefix(8))

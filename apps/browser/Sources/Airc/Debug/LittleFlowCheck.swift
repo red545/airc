@@ -156,7 +156,8 @@ extension SnapshotRunner {
                     let tab = self.c.store.todayTabs(ofSpace: target).first { $0.url.contains("x=" + tag) }
                     let shown = tab != nil && self.c.shownTabID == tab?.id && self.c.currentSpaceID == target
                     let closed = self.c.app?.littleArcs.isEmpty == true
-                    let viaOK = via.map { little?.expandState.lastExpandVia?.contains($0) == true } ?? true
+                    // `via` may list alternatives ("a|b"): any one of them in the recorded expand reason.
+                    let viaOK = via.map { v in v.split(separator: "|").contains { little?.expandState.lastExpandVia?.contains($0) == true } } ?? true
                     let ghostExpected = self.c.window.isVisible && self.c.window.isOnActiveSpace && !LittleArcController.startsHidden
                         && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
                     let ghost = LittleArcController.ghostsShown > ghosts
@@ -184,7 +185,9 @@ extension SnapshotRunner {
 
         openLittle("zoom")
         run { little?.window.performZoom(nil) }
-        expectMoved("zoom", "Window › Zoom (posted)", via: "Zoom")
+        // In a key window NSWindow.performZoom clicks the zoom button (the green button's action); otherwise AppKit asks
+        // windowShouldZoom. Both expand; the reason says which path ran (release090 gate: "the green button" when key).
+        expectMoved("zoom", "Window › Zoom (posted)", via: "Zoom|green button")
 
         // System Settings' title-bar double-click (read here as the app reads it).
         let dblAction = UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") ?? "Maximize"
