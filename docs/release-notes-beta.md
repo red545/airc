@@ -1,15 +1,32 @@
-# Airc 0.1.77 public beta
+# Airc 0.1.78 public beta
 
 Airc is an Arc-style browser with a native macOS interface on Chromium 156.0.8078.129.
-This update brings Chromium 156.0.8078.129 with Google's latest security fixes. It includes everything from 0.1.76.
-The release manifest records the exact build, source and checksums.
+This update lets you choose where links from other apps open, and turns Little Airc into a tab when you make it
+bigger. It includes everything from 0.1.77. The release manifest records the exact build, source and checksums.
 
 - **Mac:** Apple silicon only, macOS 14 or later. Tested on macOS 26.
 - **Installing:** open the signed, notarized DMG and drag Airc to Applications.
 - **Updates:** Stable checks automatically. Choose Nightly in Settings → General to try newer builds.
   Switching back never downgrades your data.
 
-## New since 0.1.76
+## New since 0.1.77
+
+- **Choose where links from other apps open: Little Airc or the main window.** In Settings › Links, "Open links from
+  other apps in" now offers Little Airc or Main window. Main window opens every link from another app as a new tab in
+  your most recent Space, so Little Airc stays off for links. Little Airc stays the default, and ⌥⌘N and ⌥⌘-click
+  still open it.
+- **Make Little Airc bigger to turn it into a tab.** The green button, Window › Zoom, a double-click on its top row
+  or dragging it almost as big as the screen now moves the page into the main window, in the Space on its Open in
+  button, and the window grows into place. ⌘O and Open in grow the same way. This changes the green button: it no
+  longer zooms Little Airc. To get the old zoom back, turn off "Make Little Airc a tab when you enlarge it" in
+  Settings › Links.
+- **Choose per app, and for local development links.** In Settings › Links, "Links from these apps" sends one app's
+  links to Little Airc or the main window, for example Terminal's links to the main window and Mail's to Little Airc;
+  Add App lists the apps that sent links lately. "Local and development links" does the same for localhost,
+  127.0.0.1, [::1] and .local addresses. Air Traffic Control rules still come first, and with sync on, these choices
+  sync between your Macs.
+
+## Included from 0.1.77
 
 - **Security update: Chromium 156.0.8078.129 with Google's latest security fixes.** Airc's Chromium engine moves from
   156.0.8078.109 to 156.0.8078.129, Chrome's Extended Stable update of 1 December 2026. It includes fixes for many
@@ -1127,3 +1144,5 @@ Source: `ec2603ae70ec069b2549cd81e29ce0b7446854cc`. Build: `202612010635`. Chann
 Source: `7354a54ad068ff1a3e08e3c9b85a95463a5aeb55`. Build: `202612011816`. Channel: stable. Engine: official.
 
 Source: `1063f30a3cff7043007e369786de4eba8364bcc5`. Build: `202612020415`. Channel: stable. Engine: official.
+
+Source: `170dafe68832ae3cba5e0717c39f515415814e47`. Build: `202612050441`. Channel: stable. Engine: official.

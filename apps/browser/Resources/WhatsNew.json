@@ -2,6 +2,29 @@
   "schema": 1,
   "releases": [
     {
+      "version": "0.1.78",
+      "highlights": [
+        {
+          "title": "Where links open",
+          "lead": "Choose where links from other apps open: Little Airc or the main window",
+          "detail": "Settings › Links › Open links from other apps in: pick Little Airc or Main window. Main window opens links from other apps as a new tab in your most recent Space.",
+          "icon": "arrow.up.forward.app"
+        },
+        {
+          "title": "Little Airc becomes a tab",
+          "lead": "Make Little Airc bigger to turn it into a tab",
+          "detail": "The green button, a double-click on the top row or dragging Little Airc almost to full screen moves its page into the main window. The green button no longer zooms it; turn this off in Settings › Links.",
+          "icon": "arrow.up.left.and.arrow.down.right"
+        },
+        {
+          "title": "Links per app",
+          "lead": "Choose per app, and for local development links",
+          "detail": "Settings › Links › Links from these apps: open one app's links in Little Airc or the main window. Local and development links (localhost, .local) get their own choice. They sync.",
+          "icon": "link"
+        }
+      ]
+    },
+    {
       "version": "0.1.77",
       "highlights": [
         {
