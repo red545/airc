@@ -46,6 +46,8 @@ final class OAuthAppsCheck {
     var answeredBefore = 0
     var originalExternalLinks: ExternalLinkTarget?
     var popupOpener: String?
+    /// Another app's (not display-sized) window above ours at the last real click's point, if any (redfix).
+    var lastCover: String?
     var sampler: Timer?
 
     init(runner: SnapshotRunner) {
@@ -189,6 +191,12 @@ final class OAuthAppsCheck {
             guard let l = little, let b = l.prompts.bubble else { check(false, "\(what): the card is up"); return done() }
             b.layoutSubtreeIfNeeded()
             guard let p = r.anchorPoint(anchor, in: b.hostingView) else { check(false, "\(what): \(anchor) is on the card"); return done() }
+            // redfix: where the click goes and what is there now, against the card's place (a card still moving in under load).
+            let frame = l.window.contentView?.superview
+            let hit = frame.flatMap { $0.hitTest($0.convert(p, from: nil)) }
+            note("click \(anchor) at \(NSStringFromPoint(p)) (window) hits \(hit.map { String(describing: type(of: $0)) } ?? "nothing")"
+                 + "\(hit.map { $0 === b || $0.isDescendant(of: b) } == true ? " (on the card)" : " (NOT on the card)"), card \(NSStringFromRect(b.frame)), "
+                 + "card layer \(b.layer.map { NSStringFromRect($0.presentation()?.frame ?? $0.frame) } ?? "-")")
             click(p, in: l.window, what, done)
         }
     }
@@ -203,8 +211,14 @@ final class OAuthAppsCheck {
         func go() {
             guard let primary = NSScreen.screens.first else { return done() }
             let s = w.convertPoint(toScreen: p)
+            let global = CGPoint(x: s.x, y: primary.frame.maxY - s.y)
+            // redfix: the window server's topmost window at the click point. Another app's window there (a picture in
+            // picture player, a notification, a consent prompt) takes the real click: evidence for a FAIL-ENV.
+            let above = Self.windowsAbove(at: global)
+            self.lastCover = above.first
+            self.note("\(what): other apps' windows above ours at the click point: \(above.isEmpty ? "none" : above.joined(separator: ", "))")
             // The driver refuses an empty --mods: a plain click passes none.
-            UIDriverClient.run(["--click", String(Double(s.x)), String(Double(primary.frame.maxY - s.y))]) { ok, out in
+            UIDriverClient.run(["--click", String(Double(global.x)), String(Double(global.y))]) { ok, out in
                 if !ok { self.note("FAIL-ENV \(what): the UI driver's click failed (\(out))") }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.2, execute: done)
             }
@@ -216,6 +230,29 @@ final class OAuthAppsCheck {
             if !(NSApp.isActive && w.isKeyWindow) { self.note("FAIL-ENV \(what): the window isn't key for a real click") }
             go()
         }
+    }
+
+    /// Other apps' windows above ours at `point` (global display coordinates, top-left origin), front to back: owner,
+    /// pid, layer and size. Display-sized overlays are left out: Notification Centre keeps a transparent one at layer 21
+    /// over everything that takes no clicks (every real click in a green run went through it). Owner names need no
+    /// Screen Recording permission (window titles would).
+    static func windowsAbove(at point: CGPoint) -> [String] {
+        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
+        else { return [] }
+        let screens = NSScreen.screens.map(\.frame.size)
+        var found: [String] = []
+        for info in list {   // front to back
+            guard let b = info[kCGWindowBounds as String] as? [String: CGFloat],
+                  let pid = info[kCGWindowOwnerPID as String] as? pid_t else { continue }
+            let alpha = info[kCGWindowAlpha as String] as? CGFloat ?? 1
+            let rect = CGRect(x: b["X"] ?? 0, y: b["Y"] ?? 0, width: b["Width"] ?? 0, height: b["Height"] ?? 0)
+            guard alpha > 0.01, rect.contains(point) else { continue }
+            if pid == getpid() { break }
+            if screens.contains(where: { rect.width >= $0.width && rect.height >= $0.height }) { continue }
+            found.append("\(info[kCGWindowOwnerName as String] as? String ?? "?") (pid \(pid), layer \(info[kCGWindowLayer as String] as? Int ?? 0), "
+                         + "\(Int(rect.width))x\(Int(rect.height)))")
+        }
+        return found
     }
 
     func externalPrompt() -> PagePrompt.ExternalApp? {
@@ -261,6 +298,15 @@ final class OAuthAppsCheck {
                 let t = self.token(via: via)
                 self.check(t?["ok"] as? Bool == true && t?["pkce"].map { $0 as? Bool == true } != false,
                            "\(what): the app gets the code and its PKCE exchange passes (\(t.map { "via \($0["via"] ?? "-"), ok \($0["ok"] ?? "-")" } ?? "nothing arrived"))")
+                // redfix: when nothing arrived, how the card was answered (a click that missed Open dismisses it) and what
+                // WebKit launched (the cold real red of 5 Dec 02:00-03:02Z left no trace of either).
+                if t == nil {
+                    let last = self.app?.promptCenter?.answered.last
+                    let launched = self.engine == "WebKit" ? ", WebKit app links opened \(WebKitExternalApps.launches.count)" : ""
+                    self.note("oauthapps \(what): nothing arrived: last card answer \(last.map { "\($0.label): \($0.answer)" } ?? "none"), "
+                              + "card still up \(self.little?.prompts.shown != nil)\(launched)")
+                    if let cover = self.lastCover { self.note("FAIL-ENV \(what): the real click went to \(cover), above our window at its point") }
+                }
                 done()
             }
         }

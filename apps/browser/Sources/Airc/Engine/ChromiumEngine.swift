@@ -469,6 +469,11 @@ final class ChromiumWindow: NSObject, EngineWindow, AircWindowDelegate {
             throw EngineHostingError.rejected("wrongEngine")
         }
         settlePendingHides()
+        // redfix: a page leaving another window with its hide still waiting there (a tab switch, then a park in the same
+        // turn) settles that hide now. Otherwise its layer stayed hidden in this window (its view was never hidden, so
+        // showing it here didn't bring the layer back) and the old window's late hide hid it here: the Agent card had
+        // no host to show and fell back to copies (0.1.77's agentpane posted).
+        if Self.settlesLeavingHide, let old = tab.owner, old !== self { old.settlePendingHide(tab) }
         if let error = core.moveTab(tab.core, profile: profile.core, to: host) {
             throw EngineHostingError.rejected(error)
         }
@@ -536,9 +541,28 @@ final class ChromiumWindow: NSObject, EngineWindow, AircWindowDelegate {
         #endif
     }()
 
+    /// redfix: a page moved to another window settles its waiting hide first, and a late hide never touches a page
+    /// another window owns. `AIRC_REDFIX_MOVEHIDE_OFF=1` (test builds) is the before arm.
+    static let settlesLeavingHide: Bool = {
+        #if AIRC_TESTING
+        return ProcessInfo.processInfo.environment["AIRC_REDFIX_MOVEHIDE_OFF"] != "1"
+        #else
+        return true
+        #endif
+    }()
+
     /// After Core Animation's before-waiting commit (order 2000000) in this turn, before any further event.
     private func hideAfterFrame() {
         guard hideObserver == nil else { return }
+        #if AIRC_TESTING
+        // redfix stress: on a busy main thread the run loop services the main queue before its before-waiting observers
+        // (a pass that handled a source skips them), so a block queued by the switch (the Agent page's park) can run
+        // before this hide. `AIRC_REDFIX_LATEHIDE=1` makes that order certain: the hide comes after the next main-queue turn.
+        if ProcessInfo.processInfo.environment["AIRC_REDFIX_LATEHIDE"] == "1" {
+            DispatchQueue.main.async { DispatchQueue.main.async { [weak self] in self?.settlePendingHides() } }
+            return
+        }
+        #endif
         let o = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, false, CFIndex.max) { [weak self] _, _ in
             self?.hideObserver = nil
             self?.settlePendingHides()
@@ -557,8 +581,21 @@ final class ChromiumWindow: NSObject, EngineWindow, AircWindowDelegate {
             // AppKit keeps a hidden view's layer hidden and shows it again with the view. A page shown again
             // meanwhile left this list then (`cancelPendingHide`); the selected page is never hidden here.
             guard !t.isClosed, t !== selected else { t.core.view.layer?.isHidden = false; continue }
+            // A page another window owns now is that window's: only its layer comes back (with its view shown).
+            if Self.settlesLeavingHide, t.owner !== self {
+                if !t.core.view.isHidden { t.core.view.layer?.isHidden = false }
+                continue
+            }
             t.core.setPageVisible(false)
         }
+    }
+
+    /// One page's waiting hide, now (the page is leaving this window): its engine hide runs, so the view is hidden
+    /// with its layer and comes back with the view wherever it is shown next.
+    fileprivate func settlePendingHide(_ tab: ChromiumTab) {
+        guard pendingHides.removeValue(forKey: ObjectIdentifier(tab)) != nil else { return }
+        guard !tab.isClosed, tab !== selected else { tab.core.view.layer?.isHidden = false; return }
+        tab.core.setPageVisible(false)
     }
 
     /// `tab` is shown again before its hide ran: it keeps its engine visibility and gets its layer back.

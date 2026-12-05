@@ -674,6 +674,7 @@
     "webkit": 16
    },
    "paths": [
+    "S/Engine/ChromiumEngine.swift",
     "S/Sidebar/AgentWatchView.swift",
     "S/Agent/Pane/AgentPaneLive.swift",
     "S/Agent/AgentDriver+WebKit.swift",
@@ -824,6 +825,7 @@
     "webkit": 31
    },
    "paths": [
+    "S/Engine/ChromiumEngine.swift",
     "S/Agent/Pane/*",
     "S/Agent/AgentModel*.swift"
    ]
@@ -1954,6 +1956,7 @@
     "chromium": 26
    },
    "paths": [
+    "S/Engine/WebKitEngine.swift",
     "S/Browser/FullScreen.swift"
    ]
   },
@@ -2377,7 +2380,14 @@
     "icloudsync-return",
     "icloudsync-unavailable",
     "boostsync",
+    "boostsync-a",
+    "boostsync-b",
+    "boostsync-a2",
+    "boostsync-b2",
     "settingssync",
+    "settingssync-a",
+    "settingssync-b",
+    "settingssync-a2",
     "icloudsync-recovery-a",
     "icloudsync-recovery-b",
     "icloudsync-recovery-c",

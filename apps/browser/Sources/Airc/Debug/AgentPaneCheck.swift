@@ -472,7 +472,16 @@ final class AgentPaneCheck {
                             check(moved > 0, "… and it moves as the page does: \(moved)/\(a.count) samples changed in 0.45 s")
                         }
                         if mode == "copies" { check(frames1 - frames0 >= 5, "… copies keep coming while visible (\(frames1 - frames0) in 1.6 s)") }
-                        if engine == "chromium" { check(mode == "live", "Chromium: the engine's own output, no copies (\(mode))") }
+                        if engine == "chromium" {
+                            check(mode == "live", "Chromium: the engine's own output, no copies (\(mode))")
+                            // redfix: where the agent's page is and why no host counts (a hidden layer, a hidden view).
+                            #if canImport(AircCore)
+                            if mode != "live", let id = run.runWindowID, let w = AgentCenter.shared.windows[id] {
+                                let t = w.activeTab
+                                note("agentpane \(engine): copies: agent window hosts \(ChromiumAgentDriver.describeHosts(in: w.window)); page in agent window \(t?.view.window === w.window), view hidden \(t?.view.isHidden.description ?? "-"), layer hidden \(t?.view.layer?.isHidden.description ?? "-")")
+                            }
+                            #endif
+                        }
                         watchFromRow(done)
                     }
                 }

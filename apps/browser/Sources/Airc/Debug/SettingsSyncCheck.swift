@@ -30,7 +30,9 @@ extension SnapshotRunner {
         let database = try? SyncFolderCloudDatabase(folder: mock)
         let gallery = "file.boostGallery"
         let combo = KeyCombo("g", [.control, .option, .command])
-        let searchName = "Example Docs", searchKeyword = "exd", searchTemplate = "https://docs.example.com/search?q=%s"
+        // The keyword doubles as a plaintext probe below: long, with '-' (never in standard base64), so ciphertext can't match it
+        // by chance (a 3-letter "exd" did in 2 of 9 WebKit runs, release090).
+        let searchName = "Example Docs", searchKeyword = "exd-sync-probe-q7", searchTemplate = "https://docs.example.com/search?q=%s"
 
         func batches() -> [SyncEnvelope] {
             ((try? database?.withState { $0 })?.records(zone: SyncCloudSchema.zone) ?? []).compactMap(SyncCloudSchema.envelope)
@@ -108,8 +110,10 @@ extension SnapshotRunner {
                       "settingssync-a: no per-Mac setting went up (backup folder, Developer Mode, memory), nor an unchanged default")
                 let v4 = batches().filter { $0.version == SyncSettings.envelopeVersion }
                 let raw = (try? database?.withState { String(decoding: try JSONEncoder().encode($0), as: UTF8.self) }) ?? ""
-                check(!v4.isEmpty && !["docs.example.com", searchKeyword, "Backups A elsewhere", "boostGallery"].contains(where: raw.contains),
-                      "settingssync-a: settings went up in \(v4.count) version 4 batch(es); nothing of them is readable in iCloud")
+                let readable = ["docs.example.com", searchKeyword, "Backups A elsewhere", "boostGallery"].filter(raw.contains)
+                check(!v4.isEmpty && readable.isEmpty,
+                      "settingssync-a: settings went up in \(v4.count) version 4 batch(es); nothing of them is readable in iCloud"
+                        + (readable.isEmpty ? "" : " (readable: \(readable.joined(separator: ", ")))"))
             }
             // A changes "After an update" now; B changes it later, before it syncs (settingssync-b): B's later change wins.
             run { [self] in settings?.values.whatsNewStyle = .card; sync.syncNow() }

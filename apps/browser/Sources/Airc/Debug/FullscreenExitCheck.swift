@@ -740,6 +740,8 @@ extension SnapshotRunner {
         let webKitFullscreen = { (page as? WebKitTab)?.webView.fullscreenState }
         var escapeTo = ""
         var presentationWindow: NSWindow?
+        // redfix: WebKit's full-screen trail and its windows from the switch on (webkit-switch timeline note).
+        var trailFrom = 0, switchAt: CFTimeInterval = 0
         let exits = mode == "switch" || mode == "webkit-switch" ? ["tab", "space", "empty"] : ["api", "escape", "button"]
         for target in ["box", "video"] {
             for exit in exits {
@@ -782,6 +784,8 @@ extension SnapshotRunner {
                 wait(0.4)
                 step { [self] done in
                     guard entered, let page else { return done() }
+                    trailFrom = WebKitTab.fullscreenTrail.count
+                    switchAt = CACurrentMediaTime()
                     switch exit {
                     case "tab":
                         c.show(otherTab, focus: false)
@@ -899,10 +903,37 @@ extension SnapshotRunner {
                                 // WebKit orders its full-screen window out just after it reports notInFullscreen
                                 // (~20 ms). Wait for that, bounded: a window still up after 1 s is a stuck one.
                                 let zero = CACurrentMediaTime()
+                                // redfix: the windows other than the browser's, as they change (class, alpha, Space, full screen).
+                                var windows: [String] = [], lastWindows = ""
+                                func sampleWindows() {
+                                    let now = NSApp.windows.filter { $0.isVisible && $0 !== browserWindow }.map {
+                                        "\(type(of: $0)) a\(String(format: "%.2f", $0.alphaValue))\($0.isOnActiveSpace ? " active" : "")\($0.styleMask.contains(.fullScreen) ? " fs" : "")"
+                                    }.joined(separator: "+")
+                                    if now != lastWindows {
+                                        windows.append(String(format: "%+.0f %@", (CACurrentMediaTime() - zero) * 1000, now.isEmpty ? "none" : now))
+                                        lastWindows = now
+                                    }
+                                }
+                                let sampler = Timer(timeInterval: 0.01, repeats: true) { _ in MainActor.assumeIsolated { sampleWindows() } }
+                                RunLoop.main.add(sampler, forMode: .common)
+                                sampleWindows()
                                 self.waitUntil({ !strayWindow() }, timeout: 1) {
                                     strayGone = strayWindow() ? "window still up 1 s after state 0"
                                         : String(format: "window gone %.0f ms after state 0", (CACurrentMediaTime() - zero) * 1000)
+                                    let lingered = strayWindow()
                                     finished(ok)
+                                    // Timeline (notes only): when a lingering window went after all (bounded at 5 s).
+                                    self.waitUntil({ !strayWindow() }, timeout: lingered ? 4 : 0) {
+                                        sampler.invalidate()
+                                        let gone = strayWindow() ? "still up 5 s after state 0"
+                                            : String(format: "gone %.0f ms after state 0", (CACurrentMediaTime() - zero) * 1000)
+                                        let kvo = (page as? WebKitTab).map { w in
+                                            WebKitTab.fullscreenTrail.dropFirst(trailFrom).filter { $0.tab == w.tabID }
+                                                .map { String(format: "%+.0f %@", ($0.time - zero) * 1000, $0.what) }.joined(separator: ", ")
+                                        } ?? ""
+                                        self.note(String(format: "\(name): timeline (ms from state 0; switch at %+.0f): window %@; windows [%@]; webkit [%@]",
+                                                         (switchAt - zero) * 1000, gone, windows.joined(separator: " | "), kvo))
+                                    }
                                 }
                             }
                         }

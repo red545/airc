@@ -636,7 +636,12 @@ final class WebKitTab: NSObject, EngineTab, WKNavigationDelegate, WKUIDelegate {
                         if (document.pictureInPictureElement && document.exitPictureInPicture) {
                             await bounded(document.exitPictureInPicture());
                         }
+                        // redfix: a video in the element full screen (itself, or inside it) reads 'fullscreen' here too; its
+                        // own inline request started a second exit next to the element exit below, and WebKit's
+                        // full-screen window stayed up ~1 s after leaving (a tab or Space switch). The element exit ends it.
+                        const fs = document.fullscreenElement || document.webkitFullscreenElement;
                         for (const v of videos) {
+                            if (oneVideoExit && fs && (fs === v || fs.contains(v))) continue;
                             if (v.webkitPresentationMode && v.webkitPresentationMode !== 'inline')
                                 v.webkitSetPresentationMode('inline');
                         }
@@ -653,7 +658,7 @@ final class WebKitTab: NSObject, EngineTab, WKNavigationDelegate, WKUIDelegate {
                     })().finally(() => { delete window.__aircPresentationExit; });
                 }
                 return await window.__aircPresentationExit;
-                """, arguments: ["askExit": askExit], in: frame, in: .page) { result in
+                """, arguments: ["askExit": askExit, "oneVideoExit": Self.oneVideoExit], in: frame, in: .page) { result in
                 if case .success(let asked) = result, (asked as? Bool) == true { waitsForFullscreen = true }
                 startWaiting()
             }
@@ -665,6 +670,14 @@ final class WebKitTab: NSObject, EngineTab, WKNavigationDelegate, WKUIDelegate {
         (document.fullscreenElement && document.exitFullscreen ? document.exitFullscreen().catch(() => {}) :
          document.webkitFullscreenElement && document.webkitExitFullscreen && document.webkitExitFullscreen()), true
         """
+
+    /// redfix: a video in the element full screen leaves with the element exit only (no inline request of its own).
+    /// `AIRC_REDFIX_VIDEOEXIT_OFF=1` (test builds) is the before arm.
+    #if AIRC_TESTING
+    static let oneVideoExit = ProcessInfo.processInfo.environment["AIRC_REDFIX_VIDEOEXIT_OFF"] != "1"
+    #else
+    static let oneVideoExit = true
+    #endif
 
     #if AIRC_TESTING
     /// wkfsflip: `AIRC_WKFSFLIP_OFF=1` sends element full-screen exits as before (the before arm): a close, a leave's retry

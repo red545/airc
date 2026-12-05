@@ -32,6 +32,8 @@ if [[ $mode == real ]]; then
   lockenv=(AIRC_UI_DEDICATED_SESSION=1)
 fi
 [[ $arm == before ]] && envs+=(AIRC_EXTERNAL_APPS_BEFORE=1)
+# Extra NAME=value pairs for Airc (space-separated), e.g. an A/B switch: AIRC_OAUTHAPPS_EXTRA_ENV="AIRC_REDFIX_RUNNINGAPP_OFF=1".
+[[ -n ${AIRC_OAUTHAPPS_EXTRA_ENV:-} ]] && read -ra extra <<< "$AIRC_OAUTHAPPS_EXTRA_ENV" && envs+=("${extra[@]}")
 args=(--engine="$engine" --snapshot "$base/out" --data-dir "$base/home/Data" --airc-data-dir="$base/home/Data"
       "$hosts" --disable-features=HttpsUpgrades "$secure")
 
