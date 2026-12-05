@@ -318,7 +318,14 @@ class Pressure : public base::MemoryPressureListener {
   void OnMemoryPressure(base::MemoryPressureLevel level) override {
     if ([g_delegate respondsToSelector:@selector(engine:memoryPressure:)])
       [g_delegate engine:g_engine memoryPressure:static_cast<NSInteger>(level)];
+    // Only critical pressure discards. macOS reports "warn" (MODERATE) for long
+    // stretches on an ordinary Mac, and the Mac evaluator repeats the vote every
+    // 5 s: discarding on it emptied every hidden tab within a minute, so each
+    // tab switch reloaded (todayreload). Chromium's own caches still trim on
+    // MODERATE; the 30-minute timer handles tabs left alone.
+    // --airc-test=moderateDiscard restores the old rule for the A/B.
     if (level == base::MEMORY_PRESSURE_LEVEL_NONE) return;
+    if (level != base::MEMORY_PRESSURE_LEVEL_CRITICAL && !TestFlag("moderateDiscard")) return;
     std::vector<TabMemory*> sorted(Tabs().begin(), Tabs().end());
     std::ranges::sort(sorted, {}, &TabMemory::hidden_since);
     // One eligible LRU tab per signal. Chromium repeats sustained pressure signals.

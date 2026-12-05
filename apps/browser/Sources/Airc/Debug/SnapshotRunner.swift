@@ -233,6 +233,7 @@ final class SnapshotRunner {
         case "windows-write": windowsSessionWrite()
         case "windows-read": windowsSessionRead()
         case "keeploaded": keepLoadedScenario()
+        case "todayreload": todayReloadScenario()   // Today tabs never reload on return (MEM-3 pressure policy)
         case "scrollrestore": scrollRestoreScenario()
         case "smallwins": smallwinsScenario()
         case "archive": autoArchiveLeaveCheck(); clearArchiveCheck()

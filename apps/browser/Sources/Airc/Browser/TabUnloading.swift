@@ -8,7 +8,9 @@ import AircCore
 
 /// MEM-3: a tab not seen for a while frees its page (Settings → General, default 30 minutes); never the visible
 /// tab, one playing audio or video, one using the camera, microphone or screen, one still loading, or one with typed-in
-/// form input. A memory-pressure warning frees the longest-hidden eligible tab. Chromium does this itself
+/// form input. Critical memory pressure frees the longest-hidden eligible tab, one per signal; macOS's "warn" level frees
+/// nothing (it lasts for hours on an ordinary Mac, and Chromium repeats it every 5 s: every Today tab reloaded on
+/// return, todayreload). Chromium does this itself
 /// (AircProfile.unloadTimeout; its discard keeps the tab's history and reloads on activation): the app only passes the
 /// setting on. WebKit pages (the dev engine's, and the Chromium build's DRM pages, docs/user/protected-media.md) the app
 /// frees by the same rule: their web view closes, the tab stays with its title and icon, and WebKit's session state
@@ -91,10 +93,19 @@ extension WindowController {
         }
         #endif
         // The app's own pages (all of them on the dev engine; the WebKit pages of the Chromium build).
-        let source = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
+        let source = DispatchSource.makeMemoryPressureSource(eventMask: Self.unloadPressureMask, queue: .main)
         source.setEventHandler { [weak self] in self?.unloadDueTabs(pressure: true) }
         source.resume()
         memoryPressure = source
+    }
+
+    /// The pressure that frees a page: critical only. Test builds: AIRC_TODAYRELOAD_OFF=1 brings back the warning
+    /// level (the A/B; Chromium's side is the engine's --airc-test=moderateDiscard).
+    static var unloadPressureMask: DispatchSource.MemoryPressureEvent {
+        #if AIRC_TESTING
+        if ProcessInfo.processInfo.environment["AIRC_TODAYRELOAD_OFF"] == "1" { return [.warning, .critical] }
+        #endif
+        return .critical
     }
 
     /// Settings changed: update per-page exemptions before rescheduling either engine.
