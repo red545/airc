@@ -20,6 +20,10 @@ load_min; at lower load, or with no recorded load, the line stays red.
 Everything else, timing smokes and
 the slow signed-build measurements run in the release's TAIL, after LIVE, on the same test build. A red tail blocks
 the next release (blockers); it never holds the release that made it. Crash/hang-class reds always stop.
+TIMING rows (catalog tier "timing", e.g. idlecpu-front, cbperf-perf) run in the tail only when buildmac's 1-min load
+is below 8 (lead 2026-11-20 00:20, kitfix4): the run waits for it (--load-wait, default 30 min, re-checked every 60 s),
+then once more at the end of the tail; a row that never got below 8 is NOT-MEASURED (load), never a red or a blocker.
+The result records the load at the gate and nf-check.sh's load at start and end.
 See infra/release/fast-gate.md, "Changed-path smokes", and docs/release.md, "Release gates".
 """
 import argparse
@@ -44,6 +48,8 @@ HID_MODES = {'real', 'tfg', 'pfg', 'fp'}            # the UI driver posts HID in
 PREFIX = {'S/': 'apps/browser/Sources/Airc/', 'K/': 'packages/AircKit/Sources/AircKit/'}
 CRITICAL = re.compile(r'\b(?:crash(?:ed|es)?|died|hung|hang|still alive|watchdog|no PID|never started|wrote no log)\b', re.I)
 HOLDS = ('quiet-pending', 'relink-pending')
+LOAD_BELOW = 8.0      # timing rows start only below this 1-min load (lead 2026-11-20 00:20)
+LOAD_EVERY = 60       # seconds between load re-checks while a timing row waits
 SSH = ['ssh', '-n', '-o', 'ConnectTimeout=20', '-o', 'ServerAliveInterval=10', 'buildmac']
 
 
@@ -531,6 +537,44 @@ def load_rules(rules):
     return out
 
 
+def runner_loads(text):
+    """(start, end) 1-min loads of nf-check.sh's runner.txt, None where not recorded."""
+    def one(which):
+        m = re.search(r'^load-at-' + which + r' \{\s*([0-9.]+)', text or '', re.M)
+        return float(m[1]) if m else None
+    return one('start'), one('end')
+
+
+def parse_load(text):
+    """mac-helper.sh load output → the 1-min load (float), or None when it isn't a number (ssh failed)."""
+    try:
+        return float((text or '').split()[0])
+    except (IndexError, ValueError):
+        return None
+
+
+def load_gate(read, wait_s, below=LOAD_BELOW, every=LOAD_EVERY, sleep=time.sleep, clock=time.monotonic):
+    """Wait until read() (the 1-min load, None = unknown) is below `below`, re-checking every `every` s for at most
+    wait_s. → (ok, last load, seconds waited). An unknown load never counts as low."""
+    t0 = clock()
+    while True:
+        load = read()
+        waited = int(clock() - t0)
+        if load is not None and load < below:
+            return True, load, waited
+        if waited >= wait_s:
+            return False, load, waited
+        sleep(min(every, max(1, wait_s - waited)))
+
+
+def timing_gate_action(r, tier, ok, deferred_load):
+    """What the tail does with a row after its load gate: 'run', 'defer' (to the end of the tail, once) or
+    'not-measured'. Only tail TIMING rows are gated; everything else always runs."""
+    if tier != 'tail' or r.get('tier') != 'timing' or ok:
+        return 'run'
+    return 'not-measured' if r['id'] in deferred_load else 'defer'
+
+
 def runner_load(text):
     """The higher 1-min load of nf-check.sh's runner.txt lines 'load-at-start { a b c }' / 'load-at-end { … }', or
     None when neither is recorded."""
@@ -625,6 +669,7 @@ def run(args):
     mac(f'bash {w}/infra/release/smokes/mac-helper.sh mark {w}/build/runs/smoke-crash-mark')
     t0 = time.time()
     deferred = set()
+    deferred_load = set()
     with log.open('a') as L:
         for r in items:
             if args.tier == 'tail' and (STATUS / 'release-staging').exists() and not args.during_staging:
@@ -643,6 +688,30 @@ def run(args):
                 if rc:
                     state['reds'].append(r['id'])
                 save(); print(f"{now()} smoke {args.tier} group {r['case']}: rc {rc} -> {verdict}", file=L, flush=True); continue
+            gate_load = None
+            if args.tier == 'tail' and r.get('tier') == 'timing':
+                while held(args.during_staging):
+                    time.sleep(30)
+                print(f"{now()} smoke tail {r['id']}: timing row, waiting for 1-min load < {LOAD_BELOW:g} (up to {args.load_wait} s)", file=L, flush=True)
+                def read_load():
+                    try:
+                        return parse_load(mac(f'bash {w}/infra/release/smokes/mac-helper.sh load', timeout=60).stdout)
+                    except subprocess.TimeoutExpired:
+                        return None
+                ok_load, gate_load, waited = load_gate(read_load, args.load_wait)
+                act = timing_gate_action(r, args.tier, ok_load, deferred_load)
+                if act == 'defer':
+                    deferred_load.add(r['id']); items.append(r)
+                    print(f"{now()} smoke tail {r['id']}: 1-min load {gate_load} still >= {LOAD_BELOW:g} after {waited} s; deferred to the end of the tail", file=L, flush=True)
+                    continue
+                if act == 'not-measured':
+                    res = dict(id=r['id'], script=r['script'], mode=r['mode'] + r['tag'], verdict='NOT-MEASURED',
+                               reason=f'not measured (load): 1-min load {gate_load} >= {LOAD_BELOW:g} after {waited} s, twice',
+                               gate_load=gate_load, at=now())
+                    state['results'].append(res); state.setdefault('not_measured', []).append(r['id']); save()
+                    print(f"{now()} smoke tail {r['id']}: {res['reason']} -> NOT-MEASURED (not a red)", file=L, flush=True)
+                    continue
+                print(f"{now()} smoke tail {r['id']}: load gate 1-min {gate_load} < {LOAD_BELOW:g} after {waited} s", file=L, flush=True)
             for attempt in range(1, 16):
                 while held(args.during_staging):
                     time.sleep(30)
@@ -665,7 +734,9 @@ def run(args):
             d.mkdir(parents=True, exist_ok=True)
             subprocess.run(['rsync', '-az', '--exclude=home', '--exclude=Data', '--exclude=Chromium', f'buildmac:{remote_out.replace("~/", "")}/', f'{d}/'])
             text = (d / 'log.txt').read_text(errors='replace') if (d / 'log.txt').exists() else ''
-            load = runner_load((d / 'runner.txt').read_text(errors='replace')) if (d / 'runner.txt').exists() else None
+            runner = (d / 'runner.txt').read_text(errors='replace') if (d / 'runner.txt').exists() else ''
+            load = runner_load(runner) if runner else None
+            load_start, load_end = runner_loads(runner)
             ok, critical, npass, left, allowed, info = judge(text, r, allow, load, at_load, skips)
             if (d / 'hang.txt').exists():
                 ok, critical = False, True; left.append('runner: still running at its limit (hang.txt sampled)')
@@ -679,7 +750,9 @@ def run(args):
             verdict = 'PASS' if ok else 'SKIP-ENV' if skip_env else 'FAIL'
             res = dict(id=r['id'], script=r['script'], mode=r['mode'] + r['tag'], verdict=verdict, critical=critical, rc=rc,
                        passes=npass, want=r['want'], want_effective=info['want_effective'], fails=left[:20], allowed=allowed,
-                       allowances=info['rules'], idle=idle, at=now())
+                       allowances=info['rules'], idle=idle, load_start=load_start, load_end=load_end, at=now())
+            if gate_load is not None:
+                res['gate_load'] = gate_load
             if skip_env:
                 res['skip_env'] = skip_env[:3]
             state['results'].append(res)
@@ -695,7 +768,7 @@ def run(args):
             save()
             wanted = f"{info['want_effective']} = {r['want']} - {info['lowered_by']} allowed" if info['lowered_by'] else r['want']
             print(f"{now()} smoke {args.tier} {r['engine']} {r['script']} {r['mode']}{r['tag']}: PASS {npass} (want >= {wanted}) "
-                  f"FAIL {len(left)}{' ALLOWED ' + str(len(allowed)) if allowed else ''} rc {rc} [{idle}] -> {verdict}{' CRITICAL' if critical else ''}",
+                  f"FAIL {len(left)}{' ALLOWED ' + str(len(allowed)) if allowed else ''} rc {rc} [{idle}] [load {load_start}/{load_end}] -> {verdict}{' CRITICAL' if critical else ''}",
                   file=L, flush=True)
             if critical and args.tier == 'gate':
                 break
@@ -706,7 +779,8 @@ def run(args):
                  minutes=round((time.time() - t0) / 60, 1))
     save()
     with log.open('a') as L:
-        print(f"{now()} {args.tier} smokes {state['state']}: {len(state['results'])} launches in {state['minutes']} min; reds {state['reds']} critical {state['critical']}", file=L)
+        nm = f"; not measured (load) {state['not_measured']}" if state.get('not_measured') else ''
+        print(f"{now()} {args.tier} smokes {state['state']}: {len(state['results'])} launches in {state['minutes']} min; reds {state['reds']} critical {state['critical']}{nm}", file=L)
     return 0 if state['state'] == 'complete' else 1
 
 
@@ -715,7 +789,7 @@ def tail_status(args):
     if not f.exists():
         print('no release tail recorded'); return 0
     s = json.loads(f.read_text())
-    print(json.dumps({k: s.get(k) for k in ('release', 'rev', 'state', 'started', 'ended', 'reds', 'critical', 'ruled')}, indent=1))
+    print(json.dumps({k: s.get(k) for k in ('release', 'rev', 'state', 'started', 'ended', 'reds', 'critical', 'ruled', 'not_measured')}, indent=1))
     return 0
 
 
@@ -732,6 +806,8 @@ def blockers(args):
     if reds:
         print(f"BLOCKED: {s.get('release')} tail red: {reds}: fix on main, rerun, or rule it (add the id to 'ruled' with the evidence)"); return 1
     sk = f"; SKIP-ENV (not reds, lead 2026-12-01T16:01Z): {sorted(set(s['skip_env']))}" if s.get('skip_env') else ''
+    if s.get('not_measured'):
+        sk += f"; not measured (load, not reds): {sorted(set(s['not_measured']))}"
     if s.get('state') in ('running', 'yielded'):
         print(f"OK with FYI: {s.get('release')} tail {s['state']} ({len(s.get('results', []))} done, no reds so far){sk}; its rest joins this release's tail")
         return 0
@@ -748,6 +824,8 @@ def main():
     b = sub.add_parser('run'); b.add_argument('--plan', required=True); b.add_argument('--tier', choices=('gate', 'tail'), required=True)
     b.add_argument('--work', required=True); b.add_argument('--out', required=True); b.add_argument('--release', default='')
     b.add_argument('--allow', action='append', help='CASE_OR_RUN_ID=REGEX[:MAX] (a lead-approved line)')
+    b.add_argument('--load-wait', type=int, default=1800,
+                   help='tail timing rows: seconds to wait for 1-min load < 8 (twice: now and at the end of the tail)')
     b.add_argument('--groups', help='id<TAB>command per bespoke group (run on Linux; rc 0 = PASS)')
     b.add_argument('--during-staging', action='store_true',
                    help='the release that owns status/release-staging (its gate, or its tail before staging is removed); others wait for it')

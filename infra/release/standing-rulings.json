@@ -94,6 +94,22 @@
    "load_min": 8,
    "ruled": "lead 2026-12-01T05:41Z (also 2026-11-29T23:38Z, 2026-11-30T09:51Z)",
    "why": "measured at load: a timing line just over its budget while buildmac's load was high; no crash, hang or stuck state (0.1.70, 0.1.72 and 0.1.74 tails; tailreds7 A/B showed no regression). Excused only when the 1-min load at the run's start or end was >= 8; at lower load it stays red."
+  },
+  {
+   "target": "chromium-events-tfg-split",
+   "regex": "^FAIL split \\(resize\\): the drag kept the display's pace: [0-9]+ of [0-9]+ frames longer than 1\\.5 intervals at [0-9]+ Hz$",
+   "max": 1,
+   "load_min": 8,
+   "ruled": "lead 2026-12-06T06:00Z (extends the chromium-events-fg pace ruling of 2026-12-01T05:41Z)",
+   "why": "measured at load: the split-only real-input row (events-tfg-split, release094 8d8e0096) prints the same pace line as events-fg. release094's gate: chromium 36/1, its only FAIL \"the drag kept the display's pace: 4 of 77 frames\" at load 12.52 start / 9.41 end; rerun on the same build 37/0 (0 of 77). The WebKit run prints the line too (1 of 78 PASS). Excused only when the 1-min load at the run's start or end was >= 8; at lower load it stays red, and the divider-tick p95 line is never excused. Holds until the pace follow-up lands."
+  },
+  {
+   "target": "webkit-events-tfg-split",
+   "regex": "^FAIL split \\(resize\\): the drag kept the display's pace: [0-9]+ of [0-9]+ frames longer than 1\\.5 intervals at [0-9]+ Hz$",
+   "max": 1,
+   "load_min": 8,
+   "ruled": "lead 2026-12-06T06:00Z (extends the chromium-events-fg pace ruling of 2026-12-01T05:41Z)",
+   "why": "measured at load: the split-only real-input row (events-tfg-split, release094 8d8e0096) prints the same pace line as events-fg. release094's gate: chromium 36/1, its only FAIL \"the drag kept the display's pace: 4 of 77 frames\" at load 12.52 start / 9.41 end; rerun on the same build 37/0 (0 of 77). The WebKit run prints the line too (1 of 78 PASS). Excused only when the 1-min load at the run's start or end was >= 8; at lower load it stays red, and the divider-tick p95 line is never excused. Holds until the pace follow-up lands."
   }
  ],
  "env_skips": [

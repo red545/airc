@@ -3,6 +3,8 @@
 # post-live (it uses the UI for the updater proof) and for our release-staging to be removed, then: smokes.py tail tier
 # on the kept test build (status/release-tail.json; a red blocks the NEXT release), the signed timing checks
 # (kit.json tail_timing), then deletes every @@AGENT@@ folder on buildmac (final-cleanup.sh). Never holds the release.
+# Timing rows and signed timing steps start only at 1-min load < 8 (wait up to 30 min, re-checked every 60 s; tail
+# timing rows wait once more at the end of the tail); otherwise they are "not measured (load)", never a red (kitfix4).
 set -uo pipefail
 exec < /dev/null
 out=@@OUT@@; cd $out; s=@@STATUS@@

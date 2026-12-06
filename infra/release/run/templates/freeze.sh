@@ -10,6 +10,8 @@ N=@@NOTES_TREE@@; C=@@TREE@@
 dry=@@DRY@@; [[ ${1:-} == --dry-run ]] && { dry=1; shift; }
 [[ ! -e $s/release-staging ]] || grep -q '^@@AGENT@@ ' $s/release-staging || { echo "release-staging exists: $(cat $s/release-staging)"; exit 1; }  # a re-freeze keeps ours
 [[ ! -e $s/relink-pending ]] || { echo "relink-pending: $(cat $s/relink-pending)"; exit 1; }
+# kitfix4: the notes inputs follow the What's New rules (title <= 26 characters, 1-7 items, ...) before anything else.
+python3 $out/notes/write-notes.py --check --exact "$@" || { echo "notes/lines.json breaks the What's New rules (above): fix it, then freeze again"; exit 1; }
 # fastgate2 rule: the previous release's tail must not block this freeze. smokes.py blockers must say OK; the only
 # fallback is a lead ruling in blockers-ruled.txt whose first line is the exact BLOCKED line (kitlib blockers).
 python3 $C/infra/release/smokes.py blockers > $out/blockers.txt 2>&1 || true

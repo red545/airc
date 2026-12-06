@@ -357,6 +357,17 @@ def preflight(a) -> int:
     for f in ('notes/lines.json', 'msg/frozen.txt', 'msg/social.txt', 'msg/headlines.txt'):
         t = (out / f).read_text() if (out / f).is_file() else ''
         P.check(bool(t.strip()) and 'TODO' not in t, f'input {f} written (no TODO)', warn=not (frozen or a.strict))
+    # 9b. kitfix4: the What's New rules the freeze asserts (notes/write-notes.py: title <= 26 characters, 1-7 items,
+    #     detail 61-280, lead <= 120 without the full stop, known action). release094's first freeze stopped on a
+    #     34-character title only after the blockers cleared; check it here, with the same code, every extra included.
+    lj, wn = out / 'notes/lines.json', out / 'notes/write-notes.py'
+    if lj.is_file() and wn.is_file() and 'TODO' not in lj.read_text():
+        r = subprocess.run([sys.executable, str(wn), '--check'], capture_output=True, text=True)
+        errs = [x for x in r.stdout.splitlines() if not x.endswith((': OK', 'problem(s)'))]
+        if r.returncode != 0 and not errs:
+            errs = [(r.stderr.strip().splitlines() or ['write-notes.py --check failed'])[-1]]
+        P.check(r.returncode == 0, "notes/lines.json follows the What's New rules (write-notes.py --check)"
+                + ('' if r.returncode == 0 else ':\n     ' + '\n     '.join(errs)))
     # 10. buildmac: reachable, driver, sparkle, previous build cached, engine framework, disk.
     if not a.no_mac:
         drv = kit.get('driver_sha', '')

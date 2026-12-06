@@ -6,12 +6,35 @@
 #   launchab-verdict.py), timeline-late / timeline-atlaunch (LaunchTimeline), launchcount (Chromium only).
 # Writes <tier>-<kind>-<engine>[-r<run>].exit and one "<tier> <kind> <engine> rc N: <verdict>" line in pipeline.log.
 # A run that measured 0 rows is a FAIL whatever its exit code (release057 zero-guard).
+# Tail steps start only at 1-min load < 8 (kitfix4; release094's tail measured idlecpu at load 36.6): wait up to
+# TAIL_LOAD_WAIT s (default 1800), re-checking every TAIL_LOAD_EVERY s (60); if it never gets below 8, the step is
+# "not measured (load)": rc 0, a <tier>-<name>.not-measured file and that verdict line, never a red. The verdict line
+# records the load at start and end.
 set -uo pipefail
 exec < /dev/null
 cd @@OUT@@
 tier=$1 kind=$2 engine=$3 run=${4:-}
+name=$kind-$engine
+mload(){ ssh -n -o ConnectTimeout=20 buildmac 'sysctl -n vm.loadavg' 2>/dev/null | awk '{print $2}'; }
+load_start='' load_end=''
+if [[ $tier == tail ]]; then
+  t0=$(date +%s); wait_s=${TAIL_LOAD_WAIT:-1800}
+  while :; do
+    l=$(mload); waited=$(( $(date +%s) - t0 ))
+    awk -v l="$l" 'BEGIN { exit !(l ~ /^[0-9.]+$/ && l + 0 < 8) }' && break
+    if (( waited >= wait_s )); then
+      msg="not measured (load): 1-min load ${l:-unknown} >= 8 after $waited s"
+      echo 0 > $tier-$name${run:+-r$run}.exit; echo "$msg" > $tier-$name${run:+-r$run}.not-measured
+      echo "$(date -u +%FT%TZ) $tier $kind $engine${run:+ run $run} rc 0: $msg" >> pipeline.log
+      exit 0
+    fi
+    sleep ${TAIL_LOAD_EVERY:-60}
+  done
+  load_start=$l
+  echo "$(date -u +%FT%TZ) $tier $kind $engine${run:+ run $run}: load gate 1-min $l < 8 after $waited s" >> pipeline.log
+fi
 b=$(python3 -c "import json,pathlib;print(json.loads((pathlib.Path(open('stage.txt').read().strip())/'release.json').read_text())['build'])")
-name=$kind-$engine; verdict=""
+verdict=""
 case $kind in
   linkpaint)
     python3 run-linkpaint.py "$b" $engine > linkpaint-$engine-driver.log 2>&1; rc=$?
@@ -41,5 +64,6 @@ case $kind in
   *) echo "unknown timing kind $kind" >&2; exit 2 ;;
 esac
 echo $rc > $tier-$name${run:+-r$run}.exit
+[[ $tier == tail ]] && { load_end=$(mload); verdict="$verdict [load ${load_start:-?} at start, ${load_end:-?} at end]"; }
 echo "$(date -u +%FT%TZ) $tier $kind $engine${run:+ run $run} rc $rc: $verdict" >> pipeline.log
 exit $rc

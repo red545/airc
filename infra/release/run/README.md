@@ -33,8 +33,10 @@ derived value in `kit.json` (previous build and revision, engine mode, notes bas
 3. `python3 artifacts/<agent>/kit/kit.py preflight --out artifacts/<agent>`: every dependency of the freeze,
    stage, publish and tail (paths the scripts name, worktrees, pinned pnpm, vercel CLI, the upload config's variable
    names, private patterns, fixtures, arcbench pages, the public sync cron line, nf-check modes of the cut's catalog,
-   inputs, and on buildmac the UI driver sha, Sparkle, the previous build in updates-cache, the engine, free disk).
-   `freeze.sh` runs it again with `--strict` and stops on any FAIL.
+   inputs, the What's New rules of `notes/lines.json` (`notes/write-notes.py --check`: title <= 26 characters, 1-7
+   items, detail 61-280, ...; every extra too), and on buildmac the UI driver sha, Sparkle, the previous build in
+   updates-cache, the engine, free disk). `freeze.sh` checks the notes first (`--check --exact <extras>`), then runs
+   preflight again with `--strict` and stops on any FAIL.
 4. Start the units as before: `<agent>-prefreeze` (`prefreeze-guard.sh`) and `<agent>-autofreeze`
    (`auto-freeze.sh`); the freeze starts the gate, after-gate and chain units; the chain starts the tail.
 

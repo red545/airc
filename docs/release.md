@@ -373,6 +373,25 @@ release's artifacts folder** and never hand-edit rendered scripts: put brief-spe
 the privacy scanner in `infra/release/public-privacy-scan.py`, the upload config only in `secrets/`. A dry run
 (`--dry-run`) runs the freeze checks and the chain without a cut branch, upload, push or units.
 
+**What's New rules at preflight.** `kit/kit.py preflight` runs `notes/write-notes.py --check`, the same rules the
+freeze applies when it writes the notes: 1 to 7 items, What's New title at most 26 characters, detail 61 to 280,
+lead-in at most 120 characters and without the final full stop, no TODO, an SF Symbol icon name and an action that is
+`none` or one of `whatsnew.py`'s ACTIONS. Every `extras` item is checked on its own as well. A break is a preflight FAIL
+that names the item and the limit, e.g. `lines[0]: What's New title 'Resizing a split view stays smooth' is 34
+characters, at most 26`. `freeze.sh` runs `--check --exact <extras>` first, before the blockers wait and before
+`make-notes.sh` writes anything. release094's first freeze failed on that title only after the blockers had cleared.
+
+**Timing smokes wait for a quiet Mac (load < 8).** In the tail, catalog rows of tier `timing` (idlecpu-front,
+cbperf-perf) start only when buildmac's 1-minute load is below 8. `smokes.py run` re-checks the load every 60 s for up
+to `--load-wait` s (default 1800). If the load stays high, the row moves to the end of the tail and waits once more.
+If it still can't start, it is recorded as `NOT-MEASURED` with the reason `not measured (load)`, in `results` and
+`not_measured` of `status/release-tail.json`. That is never a red or a blocker. Every result records nf-check's
+`load_start`/`load_end`, and timing rows also record `gate_load`. The signed tail steps (`timing-step.sh tail`:
+linkpaint, launchcount, timelines) wait the same way, controlled by `TAIL_LOAD_WAIT` (1800 s) and `TAIL_LOAD_EVERY`
+(60 s). A step that can't start writes `tail-<kind>-<engine>.not-measured` and the line `tail <kind> <engine> rc 0: not
+measured (load): ...`. A step that ran has its load at start and end at the end of its verdict line. release094's tail
+measured idlecpu-front at load 36.6 and turned it into a blocker.
+
 **Build priority during a release (release hold).** From the freeze until its stage and distribution are done, the
 release holds `status/priority-build` (`tools/priority-build.py`, "Release hold"). While `status/release-staging` names
 the release, its own `handon`/`leave` keep it head (agent-build's hand-on after the test build and `stage.py`'s hand-on

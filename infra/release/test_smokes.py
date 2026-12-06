@@ -387,5 +387,131 @@ class Catalog(unittest.TestCase):
         self.assertEqual(smokes.debug_scripts('apps/browser/Sources/Airc/Debug/Other.swift', debug), set())
 
 
+class TimingLoad(unittest.TestCase):
+    """kitfix4: tail timing rows start only at 1-min load < 8 (release094's tail ran idlecpu-front at load 36.6)."""
+
+    def gate(self, loads, wait_s):
+        seq, clock, slept = list(loads), [0.0], []
+        def read():
+            return seq.pop(0) if len(seq) > 1 else seq[0]
+        def sleep(s):
+            slept.append(s); clock[0] += s
+        return smokes.load_gate(read, wait_s, sleep=sleep, clock=lambda: clock[0]), slept
+
+    def test_load_gate_waits_and_rechecks(self):
+        (ok, load, waited), slept = self.gate([36.6, 12.5, 7.0], 1800)
+        self.assertEqual((ok, load, waited), (True, 7.0, 120)); self.assertEqual(slept, [60, 60])
+        (ok, load, waited), _ = self.gate([36.6], 1800)
+        self.assertEqual((ok, load), (False, 36.6)); self.assertGreaterEqual(waited, 1800)
+        (ok, load, waited), _ = self.gate([None], 120)                # ssh failed: never counts as quiet
+        self.assertFalse(ok)
+        (ok, load, waited), _ = self.gate([8.0], 0)                    # 8 is not below 8
+        self.assertFalse(ok)
+        (ok, load, waited), slept = self.gate([3.2], 1800)
+        self.assertEqual((ok, waited, slept), (True, 0, []))
+
+    def test_parse_load(self):
+        self.assertEqual(smokes.parse_load('36.60\n'), 36.6)
+        self.assertIsNone(smokes.parse_load(''))
+        self.assertIsNone(smokes.parse_load('ssh: connect to host buildmac port 22: Operation timed out'))
+
+    def test_runner_loads_start_and_end(self):
+        # release094 gate, chromium-events-tfg-split runner.txt
+        text = 'load-at-start { 12.52 9.03 8.98 }\nload-at-end { 9.41 8.58 8.81 }\n'
+        self.assertEqual(smokes.runner_loads(text), (12.52, 9.41))
+        self.assertEqual(smokes.runner_loads('load-at-start { 3.0 1 1 }\n'), (3.0, None))
+        self.assertEqual(smokes.runner_loads(''), (None, None))
+
+    def test_only_tail_timing_rows_are_gated_and_deferred_once(self):
+        idle = dict(id='chromium-idlecpu-front', tier='timing')
+        func = dict(id='chromium-events-fg', tier='core')
+        self.assertEqual(smokes.timing_gate_action(idle, 'tail', True, set()), 'run')
+        self.assertEqual(smokes.timing_gate_action(idle, 'tail', False, set()), 'defer')
+        self.assertEqual(smokes.timing_gate_action(idle, 'tail', False, {'chromium-idlecpu-front'}), 'not-measured')
+        self.assertEqual(smokes.timing_gate_action(func, 'tail', False, set()), 'run')
+        self.assertEqual(smokes.timing_gate_action(idle, 'gate', False, set()), 'run')
+
+    def test_catalog_timing_rows_reach_the_tail_with_their_tier(self):
+        cat = json.loads(smokes.CATALOG.read_text())
+        ids = {c['id'] for c in cat['cases'] if c.get('tier') == 'timing'}
+        self.assertIn('idlecpu-front', ids)
+        self.assertIn('cbperf-perf', ids)
+
+    def test_not_measured_is_not_a_blocker(self):
+        s = dict(state='complete', reds=[], critical=[], not_measured=['chromium-idlecpu-front'])
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / 'release-tail.json').write_text(json.dumps(s))
+            import io, contextlib
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = smokes.blockers(SimpleNamespace(status=d))
+        self.assertEqual(rc, 0)
+        self.assertIn('not measured (load, not reds)', buf.getvalue())
+
+
+    def test_tail_run_records_not_measured_at_load(self):
+        """End to end with ssh stubbed: a tail with idlecpu-front at load 36.6 (release094) waits, defers it to the
+        end, waits again and records NOT-MEASURED (load); the tail is complete, not red, and the row never launched."""
+        from unittest import mock
+        calls = []
+        def fake_run(cmd, *a, **k):
+            calls.append(cmd if isinstance(cmd, str) else ' '.join(map(str, cmd)))
+            out = '36.6\n' if 'mac-helper.sh load' in calls[-1] else ''
+            return SimpleNamespace(returncode=0, stdout=out, stderr='')
+        row = dict(id='chromium-idlecpu-front', case='idlecpu-front', engine='chromium', script='idlecpu', mode='front',
+                   tag='', tier='timing', kind='nf', want=11, idle=None, seconds=524, limit=800, nf_env=[])
+        with tempfile.TemporaryDirectory() as d:
+            plan = Path(d) / 'plan.json'
+            plan.write_text(json.dumps(dict(rev='0' * 40, gate=[], tail=[row], allow=[])))
+            args = SimpleNamespace(plan=str(plan), tier='tail', out=str(Path(d) / 'out'), work='release900', release='9.9.9',
+                                   allow=None, groups=None, during_staging=False, load_wait=0)
+            with mock.patch.object(smokes, 'STATUS', Path(d)), mock.patch.object(smokes.subprocess, 'run', fake_run), \
+                    mock.patch.object(smokes, 'standing_rulings', lambda: []), mock.patch.object(smokes, 'env_skips', lambda: []):
+                rc = smokes.run(args)
+            s = json.loads((Path(d) / 'release-tail.json').read_text())
+            log = (Path(d) / 'out/smokes.log').read_text()
+        self.assertEqual(rc, 0)
+        self.assertEqual((s['state'], s['reds'], s['not_measured']), ('complete', [], ['chromium-idlecpu-front']))
+        self.assertEqual(s['results'][0]['verdict'], 'NOT-MEASURED')
+        self.assertIn('not measured (load): 1-min load 36.6 >= 8', s['results'][0]['reason'])
+        self.assertIn('deferred to the end of the tail', log)
+        self.assertFalse([c for c in calls if 'bash infra/release/smokes/nf-check.sh' in c])          # never launched at load 36.6
+
+    def test_run_has_a_load_wait_option(self):
+        src = Path(smokes.__file__).read_text()
+        self.assertIn("'--load-wait', type=int, default=1800", src)
+
+
+class SplitPaceRuling(unittest.TestCase):
+    """Lead 2026-12-06T06:00Z: the pace-line ruling (load >= 8) covers events-tfg-split, both engines."""
+    PACE = "FAIL split (resize): the drag kept the display's pace: 4 of 77 frames longer than 1.5 intervals at 120 Hz"
+    RUNNER = 'load-at-start { 12.52 9.03 8.98 }\nload-at-end { 9.41 8.58 8.81 }\n'
+
+    def test_release094_gate_red_is_excused_at_its_load(self):
+        # release094 gate: chromium-events-tfg-split PASS 36 (want 37), the only FAIL the pace line, load 12.52/9.41
+        at = smokes.load_rules(smokes.standing_rulings())
+        r = dict(case='events-tfg-split', id='chromium-events-tfg-split', engine='chromium', want=37, allow_env=None)
+        text = 'PASS x\n' * 36 + self.PACE + '\n'
+        load = smokes.runner_load(self.RUNNER)
+        ok, critical, npass, left, allowed, info = smokes.judge(text, r, {}, load, at)
+        self.assertTrue(ok); self.assertFalse(critical); self.assertEqual(allowed, [self.PACE])
+        self.assertEqual(info['want_effective'], 36)
+        self.assertFalse(smokes.judge(text, r, {}, 5.0, at)[0])                    # quiet Mac: still red
+        self.assertFalse(smokes.judge(text, r, {}, None, at)[0])                   # no load recorded: red
+        tick = 'FAIL split (resize): each divider tick fits a 120 Hz frame (p95 8.992 ms of 8.3)'
+        self.assertFalse(smokes.judge('PASS x\n' * 35 + self.PACE + '\n' + tick + '\n', r, {}, load, at)[0])
+        # WebKit prints the same line (release094 gate: "1 of 78" PASS): same ruling
+        w = dict(r, id='webkit-events-tfg-split', engine='webkit', want=35)
+        self.assertTrue(smokes.judge('PASS x\n' * 34 + self.PACE + '\n', w, {}, load, at)[0])
+
+    def test_ruling_is_active_and_timing_only(self):
+        for target in ('chromium-events-tfg-split', 'webkit-events-tfg-split'):
+            rules = smokes.load_rules(smokes.standing_rulings())[target]
+            self.assertEqual([(m, l) for _, m, l in rules], [(1, 8.0)])
+            rx = rules[0][0]
+            self.assertRegex(self.PACE, rx)
+            self.assertNotRegex("FAIL split (resize): the drag kept the display's pace: never", rx)
+
+
 if __name__ == '__main__':
     unittest.main()

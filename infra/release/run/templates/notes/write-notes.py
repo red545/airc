@@ -1,6 +1,8 @@
 # kit: @@VERSION@@ notes + What's new titles from the release's own notes/lines.json (no hand-edited script).
 # argv[1:] = optional extra items: keys of lines.json "extras", appended after "lines" (e.g. a feature that lands
 # just before the freeze; freeze.sh passes them through from auto-freeze / freeze-run).
+# --check [--exact] [extras...]: only check lines.json against the rules below (kit preflight and the start of freeze.sh run it,
+# so a too-long title stops there with a clear message, not at the freeze; release094's first freeze failed on one).
 # lines.json: {"intro": "makes Airc open faster", "subject": "Airc opens faster",
 #              "lines": [{"lead": ..., "rest": ..., "title": ..., "detail": ..., "action": "none", "icon": "bolt",
 #                         "image": null}], "extras": {"<name>": {<same as a line>}}}
@@ -9,16 +11,83 @@ import json, pathlib, re, sys, textwrap
 
 N = pathlib.Path('@@NOTES_TREE@@')
 art = pathlib.Path('@@OUT@@')
+# The same limits as scripts/release/whatsnew.py (TITLE_MAX, LEAD_MAX, DETAIL_MAX, MAX_PER_RELEASE) and make-notes.sh
+# (detail > 60: WhatsNewTests fail on short details).
+TITLE_MAX, LEAD_MAX, DETAIL_MIN, DETAIL_MAX, MAX_LINES = 26, 120, 61, 280, 7
+ACTIONS = []  # whatsnew.py ACTIONS ("Show me" targets) from the notes tree, else the tooling tree; unchecked if neither
+for _t in (N, pathlib.Path('@@TREE@@')):
+    try:
+        _m = re.search(r'^ACTIONS = (\[[^\]]*\])', (_t / 'scripts/release/whatsnew.py').read_text(), re.M)
+    except OSError:
+        continue
+    if _m:
+        ACTIONS = __import__('ast').literal_eval(_m.group(1))
+        break
+
+
+def problems(spec, extra_names, all_extras=False):
+    """Readable rule violations of lines.json for these extra items (all_extras: also every extra on its own)."""
+    extras = spec.get('extras', {})
+    out = []
+    unknown = [x for x in extra_names if x not in extras]
+    if unknown:
+        out.append(f'unknown extra items {unknown} (known: {sorted(extras)})')
+    for k in ('intro', 'subject'):
+        v = spec.get(k)
+        if not isinstance(v, str) or not v.strip() or 'TODO' in v:
+            out.append(f'"{k}" is missing or still TODO')
+    lines = list(spec.get('lines', []))
+    named = [(f'lines[{i}]', l) for i, l in enumerate(lines)] + [(f'extras.{x}', extras[x]) for x in extra_names if x in extras]
+    n = len(named)
+    if not 1 <= n <= MAX_LINES:
+        out.append(f'{n} What\'s New items ({len(lines)} lines + {n - len(lines)} extras): 1 to {MAX_LINES} allowed')
+    if all_extras:
+        named += [(f'extras.{x}', l) for x, l in extras.items() if x not in extra_names]
+    for where, l in named:
+        if not isinstance(l, dict):
+            out.append(f'{where}: not an object')
+            continue
+        miss = [k for k in ('lead', 'rest', 'title', 'detail') if not isinstance(l.get(k), str) or not l[k].strip()]
+        if miss:
+            out.append(f'{where}: missing {", ".join(miss)}')
+            continue
+        lead, title, detail = l['lead'], l['title'], l['detail']
+        if len(title) > TITLE_MAX:
+            out.append(f'{where}: What\'s New title {title!r} is {len(title)} characters, at most {TITLE_MAX} (lead {lead!r})')
+        if len(lead) > LEAD_MAX:
+            out.append(f'{where}: lead {lead[:40]!r}... is {len(lead)} characters, at most {LEAD_MAX}')
+        if not DETAIL_MIN <= len(detail) <= DETAIL_MAX:
+            out.append(f'{where}: detail of {title!r} is {len(detail)} characters, {DETAIL_MIN} to {DETAIL_MAX} allowed')
+        if lead.endswith('.'):
+            out.append(f'{where}: lead must not end with the full stop (the writer adds it): {lead!r}')
+        if any('\n' in l[k] for k in ('lead', 'title', 'detail')):
+            out.append(f'{where}: line break in lead, title or detail')
+        if 'TODO' in json.dumps(l):
+            out.append(f'{where}: still has TODO')
+        icon = l.get('icon')
+        if icon is not None and not re.fullmatch(r'[a-z0-9]+(\.[a-z0-9]+)*', str(icon)):
+            out.append(f'{where}: icon {icon!r} is not an SF Symbol name')
+        action = l.get('action', 'none')
+        if action not in (None, 'none') and ACTIONS and action not in ACTIONS:
+            out.append(f'{where}: action {action!r} is not "none" or one of whatsnew.py ACTIONS ({", ".join(ACTIONS)})')
+    return out
+
+
+if __name__ == '__main__' and sys.argv[1:2] == ['--check']:
+    exact = sys.argv[2:3] == ['--exact']   # freeze.sh: exactly these extras; preflight: every extra on its own too
+    names = sys.argv[3:] if exact else sys.argv[2:]
+    errs = problems(json.loads((art / 'notes/lines.json').read_text()), names, all_extras=not exact and not names)
+    for e in errs:
+        print('notes/lines.json:', e)
+    print('notes/lines.json: ' + ('OK' if not errs else f'{len(errs)} problem(s)'))
+    sys.exit(1 if errs else 0)
+
 spec = json.loads((art / 'notes/lines.json').read_text())
 extras = spec.get('extras', {})
-unknown = [x for x in sys.argv[1:] if x not in extras]
-assert not unknown, f'unknown extra items {unknown} (known: {sorted(extras)})'
+errs = problems(spec, sys.argv[1:])
+if errs:
+    sys.exit('notes/lines.json breaks the What\'s New rules:\n  ' + '\n  '.join(errs))
 L = list(spec['lines']) + [extras[x] for x in sys.argv[1:]]
-assert 1 <= len(L) <= 7, len(L)
-for l in L:
-    assert len(l['lead']) <= 120 and len(l['title']) <= 26 and 60 < len(l['detail']) <= 280, (l['lead'], l['title'], len(l['detail']))
-    assert not l['lead'].endswith('.'), 'lead without the final full stop: ' + l['lead']
-    assert 'TODO' not in json.dumps(l), l
 
 
 def _fill(b):  # release072: the lead-in stays on one line (whatsnew.py matches "- **…**" per line)

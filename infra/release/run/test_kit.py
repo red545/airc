@@ -171,3 +171,150 @@ class EngineModes(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+# --- kitfix4 -------------------------------------------------------------------------------------------------------
+
+# release094's notes/lines.json with the brief's first title (its first freeze failed on it:
+# AssertionError: ('Dragging the divider of a split view stays smooth', 'Resizing a split view stays smooth', 146)).
+R094_LINE = {"lead": "Dragging the divider of a split view stays smooth",
+             "rest": "About one step in four of a divider drag waited on macOS to re-send the window's title-bar regions.",
+             "title": "Resizing a split view stays smooth",
+             "detail": "Dragging the divider between the pages of a split view now keeps up with a 120 Hz display on both "
+                       "engines, instead of stuttering every few frames.",
+             "action": "none", "icon": "rectangle.split.2x1", "image": None}
+
+
+def rendered(d):
+    out = Path(d) / 'release900'
+    out.mkdir()
+    (out / 'kit.json').write_text(json.dumps(sample(out)))
+    assert kit.render(out) == 0
+    return out
+
+
+def notes(out, lines, extras=None):
+    (out / 'notes/lines.json').write_text(json.dumps({'intro': "keeps dragging a split view's divider smooth",
+                                                      'subject': 'Resizing a split view stays smooth',
+                                                      'lines': lines, 'extras': extras or {}}))
+
+
+def check(out, *args):
+    return subprocess.run([sys.executable, str(out / 'notes/write-notes.py'), '--check', *args], capture_output=True, text=True)
+
+
+class WhatsNewPreflight(unittest.TestCase):
+    def test_release094_title_fails_with_a_clear_message(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = rendered(d)
+            notes(out, [R094_LINE])
+            r = check(out)
+            self.assertEqual(r.returncode, 1)
+            self.assertIn("What's New title 'Resizing a split view stays smooth' is 34 characters, at most 26", r.stdout)
+            notes(out, [dict(R094_LINE, title='Smooth split view resizing')])     # what release094 shipped
+            r = check(out)
+            self.assertEqual(r.returncode, 0, r.stdout)
+            self.assertIn('notes/lines.json: OK', r.stdout)
+
+    def test_every_rule_the_freeze_asserts(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = rendered(d)
+            ok = dict(R094_LINE, title='Smooth split view resizing')
+            cases = {
+                'at most 7': [ok] * 8,
+                'lead must not end with the full stop': [dict(ok, lead=ok['lead'] + '.')],
+                'detail of': [dict(ok, detail='Too short.')],
+                'characters, at most 120': [dict(ok, lead='x' * 121)],
+                'still has TODO': [dict(ok, rest='TODO the rest')],
+                'missing title': [{k: v for k, v in ok.items() if k != 'title'}],
+                'not an SF Symbol name': [dict(ok, icon='Not A Symbol')],
+            }
+            for want, lines in cases.items():
+                notes(out, lines)
+                r = check(out)
+                self.assertEqual(r.returncode, 1, want)
+                self.assertIn(want.replace('at most 7', '1 to 7 allowed'), r.stdout, want)
+            notes(out, [])
+            self.assertIn('1 to 7 allowed', check(out).stdout)
+
+    def test_extras_checked_alone_in_preflight_and_exactly_at_the_freeze(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = rendered(d)
+            ok = dict(R094_LINE, title='Smooth split view resizing')
+            notes(out, [ok] * 6, {'late': R094_LINE, 'good': ok})
+            r = check(out)                                     # preflight: every extra on its own
+            self.assertEqual(r.returncode, 1)
+            self.assertIn('extras.late', r.stdout)
+            self.assertEqual(check(out, '--exact').returncode, 0)            # freeze without extras: lines only
+            self.assertEqual(check(out, '--exact', 'good').returncode, 0)    # 7 items
+            r = check(out, '--exact', 'good', 'late')
+            self.assertIn('8 What\'s New items', r.stdout)
+            self.assertIn('unknown extra items', check(out, '--exact', 'nope').stdout)
+
+    def test_writer_stops_on_the_same_rules_before_touching_the_notes(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = rendered(d)
+            notes(out, [R094_LINE])
+            r = subprocess.run([sys.executable, str(out / 'notes/write-notes.py')], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 1)
+            self.assertIn("breaks the What's New rules", r.stderr)
+            self.assertIn('34 characters, at most 26', r.stderr)
+
+    def test_preflight_and_freeze_run_the_check(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = rendered(d)
+            notes(out, [R094_LINE])
+            r = subprocess.run([sys.executable, str(HERE / 'kit.py'), 'preflight', '--no-mac', '--out', str(out)],
+                               capture_output=True, text=True)
+            self.assertEqual(r.returncode, 1)
+            self.assertIn("FAIL notes/lines.json follows the What's New rules (write-notes.py --check):", r.stdout)
+            self.assertIn("'Resizing a split view stays smooth' is 34 characters, at most 26", r.stdout)
+            notes(out, [dict(R094_LINE, title='Smooth split view resizing')])
+            r = subprocess.run([sys.executable, str(HERE / 'kit.py'), 'preflight', '--no-mac', '--out', str(out)],
+                               capture_output=True, text=True)
+            self.assertIn("PASS notes/lines.json follows the What's New rules", r.stdout)
+            fz = (out / 'freeze.sh').read_text()
+            self.assertIn('notes/write-notes.py --check --exact "$@"', fz)
+            # before the blockers poll and before make-notes.sh writes anything
+            self.assertLess(fz.index('write-notes.py --check'), fz.index('smokes.py blockers'))
+            self.assertLess(fz.index('write-notes.py --check'), fz.index('notes/make-notes.sh "$@"'))
+
+
+class TailTimingLoadGate(unittest.TestCase):
+    """kitfix4: release094's tail measured idlecpu at load 36.6; signed tail steps wait for load < 8."""
+
+    def step(self, out, loads, env=None):
+        bin_ = out / 'fakebin'; bin_.mkdir(exist_ok=True)
+        (out / 'loads.txt').write_text('\n'.join(loads) + '\n')
+        # fake ssh: each call prints the next load (the last one repeats)
+        (bin_ / 'ssh').write_text('#!/bin/bash\nf=%s\nl=$(head -1 $f); [[ $(wc -l < $f) -gt 1 ]] && sed -i 1d $f\n'
+                                  'echo "{ $l 9.0 9.0 }"\n' % (out / 'loads.txt'))
+        (bin_ / 'ssh').chmod(0o755)
+        import os
+        e = dict(os.environ, PATH=f'{bin_}:{os.environ["PATH"]}', TAIL_LOAD_EVERY='0', **(env or {}))
+        return subprocess.run(['bash', str(out / 'timing-step.sh'), 'tail', 'linkpaint', 'chromium'], env=e,
+                              capture_output=True, text=True, timeout=60)
+
+    def test_high_load_is_not_measured_not_red(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = rendered(d)
+            r = self.step(out, ['36.6'], {'TAIL_LOAD_WAIT': '0'})
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual((out / 'tail-linkpaint-chromium.exit').read_text().strip(), '0')
+            self.assertIn('not measured (load): 1-min load 36.6 >= 8', (out / 'tail-linkpaint-chromium.not-measured').read_text())
+            self.assertIn('tail linkpaint chromium rc 0: not measured (load)', (out / 'pipeline.log').read_text())
+
+    def test_waits_then_runs_when_the_load_drops(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = rendered(d)
+            r = self.step(out, ['36.6', '12.0', '7.4'], {'TAIL_LOAD_WAIT': '30'})
+            log = (out / 'pipeline.log').read_text()
+            self.assertIn('tail linkpaint chromium: load gate 1-min 7.4 < 8', log)
+            self.assertNotIn('not measured', log)
+            # it went on to the measurement (no staged build in this folder, so the step fails there)
+            self.assertIn('[load 7.4 at start', log)
+
+    def test_prelive_steps_are_not_gated(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = rendered(d)
+            self.assertIn('if [[ $tier == tail ]]; then', (out / 'timing-step.sh').read_text())
