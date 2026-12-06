@@ -151,7 +151,20 @@ final class SyncGarbageTests: XCTestCase {
         XCTAssertNil(SyncCloudSchema.device(cloud), "a device mapping (every older build's) skips it")
         XCTAssertEqual(SyncCloudSchema.ack(cloud), record)
         XCTAssertNil(SyncCloudSchema.ack(SyncCloudSchema.record(record)), "a device record isn't an ack")
-        XCTAssertFalse(String(decoding: try JSONEncoder().encode(cloud), as: UTF8.self).contains("n1"), "only ciphertext")
+        // Only ciphertext: no field holds the note name or the kept asset's name, as text or as bytes. (Checked per field,
+        // not on the record's JSON: `.bytes` is base64 there, so a plaintext leak wouldn't show, and random ciphertext
+        // spells "n1" in about 1 run in 20.)
+        for (field, value) in cloud.fields {
+            switch value {
+            case .string(let text):
+                XCTAssertFalse(text.contains("n1") || text.contains("secret-looking"), "only ciphertext: \(field)")
+            case .bytes(let bytes), .asset(let bytes):
+                for plain in ["\"n1\"", "noteasset.secret-looking"] {
+                    XCTAssertNil(bytes.range(of: Data(plain.utf8)), "only ciphertext: \(field) holds \(plain)")
+                }
+            case .int, .date: break
+            }
+        }
         XCTAssertEqual(SyncGCAck.open(record, group: group, key: key), ack)
         // Moved to another device, another group or key, or a newer format: not an ack anyone counts.
         var moved = record

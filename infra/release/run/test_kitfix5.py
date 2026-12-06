@@ -249,6 +249,7 @@ identifier:                 org.airc.fixture
         todo = m.plan(recs, keep=['/W/kitfix5/build/oauthapps/Fake Desktop App.app'], exists=lambda p: p in live, work='/W/')
         self.assertEqual(sorted((p, why) for p, _, why in todo), [
             ('/W/bgsuite-1/build/replacement-watch.app', 'deleted'),
+            ('/W/gone/build/Airc.app/Contents/Helpers/fixture.app', 'deleted'),  # synctest: deleted nested bundles go too
             ('/W/release069/build/oauthapps/Fake Desktop App.app', 'deleted'),
             ('/W/release096/build/oauthapps/Fake Desktop App.app', 'old fake app')])
 

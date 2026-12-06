@@ -82,9 +82,13 @@ release's hold with `priority-build.py leave <agent> --force --by lead`. See doc
   check the file.
 - **Test-app Launch Services registrations.** `scripts/tests/oauthapps/run-checks.sh` registers its Fake Desktop App
   (`airc-oauthtest:`) inside its UI-lock hold, unregisters the other work folders' copies, and unregisters its own
-  copy when it exits. `final-cleanup.sh` unregisters the copies in the folders it deletes. Leftovers from killed runs:
-  `scripts/tests/ls-test-apps.py list|clean [--keep <path>]` on buildmac (only `org.airc.test.*`/`org.airc.fixture*`
-  under `~/arcfork/work`, never Airc, Arc or system apps, never a database reset).
+  copy when it exits. `final-cleanup.sh` unregisters the copies in the folders it deletes, and after deleting them runs
+  `ls-test-apps.py clean --folder ~/arcfork/work/<release> --folder ~/arcfork/work/<release>-*` (log `ls-forget.txt`),
+  which forgets every registration of our apps there (test builds, helpers, Sparkle, update-proof and release copies).
+  By hand: `scripts/tests/ls-test-apps.py list|clean [--folder <glob>] [--keep <path>] [--dry-run]` on buildmac
+  (`ssh buildmac 'python3 - clean' < scripts/tests/ls-test-apps.py`). It only removes registrations under
+  `~/arcfork/work` whose bundle is gone (and old Fake Desktop Apps), re-checks each path just before, never touches an
+  existing path, /Applications, Arc or other apps, and never resets the database.
 
 ## Dry run
 

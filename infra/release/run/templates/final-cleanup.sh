@@ -37,4 +37,9 @@ ssh buildmac "python3 arcfork/work/@@AGENT@@-tools/tail-audit.py --release @@AGE
 # `airc-oauthtest:` registrations of deleted Fake Desktop Apps).
 ssh -n buildmac "for d in $(printf '%s ' "${dirs[@]}"); do find \"\$d\" -maxdepth 4 -name 'Fake Desktop App.app' -type d -prune -exec /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u {} \\; 2>/dev/null; done; true"
 ssh -n buildmac "rm -rf $(printf '%s ' "${dirs[@]}")"
+# synctest: then forget every Launch Services registration of our apps (test builds, helpers, Sparkle, update-proof and
+# release copies) in the folders now gone: these and the ones the tail deleted earlier (-guard, -linkpaint, -<smoke>.noindex).
+# Only deleted paths under ~/arcfork/work (scripts/tests/ls-test-apps.py). Best effort: never fails the cleanup.
+ssh buildmac "python3 - clean --folder '~/arcfork/work/@@AGENT@@' --folder '~/arcfork/work/@@AGENT@@-*'" < @@TREE@@/scripts/tests/ls-test-apps.py > $out/ls-forget.txt 2>&1 || true
+echo "$(date -u +%FT%TZ) tail: Launch Services: $(tail -n 1 $out/ls-forget.txt)" >> $out/pipeline.log
 echo "deleted ${#dirs[@]} folders"
