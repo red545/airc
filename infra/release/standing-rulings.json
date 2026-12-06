@@ -110,6 +110,14 @@
    "load_min": 8,
    "ruled": "lead 2026-12-06T06:00Z (extends the chromium-events-fg pace ruling of 2026-12-01T05:41Z)",
    "why": "measured at load: the split-only real-input row (events-tfg-split, release094 8d8e0096) prints the same pace line as events-fg. release094's gate: chromium 36/1, its only FAIL \"the drag kept the display's pace: 4 of 77 frames\" at load 12.52 start / 9.41 end; rerun on the same build 37/0 (0 of 77). The WebKit run prints the line too (1 of 78 PASS). Excused only when the 1-min load at the run's start or end was >= 8; at lower load it stays red, and the divider-tick p95 line is never excused. Holds until the pace follow-up lands."
+  },
+  {
+   "target": "cbfocus-tfg-C",
+   "regex": "^FAIL cbfocus \\((WebKit|Chromium), fix\\) fullscreen: ⌘T left element full screen within 1500 ms \\(exits \\[\"[0-9]+\"(, \"[0-9]+\")*\\] ms\\)$",
+   "max": 1,
+   "load_min": 8,
+   "ruled": "lead 2026-12-06T22:44Z (answer to release096's ASK on the 0.1.83 tail)",
+   "why": "measured at load: the ⌘T case of the full-screen EXIT-time family (same budget as fsrace/fsbutton/fsesc/fstab): webkit-cbfocus-tfg-C 'fullscreen: ⌘T left element full screen within 1500 ms' at 1558 ms (0.1.83 tail, load 19.5), 1719 ms (end load 14.1), 1965 ms (end load 9.7); the element did leave every time. Excused only when the 1-min load at the run's start or end was >= 8; a \"never\" exit or any other FAIL stays red."
   }
  ],
  "env_skips": [
