@@ -176,6 +176,12 @@ final class SnapshotWatchdog: @unchecked Sendable {
             for mark in [3.0, 9.5] {
                 quitQueue.asyncAfter(deadline: .now() + mark) { [weak self] in self?.slowQuit(after: mark) }
             }
+            // quithang: the quit's start on the wall clock, for runners that time the whole quit to the process's exit
+            // (scripts/tests/quitload). Written before NSApp.terminate, so it is on disk however the quit ends.
+            if ProcessInfo.processInfo.environment["AIRC_QUIT_TIMING"] == "1" {
+                let mark = file.deletingLastPathComponent().appendingPathComponent("quit-requested-\(getpid()).txt")
+                try? String(format: "%.3f\n", Date().timeIntervalSince1970).write(to: mark, atomically: true, encoding: .utf8)
+            }
             if QuitDiagnostics.enabled {
                 let thread = mainThread
                 QuitDiagnostics.begin(directory: file.deletingLastPathComponent()) { path in

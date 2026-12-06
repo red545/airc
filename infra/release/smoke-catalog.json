@@ -1446,6 +1446,47 @@
    "idle": 125
   },
   {
+   "id": "events-tfg-split",
+   "kind": "nf",
+   "script": "events",
+   "mode": "tfg",
+   "tag": "-split",
+   "nf_env": [
+    "AIRC_EVENTS_ONLY=split"
+   ],
+   "engines": {
+    "chromium": 37,
+    "webkit": 35
+   },
+   "limit": 600,
+   "seconds": {
+    "chromium": 75,
+    "webkit": 75
+   },
+   "paths": [
+    "S/Browser/SplitView.swift"
+   ],
+   "note": "Split View only, with real input (driver): divider ticks, the drag-region hold (splitframes d0111e60) and real title-bar window drags after a divider drag (31f89ab5). Counts from release094 on 31f89ab5."
+  },
+  {
+   "id": "splitparity-bg",
+   "kind": "nf",
+   "script": "splitparity",
+   "mode": "bg",
+   "engines": {
+    "chromium": 29,
+    "webkit": 30
+   },
+   "limit": 330,
+   "seconds": {
+    "chromium": 40,
+    "webkit": 40
+   },
+   "paths": [
+    "S/Browser/SplitView.swift"
+   ]
+  },
+  {
    "id": "paritytextures-bg",
    "kind": "nf",
    "script": "paritytextures",

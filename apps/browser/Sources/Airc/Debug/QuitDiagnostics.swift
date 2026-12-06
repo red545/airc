@@ -55,6 +55,11 @@ enum QuitDiagnostics {
                     let main = directory.appendingPathComponent("quit-main-\(mark)s-\(pid).txt").path
                     mainBacktrace(main)
                     note("\(mark) s: main thread backtrace in \((main as NSString).lastPathComponent)")
+                    // quithang: `sample` can't read this process's threads (no task port for it), so every thread
+                    // writes its own name, QoS, disk I/O policy and backtrace from a signal handler.
+                    let all = directory.appendingPathComponent("quit-threads-\(mark)s-\(pid).txt").path
+                    let answered = allThreadBacktraces(to: all)
+                    note("\(mark) s: \(answered) threads' backtraces in \((all as NSString).lastPathComponent)")
                     // Not the recorder's own `sample` runs or macOS helpers it starts (code-sign-clone-cleanup).
                     for p in [pid] + alive.sorted() where kinds[p].map({ $0.hasPrefix("utility") || $0.hasPrefix("gpu") || $0.hasPrefix("renderer") }) ?? (p == pid) {
                         let out = directory.appendingPathComponent("quit-sample-\(mark)s-\(p).txt").path
@@ -72,6 +77,81 @@ enum QuitDiagnostics {
                 usleep(20_000)
             }
         }
+    }
+
+    /// Every thread but the caller, from outside: its name, run state and scheduling priority (4 = background QoS, 20
+    /// utility, 31 default, 37+ user-initiated/interactive), and a frame-pointer backtrace read while it is suspended (no
+    /// allocation while a thread is stopped). Works for threads blocked in the kernel (a throttled write), which a signal
+    /// can't reach. Frames are "image+offset" for atos. Returns the number of threads written.
+    static func allThreadBacktraces(to path: String) -> Int {
+        var list: thread_act_array_t?
+        var count: mach_msg_type_number_t = 0
+        guard task_threads(mach_task_self_, &list, &count) == KERN_SUCCESS, let list else { return 0 }
+        defer {
+            for i in 0..<Int(count) { mach_port_deallocate(mach_task_self_, list[i]) }
+            vm_deallocate(mach_task_self_, vm_address_t(UInt(bitPattern: list)), vm_size_t(Int(count) * MemoryLayout<thread_t>.size))
+        }
+        let me = mach_thread_self()
+        defer { mach_port_deallocate(mach_task_self_, me) }
+        let frames = UnsafeMutablePointer<UInt64>.allocate(capacity: 64)
+        defer { frames.deallocate() }
+        var text = ""
+        var written = 0
+        for i in 0..<Int(count) where list[i] != me {
+            let thread = list[i]
+            var name = "?"
+            if let p = pthread_from_mach_thread_np(thread) {
+                var buffer = [CChar](repeating: 0, count: 64)
+                pthread_getname_np(p, &buffer, buffer.count)
+                name = String(cString: buffer)
+            }
+            var info = thread_extended_info()
+            var infoCount = mach_msg_type_number_t(MemoryLayout<thread_extended_info>.size / MemoryLayout<natural_t>.size)
+            let infoOK = withUnsafeMutablePointer(to: &info) {
+                $0.withMemoryRebound(to: integer_t.self, capacity: Int(infoCount)) { thread_info(thread, thread_flavor_t(THREAD_EXTENDED_INFO), $0, &infoCount) }
+            } == KERN_SUCCESS
+            // Stopped only between these two lines: registers, then the frame chain into a preallocated buffer.
+            var n = 0
+            if thread_suspend(thread) == KERN_SUCCESS {
+                var state = arm_thread_state64_t()
+                var stateCount = mach_msg_type_number_t(MemoryLayout<arm_thread_state64_t>.size / MemoryLayout<natural_t>.size)
+                let ok = withUnsafeMutablePointer(to: &state) {
+                    $0.withMemoryRebound(to: natural_t.self, capacity: Int(stateCount)) { thread_get_state(thread, ARM_THREAD_STATE64, $0, &stateCount) }
+                } == KERN_SUCCESS
+                if ok {
+                    let mask: UInt64 = 0x0000_7FFF_FFFF_FFFF
+                    frames[0] = state.__pc & mask; frames[1] = state.__lr & mask; n = 2
+                    var fp = state.__fp & mask
+                    while n < 64, fp != 0, fp & 7 == 0 {
+                        var pair: (UInt64, UInt64) = (0, 0)
+                        var got: mach_vm_size_t = 0
+                        guard mach_vm_read_overwrite(mach_task_self_, mach_vm_address_t(fp), 16,
+                                                     mach_vm_address_t(UInt(bitPattern: withUnsafeMutablePointer(to: &pair) { UnsafeMutableRawPointer($0) })), &got) == KERN_SUCCESS,
+                              got == 16 else { break }
+                        let next = pair.0 & mask
+                        if pair.1 != 0 { frames[n] = pair.1 & mask; n += 1 }
+                        guard next > fp else { break }
+                        fp = next
+                    }
+                }
+                thread_resume(thread)
+            }
+            text += "\nthread \(i) [\(name)]" + (infoOK ? " run_state \(info.pth_run_state) curpri \(info.pth_curpri) pri \(info.pth_priority)" : "") + "\n"
+            for k in 0..<n {
+                let address = UInt(frames[k])
+                var dl = Dl_info()
+                if dladdr(UnsafeRawPointer(bitPattern: address), &dl) != 0, let base = dl.dli_fbase {
+                    let image = dl.dli_fname.map { (String(cString: $0) as NSString).lastPathComponent } ?? "?"
+                    let symbol = dl.dli_sname.map { " " + String(cString: $0) } ?? ""
+                    text += String(format: "  %@ +0x%lx%@\n", image, address - UInt(bitPattern: base), symbol)
+                } else {
+                    text += String(format: "  0x%lx\n", address)
+                }
+            }
+            written += 1
+        }
+        try? text.write(toFile: path, atomically: true, encoding: .utf8)
+        return written
     }
 
     /// Child PIDs of `pid` (zombies included; isRunning drops them).

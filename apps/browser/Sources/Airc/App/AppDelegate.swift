@@ -72,12 +72,12 @@ struct LaunchOptions {
             let a = args[i]
             let next = i + 1 < args.count ? args[i + 1] : nil
             switch a {
-            case "--data-dir": o.dataDir = next.map { URL(fileURLWithPath: $0, isDirectory: true) }; i += 1
+            case "--data-dir": o.dataDir = next.map(absoluteDirectory); i += 1
             case "--ephemeral": o.ephemeral = true
             case "--skip-onboarding": o.skipOnboarding = true
             case "--engine": o.engine = next ?? o.engine; engineGiven = true; i += 1
             #if AIRC_TESTING
-            case "--snapshot": o.snapshotDir = next.map { URL(fileURLWithPath: $0, isDirectory: true) }; i += 1
+            case "--snapshot": o.snapshotDir = next.map(absoluteDirectory); i += 1
             case "--script": o.script = next ?? o.script; o.scriptGiven = true; i += 1
             case "--onboarding": o.forceOnboarding = true
             case "--automated": o.automated = true
@@ -88,7 +88,7 @@ struct LaunchOptions {
             #endif
             default:
                 if a.hasPrefix("--engine=") { o.engine = String(a.dropFirst("--engine=".count)); engineGiven = true }
-                else if a.hasPrefix("--"), forwardsToEngine(a) { o.engineSwitches.append(a) }
+                else if a.hasPrefix("--"), forwardsToEngine(a) { o.engineSwitches.append(absolutePathSwitch(a)) }
             }
             i += 1
         }
@@ -102,6 +102,24 @@ struct LaunchOptions {
         }
         #endif
         return o
+    }
+
+    /// A folder named on the command line, made absolute against the current directory and standardized. Chromium
+    /// traps at startup (a CHECK in ChromeMain) on a relative user data folder, and the app's own paths would follow
+    /// the current directory if it ever changed (redfix: a relative `--data-dir` trapped every launch).
+    static func absoluteDirectory(_ path: String) -> URL {
+        URL(fileURLWithPath: path, isDirectory: true).absoluteURL.standardizedFileURL
+    }
+
+    /// `--user-data-dir=<dir>` and `--airc-data-dir=<dir>` with a relative `<dir>` get its absolute path; every other
+    /// switch is unchanged.
+    static func absolutePathSwitch(_ engineSwitch: String) -> String {
+        for name in ["--user-data-dir=", "--airc-data-dir="] where engineSwitch.hasPrefix(name) {
+            let value = String(engineSwitch.dropFirst(name.count))
+            guard !value.isEmpty, !value.hasPrefix("/") else { return engineSwitch }
+            return name + absoluteDirectory(value).path
+        }
+        return engineSwitch
     }
 
     /// The engine's harness switches (`--airc-test`, `--airc-trace`, `--airc-background`, `--airc-switches`,

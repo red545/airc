@@ -269,6 +269,58 @@ extension SnapshotRunner {
                 }
             }
         }
+        // …and after the divider drags the window still drags from its title bar (splitframes holds the drag region
+        // during a divider drag and sends it once at the release; a region left held or stale would leave the window
+        // stuck). Real driver drags from the sidebar's empty top area and from the margin above the divider.
+        step { [self] done in
+            let w: NSWindow = c.window
+            guard realPointerInput else {
+                skip("split (resize): the window drags from its title bar after a divider drag (needs real input: the UI driver in a dedicated session)")
+                return done()
+            }
+            let frameView = w.contentView!.superview!
+            func hit(_ p: NSPoint) -> NSView? { frameView.hitTest(frameView.convert(p, from: nil)) }
+            let sb = c.sidebar.convert(c.sidebar.bounds, to: nil)
+            let row = stride(from: sb.minX + 80, to: sb.maxX - 8, by: 8).map { NSPoint(x: $0, y: w.frame.height - 6) }
+            let empty = row.filter { Self.windowServerDrags(at: $0, hit: hit($0), in: w) != nil }
+            let v = container()
+            let box = v.convert(v.bounds, to: nil)
+            let gapMid = v.convert(NSPoint(x: v.panes.first.map { $0.frame.maxX + SplitContainerView.gap / 2 } ?? v.bounds.midX, y: 0), to: nil).x
+            let margin = NSPoint(x: gapMid, y: (w.frame.height + box.maxY) / 2)
+            var points: [(String, NSPoint)] = []
+            if !empty.isEmpty { points.append(("the sidebar's empty top area", empty[empty.count / 2])) }
+            if w.frame.height - box.maxY >= 4, Self.windowServerDrags(at: margin, hit: hit(margin), in: w) != nil {
+                points.append(("the margin above the divider", margin))
+            }
+            guard !points.isEmpty, !DragMarginHold.isHolding(w) else {
+                check(false, "split (resize): the window drags from its title bar after a divider drag: no draggable title-bar point "
+                      + "(sidebar top \(empty.count) of \(row.count), margin \(Int(w.frame.height - box.maxY)) pt, holding \(DragMarginHold.isHolding(w)))")
+                return done()
+            }
+            let home = w.frame
+            var results: [String] = []
+            var allMoved = true
+            func next(_ i: Int) {
+                guard i < points.count else {
+                    w.setFrame(home, display: true)
+                    check(allMoved && points.count == 2,
+                          "split (resize): after the divider drags, real drags from the title bar move the window by the drag (\(results.joined(separator: "; ")))")
+                    return settled { done() }
+                }
+                let (name, p) = points[i]
+                let before = w.frame.origin
+                let dx: CGFloat = 48, dy: CGFloat = -36
+                eventsRealDrag(from: p, to: NSPoint(x: p.x + dx, y: p.y + dy)) { ok, why in
+                    let moved = NSPoint(x: w.frame.origin.x - before.x, y: w.frame.origin.y - before.y)
+                    let good = ok && abs(moved.x - dx) <= 2 && abs(moved.y - dy) <= 2
+                    allMoved = allMoved && good
+                    results.append(String(format: "%@: moved %+.0f, %+.0f of %+.0f, %+.0f%@", name, moved.x, moved.y, dx, dy, ok ? "" : " (\(why))"))
+                    w.setFrame(home, display: true)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { next(i + 1) }
+                }
+            }
+            next(0)
+        }
 
         // 3. Focus: a click in a pane, ⌘[ / ⌘], the sidebar segment.
         step { [self] done in
