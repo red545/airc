@@ -2,6 +2,29 @@
   "schema": 1,
   "releases": [
     {
+      "version": "0.1.81",
+      "highlights": [
+        {
+          "title": "Agent pages stay live",
+          "lead": "A working Airc Agent task shows its page live again after you switch tabs",
+          "detail": "With the Chromium engine, switching tabs while an Airc Agent task works no longer turns its page in the Agent pane into still copies.",
+          "icon": "sparkles"
+        },
+        {
+          "title": "Clean full-screen exits",
+          "lead": "A video in full screen closes cleanly when you switch tabs or Spaces",
+          "detail": "With the WebKit engine, a video in full screen no longer leaves an empty full-screen window behind for a second when you switch tabs or Spaces.",
+          "icon": "arrow.down.right.and.arrow.up.left"
+        },
+        {
+          "title": "Your pages come first",
+          "lead": "Pages you visited stay in the Command Bar when what you type also matches an extension command",
+          "detail": "In the Command Bar, extension commands now rank below your tabs and history unless you type their name, so a page you visited isn't pushed out.",
+          "icon": "magnifyingglass"
+        }
+      ]
+    },
+    {
       "version": "0.1.80",
       "highlights": [
         {

@@ -1090,5 +1090,23 @@
     "detail": "Pinned extensions and the puzzle now stay in the sidebar's address field. Press ⌘E for the list, with a pin and a ⋯ menu for each extension.",
     "action": "none",
     "image": null
+  },
+  "A working Airc Agent task shows its page live again after you switch tabs": {
+    "title": "Agent pages stay live",
+    "detail": "With the Chromium engine, switching tabs while an Airc Agent task works no longer turns its page in the Agent pane into still copies.",
+    "action": "none",
+    "image": null
+  },
+  "A video in full screen closes cleanly when you switch tabs or Spaces": {
+    "title": "Clean full-screen exits",
+    "detail": "With the WebKit engine, a video in full screen no longer leaves an empty full-screen window behind for a second when you switch tabs or Spaces.",
+    "action": "none",
+    "image": null
+  },
+  "Pages you visited stay in the Command Bar when what you type also matches an extension command": {
+    "title": "Your pages come first",
+    "detail": "In the Command Bar, extension commands now rank below your tabs and history unless you type their name, so a page you visited isn't pushed out.",
+    "action": "none",
+    "image": null
   }
 }

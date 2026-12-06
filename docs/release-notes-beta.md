@@ -1,15 +1,28 @@
-# Airc 0.1.80 public beta
+# Airc 0.1.81 public beta
 
 Airc is an Arc-style browser with a native macOS interface on Chromium 156.0.8078.129.
-This update puts your extensions in plain sight in the address field. It includes everything from 0.1.79. The release
-manifest records the exact build, source and checksums.
+This update keeps the Airc Agent's page live after you switch tabs and closes full-screen videos cleanly. It includes
+everything from 0.1.80. The release manifest records the exact build, source and checksums.
 
 - **Mac:** Apple silicon only, macOS 14 or later. Tested on macOS 26.
 - **Installing:** open the signed, notarized DMG and drag Airc to Applications.
 - **Updates:** Stable checks automatically. Choose Nightly in Settings → General to try newer builds.
   Switching back never downgrades your data.
 
-## New since 0.1.79
+## New since 0.1.80
+
+- **A working Airc Agent task shows its page live again after you switch tabs.** Since 0.1.77, with the Chromium
+  engine, picking another tab while an agent task was working could leave the task's page in the Agent pane as still
+  copies, refreshed a few times a second, instead of the live page. The page now stays live.
+- **A video in full screen closes cleanly when you switch tabs or Spaces.** With the WebKit engine, switching to
+  another tab or Space while a video was in full screen could leave its empty full-screen window up for about a
+  second. The video now leaves full screen in one step, and the window goes with it.
+- **Pages you visited stay in the Command Bar when what you type also matches an extension command.** Since 0.1.80,
+  typing a word like “chrome” could fill the Command Bar with extension commands such as Manage Extensions… and push
+  out a page you had visited. Extension commands now come after your tabs, pinned pages and history unless you type
+  their name.
+
+## Included from 0.1.80
 
 - **Extensions are easy to find: pinned icons and the puzzle sit in the address field.** Once an extension is on, the
   puzzle and your pinned extensions, with their badges, stay at the end of the sidebar's address field instead of
