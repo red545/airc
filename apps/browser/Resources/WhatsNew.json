@@ -2,6 +2,17 @@
   "schema": 1,
   "releases": [
     {
+      "version": "0.1.82",
+      "highlights": [
+        {
+          "title": "Smooth split view resizing",
+          "lead": "Dragging the divider of a split view stays smooth",
+          "detail": "Dragging the divider between the pages of a split view now keeps up with a 120 Hz display on both engines, instead of stuttering every few frames.",
+          "icon": "rectangle.split.2x1"
+        }
+      ]
+    },
+    {
       "version": "0.1.81",
       "highlights": [
         {

@@ -1,15 +1,22 @@
-# Airc 0.1.81 public beta
+# Airc 0.1.82 public beta
 
 Airc is an Arc-style browser with a native macOS interface on Chromium 156.0.8078.129.
-This update keeps the Airc Agent's page live after you switch tabs and closes full-screen videos cleanly. It includes
-everything from 0.1.80. The release manifest records the exact build, source and checksums.
+This update keeps dragging a split view's divider smooth. It includes everything from 0.1.81. The release manifest
+records the exact build, source and checksums.
 
 - **Mac:** Apple silicon only, macOS 14 or later. Tested on macOS 26.
 - **Installing:** open the signed, notarized DMG and drag Airc to Applications.
 - **Updates:** Stable checks automatically. Choose Nightly in Settings → General to try newer builds.
   Switching back never downgrades your data.
 
-## New since 0.1.80
+## New since 0.1.81
+
+- **Dragging the divider of a split view stays smooth.** About one step in four of a divider drag waited on macOS to
+  re-send the window's title-bar regions, so the drag could stutter on a 120 Hz display, with either engine. Airc now
+  sends them once when you let go, and each step fits in a frame (with Chromium, 0.9 ms instead of 13.7 ms for the
+  slowest steps). The window still drags from its title bar as before.
+
+## Included from 0.1.81
 
 - **A working Airc Agent task shows its page live again after you switch tabs.** Since 0.1.77, with the Chromium
   engine, picking another tab while an agent task was working could leave the task's page in the Agent pane as still

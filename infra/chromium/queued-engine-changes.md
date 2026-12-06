@@ -60,16 +60,3 @@ const GURL& options = extensions::OptionsPageInfo::GetOptionsPage(extension.get(
 // … @"optionsURL": options.is_valid() ? base::SysUTF8ToNSString(options.spec()) : @"",
 ```
 (plus `#include "extensions/common/manifest_handlers/options_page_info.h"`).
-
-## quithang: raise background workers when shutdown starts (lead OK 2026-12-06)
-
-From artifacts/quithang/REPORT.md (copied below; not compiled or tested yet). App-side fix 4fbda422 already removed the 10 s watchdog quits; this shortens the remaining 1-4 s network-service exit under load.
-
-## Proposed engine change (not made; needs an engine build)
-
-In `base/task/thread_pool` (every process, so it also covers the network service): when shutdown starts on Mac
-(`ThreadGroupImpl::OnShutdownStarted`), apply `pthread_override_qos_class_start_np(worker pthread,
-QOS_CLASS_USER_INITIATED, 0)` to every worker of the background group, the same mechanism as QuitPriority. This
-should remove the remaining 1–4 s network-service tail. It is not compiled or tested; it should be reviewed before
-it goes into `infra/chromium/queued-engine-changes.md`.
-

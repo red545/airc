@@ -1025,15 +1025,7 @@ final class ChromiumRuntime: NSObject, AircEngineDelegate {
     }
     /// The engine is tearing down (the quit): nothing may start an engine close any more.
     private(set) static var shuttingDown = false
-    func engineWillShutDown() {
-        Self.memoryPressureHandler = nil
-        Self.shuttingDown = true
-        // quithang: the teardown's shutdown-blocking work never waits on a starved background-QoS thread.
-        QuitPriority.begin()
-        #if AIRC_TESTING
-        QuitDiagnostics.mark("engine shutting down; quit priority \(QuitPriority.enabled ? "on" : "off (legacy)")")
-        #endif
-    }
+    func engineWillShutDown() { Self.memoryPressureHandler = nil; Self.shuttingDown = true }
     /// A page asked "Leave site?" during the quit and the person stayed: the windows stay, and so does their session (WIN-7).
     func engineQuitCancelled() { (NSApp.delegate as? AppDelegate)?.quitCancelled() }
     func engineWindowForNewBrowser(of profile: AircProfile, type: String) -> AircWindow? { nil }

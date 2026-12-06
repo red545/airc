@@ -1108,5 +1108,11 @@
     "detail": "In the Command Bar, extension commands now rank below your tabs and history unless you type their name, so a page you visited isn't pushed out.",
     "action": "none",
     "image": null
+  },
+  "Dragging the divider of a split view stays smooth": {
+    "title": "Smooth split view resizing",
+    "detail": "Dragging the divider between the pages of a split view now keeps up with a 120 Hz display on both engines, instead of stuttering every few frames.",
+    "action": "none",
+    "image": null
   }
 }
