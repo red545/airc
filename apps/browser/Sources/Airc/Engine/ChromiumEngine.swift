@@ -351,11 +351,23 @@ final class ChromiumWindow: NSObject, EngineWindow, AircWindowDelegate {
     let core: AircWindow
     /// Its WebKit pages (HybridEngine.swift): the EngineWindow calls below choose an engine per page and go to the
     /// Chromium-only ones (`openChromiumTab`…) or to this.
-    lazy var webKit = HybridWebKitSide(window: self)
+    var webKit: HybridWebKitSide {
+        if let madeWebKit { return madeWebKit }
+        let side = HybridWebKitSide(window: self)
+        madeWebKit = side
+        return side
+    }
+    private var madeWebKit: HybridWebKitSide?
     // Identity must survive callbacks; UI owns tab models independently of the active page.
     private var wrappedTabs: [ObjectIdentifier: ChromiumTab] = [:]
     /// Its pages' docked DevTools (ChromiumDevToolsDock.swift).
-    lazy var devToolsDock = ChromiumDevToolsDock(window: self)
+    var devToolsDock: ChromiumDevToolsDock {
+        if let madeDock { return madeDock }
+        let dock = ChromiumDevToolsDock(window: self)
+        madeDock = dock
+        return dock
+    }
+    private var madeDock: ChromiumDevToolsDock?
     var dockTabs: [ChromiumTab] { Array(wrappedTabs.values) }
     private var selected: ChromiumTab?
     weak var delegate: EngineWindowDelegate?
@@ -367,11 +379,18 @@ final class ChromiumWindow: NSObject, EngineWindow, AircWindowDelegate {
         self.engine = engine
         self.core = core
         super.init()
+        MainThreadRelease.track(self)
         core.delegate = self
         willCloseObserver = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: core.window,
                                                                    queue: .main) { [weak self] _ in self?.windowClosing() }
     }
-    deinit { willCloseObserver.map(NotificationCenter.default.removeObserver) }
+    deinit {
+        willCloseObserver.map(NotificationCenter.default.removeObserver)
+        // littlecrash: the engine's window and the pages' objects are freed on main, wherever this was released.
+        var objects: [AnyObject?] = [core, madeWebKit, madeDock, selected]
+        objects += wrappedTabs.values.map { $0 as AnyObject? }
+        MainThreadRelease.keep(objects, of: self, "a Chromium window")
+    }
 
     /// windowleak: the NSWindow closed without the engine's close (`NSWindow.close()` straight away, which skips
     /// windowShouldClose). The engine's window host keeps its AircWindow, and with it this NSWindow, its whole view

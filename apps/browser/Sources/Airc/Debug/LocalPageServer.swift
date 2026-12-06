@@ -57,8 +57,13 @@ final class LocalPageServer {
     }
 
     /// Calls `ready` on the main queue with the port, or nil if the server couldn't listen.
+    ///
+    /// littlecrash: `ready` usually captures a check's windows. The listener keeps its handlers until its cancel
+    /// completes and frees them on its own queue, so the handler holds `ready` only through `pending`, which is
+    /// emptied on main (after the call, or by `stop`): what `ready` captured is never freed on the listener's queue.
     func start(_ ready: @escaping (UInt16?) -> Void) {
-        var answered = false
+        let pending = Pending(ready)
+        self.pending = pending
         listener.stateUpdateHandler = { [listener] state in
             let port: UInt16?
             switch state {
@@ -67,8 +72,7 @@ final class LocalPageServer {
             default: return
             }
             DispatchQueue.main.async {
-                guard !answered else { return }
-                answered = true
+                guard let ready = pending.take() else { return }
                 ready(port)
             }
         }
@@ -76,7 +80,33 @@ final class LocalPageServer {
         listener.start(queue: queue)
     }
 
-    func stop() { listener.cancel() }
+    /// Call on main. Drops a `ready` not called yet and `handler` here, on main (see `start`).
+    func stop() {
+        listener.cancel()
+        guard !MainThreadRelease.legacyServer else { return }
+        _ = pending?.take()
+        // `handler` is read on the server's queue: take it there, let it go on main.
+        queue.async { [self] in
+            let gone = handler
+            handler = nil
+            DispatchQueue.main.async { withExtendedLifetime(gone) {} }
+        }
+    }
+
+    /// `ready`, until main takes it (only main reads or writes `ready`; legacy runs keep it in the handler).
+    private final class Pending {
+        private var ready: ((UInt16?) -> Void)?
+        private let held: ((UInt16?) -> Void)?
+        init(_ ready: @escaping (UInt16?) -> Void) {
+            self.ready = ready
+            held = MainThreadRelease.legacyServer ? ready : nil
+        }
+        func take() -> ((UInt16?) -> Void)? {
+            defer { ready = nil }
+            return ready
+        }
+    }
+    private var pending: Pending?
 
     private func serve(_ connection: NWConnection) {
         connection.start(queue: queue)

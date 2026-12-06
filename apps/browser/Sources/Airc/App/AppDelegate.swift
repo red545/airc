@@ -712,7 +712,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var linkTraces: [String: LinkTrace] = [:]
     /// The Little Arc window a link just opened, and when: the app's activation can hand the key window back to the
     /// browser window after the link made Little Arc key (`littleArcKeyAfterActivation`).
-    private var openedLittleArc: (controller: LittleArcController, at: Date)?
+    /// Held weakly (littlecrash): a closed Little Airc window is freed when it closes, not at the next activation.
+    private struct OpenedLittleArc { weak var controller: LittleArcController?; let at: Date }
+    private var openedLittleArc: OpenedLittleArc?
     private var littleArcPressMonitor: Any?
 
     private func open(_ url: URL) { routeExternal(url) }
@@ -800,7 +802,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let open = { [weak self] in
                 guard let self else { return }
                 let l = self.openLittleArc(url: url, overFullScreenOf: fullScreenApp)
-                if let l, trace != nil { self.openedLittleArc = (l, Date()) }
+                if let l, trace != nil { self.openedLittleArc = OpenedLittleArc(controller: l, at: Date()) }
                 self.logLink(url, trace, route: "Little Arc" + why, window: l?.window, created: l != nil)
             }
             // A link that launched Airc (or one macOS switched away for): back to the full-screen app's Space first.
@@ -859,9 +861,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// first click on Little Arc's page would then only activate its window (Chromium takes no first click). Little Arc
     /// stays the key window.
     private func littleArcKeyAfterActivation() {
-        guard let (l, at) = openedLittleArc else { return }
+        guard let opened = openedLittleArc else { return }
         openedLittleArc = nil
-        guard Date().timeIntervalSince(at) < 3, littleArcs.contains(where: { $0 === l }), l.window.isVisible,
+        guard let l = opened.controller, Date().timeIntervalSince(opened.at) < 3, littleArcs.contains(where: { $0 === l }), l.window.isVisible,
               !l.window.isKeyWindow, !l.isMiniPlayer else { return }
         LinkLog.write("activation: the key window was \(windowName(NSApp.keyWindow)); Little Arc made key again")
         l.window.makeKeyAndOrderFront(nil)

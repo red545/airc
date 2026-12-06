@@ -2020,6 +2020,27 @@
    ]
   },
   {
+   "id": "littlecrash-bg",
+   "kind": "nf",
+   "script": "littlecrash",
+   "mode": "bg",
+   "engines": {
+    "chromium": 13,
+    "webkit": 13
+   },
+   "limit": 120,
+   "seconds": {
+    "chromium": 12,
+    "webkit": 12
+   },
+   "paths": [
+    "S/Browser/LittleArc*.swift",
+    "S/App/MainThreadRelease.swift",
+    "S/Engine/ChromiumEngine.swift"
+   ],
+   "note": "littlecrash (artifacts/littlecrash/REPORT.md): Little Airc opened by GURL links and released last by a background owner, both engines; a crash here is the 3-4 Dec trap (never self-ruled)."
+  },
+  {
    "id": "littleflow-pfg",
    "kind": "nf",
    "script": "littleflow",

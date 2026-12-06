@@ -99,6 +99,7 @@ final class LittleArcController: NSObject, NSWindowDelegate {
         let space = app.store.space(spaceID) ?? app.store.selectedSpace
         background = ThemeBackgroundView(theme: Palette(theme: space.theme, systemDark: Self.systemDark).resolved)
         super.init()
+        MainThreadRelease.track(self)
         engineWindow.delegate = self
         setUpWindow(frame: frame, span: span)
         span.step("prompts")
@@ -106,6 +107,15 @@ final class LittleArcController: NSObject, NSWindowDelegate {
         span.end()
         if deferPage { deferredURL = .some(url) } else { open(url) }
         scheduleArchive()
+    }
+
+    /// littlecrash: a closure that captured this window can be the last owner and be freed on another queue (a page
+    /// server's or a network listener's); the window, its views and its page are then freed on main, not there.
+    /// (`prompts` was made in init, so reading it here doesn't make one.)
+    deinit {
+        MainThreadRelease.keep([engineWindow, page.map { $0 as AnyObject }, root, background, bar, addressField, favicon,
+                                titleLabel, progress, chip, card, lights, toast, prompts, archiveTimer],
+                               of: self, "a Little Airc window")
     }
 
     /// linklaunch: the launch's first page (its WKWebView or WebContents, ~0.1–0.3 s of first-page work on the main
