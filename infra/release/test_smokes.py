@@ -343,6 +343,121 @@ class Blockers(unittest.TestCase):
         self.assertEqual(self.check(dict(state='complete', reds=[], critical=[], skip_env=['chromium-pipcontrols-bg'])), 0)
 
 
+class TailRecordAndReruns(unittest.TestCase):
+    """kitfix5: a rerun of a previous tail never turns blockers OK by resetting release-tail.json."""
+    RED = dict(release='0.1.82', rev='r', work='release094', started='2026-12-06T08:00:00Z', ended='2026-12-06T11:00:00Z',
+               state='red', reds=['chromium-gesturefeel-bg', 'profile-group'], critical=[], results=[{}] * 177)
+
+    def blockers(self, d):
+        import io, contextlib
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = smokes.blockers(SimpleNamespace(status=d))
+        return rc, buf.getvalue()
+
+    def write(self, d, state):
+        (Path(d) / 'release-tail.json').write_text(json.dumps(state))
+
+    def test_running_zero_done_fails_closed(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.write(d, dict(release='0.1.83', state='running', reds=[], critical=[], results=[]))
+            rc, out = self.blockers(d)
+            self.assertEqual(rc, 1)
+            self.assertTrue(out.startswith('BLOCKED: 0.1.83 tail running, 0 done'), out)
+            self.write(d, dict(release='0.1.83', state='running', reds=[], critical=[], results=[{}]))
+            self.assertEqual(self.blockers(d)[0], 0)
+
+    def test_release095_reset_is_judged_by_the_record(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.write(d, self.RED)
+            self.assertEqual(self.blockers(d)[0], 1)          # blockers keeps the ended tail as its record
+            self.assertTrue((Path(d) / 'release-tails/0.1.82.json').is_file())
+            # an older smokes.py's `run --tier tail` with a filtered plan resets the file …
+            self.write(d, dict(release='0.1.82', work='release094', started='2026-12-06T12:36:00Z', state='running',
+                               reds=[], critical=[], results=[]))
+            rc, out = self.blockers(d)
+            self.assertEqual(rc, 1, out)
+            self.assertIn("tail red: ['chromium-gesturefeel-bg', 'profile-group']", out)
+            self.assertIn('rewritten', out)
+            # … and stays BLOCKED once it has green results (they are not reruns added to the record)
+            self.write(d, dict(release='0.1.82', work='release094', started='2026-12-06T12:36:00Z', state='complete',
+                               reds=[], critical=[], results=[{}] * 15))
+            self.assertEqual(self.blockers(d)[0], 1)
+            # a ruling written into the live file still counts (union with the record)
+            self.write(d, dict(release='0.1.82', started='2026-12-06T12:36:00Z', state='complete', reds=[], critical=[],
+                               results=[{}], ruled=['chromium-gesturefeel-bg', 'profile-group']))
+            self.assertEqual(self.blockers(d)[0], 0)
+
+    def test_rerun_green_on_the_same_build_clears_a_red(self):
+        s = dict(self.RED, reruns=[dict(id='chromium-gesturefeel-bg', verdict='FAIL', work='release094'),
+                                   dict(id='profile-group', verdict='PASS', work='release094')])
+        def at(state):
+            with tempfile.TemporaryDirectory() as d:
+                self.write(d, state)
+                return self.blockers(d)
+        rc, out = at(s)
+        self.assertEqual(rc, 1); self.assertIn("['chromium-gesturefeel-bg']", out)
+        if True:
+            g = dict(id='chromium-gesturefeel-bg', verdict='PASS', work='release094')
+            rc, out = at(dict(s, reruns=s['reruns'] + [g]))
+            self.assertEqual(rc, 0, out); self.assertIn('rerun green on work/release094', out)
+            # another build's green, or a later red, doesn't clear it
+            self.assertEqual(at(dict(s, reruns=s['reruns'] + [dict(g, work='release095')]))[0], 1)
+            self.assertEqual(at(dict(s, reruns=s['reruns'] + [g, dict(g, verdict='FAIL')]))[0], 1)
+            # crash/hang-class never clears by a rerun
+            self.assertEqual(at(dict(s, critical=['x'], reruns=[dict(g, id=i) for i in s['reds']]))[0], 1)
+
+    def test_tail_run_refuses_to_reset_an_ended_tail_of_the_same_release(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.write(d, self.RED)
+            plan = Path(d) / 'plan.json'; plan.write_text(json.dumps(dict(rev='r', tail=[], gate=[])))
+            old = smokes.STATUS
+            smokes.STATUS = Path(d)
+            try:
+                import io, contextlib
+                with contextlib.redirect_stderr(io.StringIO()):
+                    rc = smokes.run(SimpleNamespace(plan=str(plan), tier='tail', out=str(Path(d) / 'o'), work='release094',
+                                                    release='0.1.82', allow=None, groups=None, during_staging=False, load_wait=0))
+            finally:
+                smokes.STATUS = old
+            self.assertEqual(rc, 2)
+            self.assertEqual(json.loads((Path(d) / 'release-tail.json').read_text())['state'], 'red')
+
+    def test_rerun_adds_to_the_record_only(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.write(d, self.RED)
+            plan = Path(d) / 'plan.json'
+            plan.write_text(json.dumps(dict(rev='r', gate=[], tail=[dict(id='profile-group', case='profile-group'),
+                                                                     dict(id='chromium-x', case='x')])))
+            seen = {}
+            def fake_run(a):
+                seen['rows'] = [r['id'] for r in json.loads(Path(a.plan).read_text())['tail']]
+                seen['rerun_of'] = a.rerun_of
+                (Path(a.out) / 'rerun-smokes.json').write_text(json.dumps(dict(
+                    results=[dict(id='profile-group', verdict='PASS', at='t')], critical=[])))
+                return 0
+            old = smokes.run
+            smokes.run = fake_run
+            try:
+                import io, contextlib
+                args = dict(plan=str(plan), ids=['profile-group'], work='release094', out=str(Path(d) / 'rr'),
+                            release='0.1.82', allow=None, groups=None, load_wait=0, during_staging=False, status=d)
+                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                    self.assertEqual(smokes.rerun(SimpleNamespace(**dict(args, work='release095'))), 2)   # other build
+                    self.assertEqual(smokes.rerun(SimpleNamespace(**dict(args, ids=['nope']))), 2)
+                    self.assertEqual(smokes.rerun(SimpleNamespace(**args)), 0)
+            finally:
+                smokes.run = old
+            self.assertEqual(seen, dict(rows=['profile-group'], rerun_of=self.RED['started']))
+            live = json.loads((Path(d) / 'release-tail.json').read_text())
+            rec = json.loads((Path(d) / 'release-tails/0.1.82.json').read_text())
+            for s in (live, rec):
+                self.assertEqual(s['state'], 'red'); self.assertEqual(s['started'], self.RED['started'])
+                self.assertEqual([(x['id'], x['verdict'], x['work']) for x in s['reruns']], [('profile-group', 'PASS', 'release094')])
+            rc, out = self.blockers(d)
+            self.assertEqual(rc, 1); self.assertIn("['chromium-gesturefeel-bg']", out)
+
+
 class AppArgs(unittest.TestCase):
     def test_extra_args_reach_the_agents_command(self):
         with tempfile.NamedTemporaryFile('w', suffix='.txt', delete=False) as f:

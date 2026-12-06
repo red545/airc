@@ -37,5 +37,6 @@ log "90 s with no quiet/relink/timing marker; signed timing steps start"
 while [[ -e $s/release-staging ]]; do sleep 60; done
 touch $out/tail-owned   # the signed timing runners accept tail-owned instead of our release-staging (release077)
 bash $out/run-timelines.sh tail; rm -f $out/tail-owned; log "signed timing checks done (see the tail ... rc lines)"
+# kitfix5: final-cleanup.sh waits while $out/hold-cleanup holds (kitlib.py hold-cleanup; 12 h per hold, 24 h in total).
 bash $out/final-cleanup.sh > $out/final-cleanup.log 2>&1; log "final cleanup rc $?"
 log "done"

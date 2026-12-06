@@ -19,12 +19,6 @@ python3 $W/infra/release/smokes.py run --plan $out/plan.json --tier gate --work 
 r=$?; echo $r > $out/gate-smokes.exit
 log "gate smokes rc $r: $(tail -1 $out/gate-smokes/smokes.log)"
 [[ $r == 0 ]] || { log "gate smokes RED: stop (rule or rerun, then resume-from-stage.sh)"; exit 1; }
-for h in $out/hooks/after-gate/*.sh; do
-  [[ -e $h ]] || continue
-  n=$(basename $h .sh)
-  bash $h < /dev/null > $out/hook-$n.log 2>&1; r=$?; echo $r > $out/hook-$n.exit
-  log "hook $n rc $r: $(tail -1 $out/hook-$n.log)"
-  [[ $r == 0 ]] || { log "hook $n RED: stop (see hook-$n.log)"; exit 1; }
-done
+bash $out/after-gate-hooks.sh < /dev/null || exit 1   # kitfix5: shared with resume-from-stage.sh
 bash $out/run-stage.sh < /dev/null || { log "stage STOP"; exit 1; }
 bash $out/ui-checks.sh < /dev/null

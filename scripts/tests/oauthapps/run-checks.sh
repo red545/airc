@@ -18,6 +18,13 @@ rm -rf "$base"; mkdir -p "$base/home/Library" "$base/out" "$base/home/Data/Chrom
 fake="$root/build/oauthapps/Fake Desktop App.app"
 [[ -x "$fake/Contents/MacOS/FakeDesktopApp" ]] || bash scripts/tests/oauthapps/build-fake-app.sh "$root/build/oauthapps" >/dev/null || exit 1
 oalog="$base/fake-app.log"
+# kitfix5: Launch Services must send `airc-oauthtest:` links to THIS folder's fake app. Inside our UI-lock hold (so no
+# other folder's check is running) the guard unregisters every other work folder's Fake Desktop App and registers ours;
+# ours is unregistered again when this script exits, so registrations can't pile up (release095 found 29, and a warm
+# real run's link once went elsewhere: "nothing arrived"). Deleted folders' leftovers: scripts/tests/ls-test-apps.py clean.
+lsreg=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+export OA_LSREG="$lsreg" OA_FAKE="$fake"
+trap '"$lsreg" -u "$fake" 2>/dev/null' EXIT
 # A fake app left from an earlier run holds the port: stop it by its exact PID.
 for pid in $(pgrep -f "$fake/Contents/MacOS/FakeDesktopApp" 2>/dev/null); do kill "$pid" 2>/dev/null; done
 sleep 0.5
@@ -48,7 +55,12 @@ watchdog() {
   if [[ -n $pid ]]; then echo "watchdog: stopping our app pid $pid (past ${LIMIT:-300} s)"; kill "$pid"; sleep 10; kill -9 "$pid" 2>/dev/null; fi
 }
 
-guard='case "$(cat "$HOME/arcfork/.ui-check.lock")" in "pid=$PPID "*) ;; *) echo "NOLOCK: lock not ours, not launching"; exit 75;; esac; exec "$@"'
+guard='case "$(cat "$HOME/arcfork/.ui-check.lock")" in "pid=$PPID "*) ;; *) echo "NOLOCK: lock not ours, not launching"; exit 75;; esac
+for o in "$HOME"/arcfork/work/*/build/oauthapps/"Fake Desktop App.app"; do
+  [ -d "$o" ] && [ "$o" != "$OA_FAKE" ] && "$OA_LSREG" -u "$o" 2>/dev/null
+done
+"$OA_LSREG" -f "$OA_FAKE" || { echo "FAIL-ENV oauthapps: lsregister -f of the fake app failed"; exit 1; }
+exec "$@"'
 echo "== oauthapps $engine $kind $mode$arm run $run: start $(date -u +%H:%M:%S)"
 watchdog & wd=$!
 if [[ $kind == warm ]]; then

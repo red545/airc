@@ -54,6 +54,38 @@ after-gate units also unhold when they STOP, and `release-chain.sh` unholds as a
 release-staging. No prio-guard scripts. To rerun gate checks after a STOP, run `hold <agent>` first. The lead ends a dead
 release's hold with `priority-build.py leave <agent> --force --by lead`. See docs/release.md, "Release run kit".
 
+## Previous tail reruns, resume hooks, cleanup hold (kitfix5)
+
+- **Rerun a previous release's tail reds with `smokes.py rerun`**, never `smokes.py run --tier tail`:
+  `python3 <tree>/infra/release/smokes.py rerun --plan artifacts/<prev>/plan.json --ids <id>[,<id>…] --work <prev>
+  --out artifacts/<agent>/evidence/prevtail-rerun --release <prev version> --groups artifacts/<prev>/groups.tsv
+  [--allow …]`. It runs only those rows, on the previous tail's own test build (`--work` must be the record's), keeps its
+  state in `<out>/rerun-smokes.json` and only adds its results (`reruns`) to the tail's record: `status/release-tail.json`
+  and `status/release-tails/<version>.json`. A red whose latest rerun on that build passed no longer blocks; a
+  crash/hang-class red, or a crash report during the rerun, still needs the lead. `smokes.py run --tier tail` refuses
+  (exit 2) when that release's tail already ended. The record of every ended tail is kept in `status/release-tails/`
+  (by the tail, `blockers` and `tail-status`), so a run that rewrites `release-tail.json` anyway (an older smokes.py) is
+  judged by the record, and `blockers` says BLOCKED for "running, 0 done". release095's rerun reset the file to
+  "running, 0 done", `blockers` said OK and its autofreeze froze early.
+- **`resume-from-stage.sh` runs the after-gate hooks** (`after-gate-hooks.sh --resume`, the same runner
+  `pipeline-after-gate.sh` uses): hooks whose `hook-<name>.exit` is already 0 are kept, the rest run under the release
+  hold, and a red hook stops before the stage. The chain needs `hook-<name>.exit` = 0 for every file in
+  `hooks/after-gate/`, so a hook that never ran is a STOP.
+- **profile/sync/oauthapps reruns judge only their own run.** Each run moves the previous run's `<group>-smoke/` and
+  `<group>-smoke.log` to `<group>-smoke.prev/<time>/` first (release095: an appended `.out` with the first run's
+  UserNotificationCenter line failed a green rerun; stale `log.txt` files could have passed a rerun that made none).
+- **Hold a previous release's final cleanup** while you rerun its reds on its test build:
+  `python3 artifacts/<prev>/kit/kitlib.py hold-cleanup artifacts/<prev> --by <agent> --hours <1-12> --reason "<why>"`,
+  and `kitlib.py release-cleanup artifacts/<prev>` when done. `final-cleanup.sh` waits while the hold is valid. Each
+  hold ends at its time, at most 12 h after it was written (write it again to renew), and the cleanup waits 24 h in
+  total at most. A hand-written `hold-cleanup` file holds for 12 h from its mtime. Kits rendered before kitfix5 don't
+  check the file.
+- **Test-app Launch Services registrations.** `scripts/tests/oauthapps/run-checks.sh` registers its Fake Desktop App
+  (`airc-oauthtest:`) inside its UI-lock hold, unregisters the other work folders' copies, and unregisters its own
+  copy when it exits. `final-cleanup.sh` unregisters the copies in the folders it deletes. Leftovers from killed runs:
+  `scripts/tests/ls-test-apps.py list|clean [--keep <path>]` on buildmac (only `org.airc.test.*`/`org.airc.fixture*`
+  under `~/arcfork/work`, never Airc, Arc or system apps, never a database reset).
+
 ## Dry run
 
 `kit.py init … --dry-run --out <dir> [--tree <worktree>] [--notes-tree <worktree>]` renders a folder whose queue posts

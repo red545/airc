@@ -1,7 +1,7 @@
-# Airc 0.1.82 public beta
+# Airc 0.1.83 public beta
 
 Airc is an Arc-style browser with a native macOS interface on Chromium 156.0.8078.129.
-This update keeps dragging a split view's divider smooth. It includes everything from 0.1.81. The release manifest
+This update makes quitting quick even when your Mac is busy. It includes everything from 0.1.82. The release manifest
 records the exact build, source and checksums.
 
 - **Mac:** Apple silicon only, macOS 14 or later. Tested on macOS 26.
@@ -9,7 +9,17 @@ records the exact build, source and checksums.
 - **Updates:** Stable checks automatically. Choose Nightly in Settings → General to try newer builds.
   Switching back never downgrades your data.
 
-## New since 0.1.81
+## New since 0.1.82
+
+- **Airc quits quickly even when your Mac is busy.** With the Chromium engine, quitting while the Mac was under heavy
+  load (a large build, lots of disk writes) could take up to 10 seconds, until Chromium's own watchdog cut it short.
+  Airc now gives Chromium its own temporary folder, so a startup cleanup no longer lists your whole temporary folder,
+  and raises the priority of Chromium's shutdown work once a quit starts. On a loaded test Mac the typical Chromium
+  quit went from 1.95 s to 1.06 s, and none reached the 10 s limit (3 of 37 did before); everything you had open or
+  saved was kept in every run. Little Airc and Chromium windows are now also always closed on the main thread, a
+  safeguard against a rare crash.
+
+## Included from 0.1.82
 
 - **Dragging the divider of a split view stays smooth.** About one step in four of a divider drag waited on macOS to
   re-send the window's title-bar regions, so the drag could stutter on a 120 Hz display, with either engine. Airc now
@@ -1194,3 +1204,5 @@ Source: `44bf957e0045a78b8c4fa731a827d3a4b3db4f25`. Build: `202612051730`. Chann
 Source: `f6bf63fb9e44181b446a6b7c38dd1a3a42a87a56`. Build: `202612060001`. Channel: stable. Engine: official.
 
 Source: `26f78203fe4d5a71557963f8569c11e7b9311b26`. Build: `202612060438`. Channel: stable. Engine: official.
+
+Source: `2b384ebf5878b64c8ace8d024441f2a5dc0e83b9`. Build: `202612061441`. Channel: stable. Engine: official.

@@ -1114,5 +1114,11 @@
     "detail": "Dragging the divider between the pages of a split view now keeps up with a 120 Hz display on both engines, instead of stuttering every few frames.",
     "action": "none",
     "image": null
+  },
+  "Airc quits quickly even when your Mac is busy": {
+    "title": "Quick quits on a busy Mac",
+    "detail": "Quitting with the Chromium engine no longer stalls for up to 10 seconds when your Mac is busy with heavy work, such as a large build or big file copies.",
+    "action": "none",
+    "image": null
   }
 }

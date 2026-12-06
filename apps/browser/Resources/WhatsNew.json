@@ -2,6 +2,17 @@
   "schema": 1,
   "releases": [
     {
+      "version": "0.1.83",
+      "highlights": [
+        {
+          "title": "Quick quits on a busy Mac",
+          "lead": "Airc quits quickly even when your Mac is busy",
+          "detail": "Quitting with the Chromium engine no longer stalls for up to 10 seconds when your Mac is busy with heavy work, such as a large build or big file copies.",
+          "icon": "power"
+        }
+      ]
+    },
+    {
       "version": "0.1.82",
       "highlights": [
         {

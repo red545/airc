@@ -407,6 +407,20 @@ script. A hold that isn't renewed for 2 h (`--ttl`, `$AIRC_RELEASE_HOLD_TTL`) go
 died, the lead ends its hold at once with `priority-build.py leave <agent> --force --by lead --reason "<why>"`.
 `priority-build.py status` shows the hold, and the state lives in `status/release-hold`, which only the tool writes.
 
+**A previous release's tail: reruns, cleanup hold (kitfix5).** Rerun a previous tail's reds only with `smokes.py rerun
+--ids … --work <prev> --release <prev version>`, on that tail's own test build. It adds its results to the tail's
+record (`status/release-tail.json` and `status/release-tails/<version>.json`); a red whose latest rerun there passed
+no longer blocks, and crash/hang-class reds still need the lead. Never use `smokes.py run --tier tail` for a rerun: it
+refuses for an ended tail, and `blockers` judges any rewritten `release-tail.json` by the record and says BLOCKED for
+"running, 0 done" (release095 froze early on a reset file). While you rerun, hold the previous release's final cleanup
+with `kit/kitlib.py hold-cleanup artifacts/<prev> --by <agent> --hours <1-12>` (renew by running it again; at most
+12 h per hold and 24 h in total), and release it with `kitlib.py release-cleanup`. `resume-from-stage.sh` runs the
+after-gate hooks that have not passed yet before the stage (release095 ran them by hand), and the chain needs an exit
+file for every hook. Profile, sync and oauthapps group reruns move the previous run's files to `<group>-smoke.prev/`
+first and judge only their own lines. The oauthapps check registers its fake app for each launch and unregisters it
+afterwards. Clean up leftover test-app registrations on buildmac with `scripts/tests/ls-test-apps.py clean`. See
+`infra/release/run/README.md`.
+
 The chain's red scan after the gate reads only structured `pipeline.log` lines (`<ISO time>Z <marker>` at the line
 start). It starts after the last `resume: distribution`, else after the first `gate smokes rc 0` / `gate RULED`
 line, and stops the chain when none exists. Quoted markers inside other lines never count. Write markers and notes

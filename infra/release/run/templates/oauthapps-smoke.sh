@@ -9,7 +9,15 @@
 # release's change: NOT a simple flake, ask the lead.
 set -uo pipefail
 out=@@OUT@@; s=@@STATUS@@
-log=$out/oauthapps-smoke.log; : > $log; mkdir -p $out/oauthapps-smoke
+log=$out/oauthapps-smoke.log
+# kitfix5: judge only this run: an earlier run's evidence (a stale log.txt is judged when a rerun's rsync brings none)
+# moves to oauthapps-smoke.prev/<time>/ first.
+if [[ -e $out/oauthapps-smoke || -s $log ]]; then
+  prev=$out/oauthapps-smoke.prev/$(date -u +%Y%m%dT%H%M%SZ)-$$; mkdir -p $prev
+  [[ -e $out/oauthapps-smoke ]] && mv $out/oauthapps-smoke $prev/
+  [[ -e $log ]] && mv $log $prev/
+fi
+: > $log; mkdir -p $out/oauthapps-smoke
 rc=0
 gate() {
   while [[ -e $s/quiet-pending || -e $s/relink-pending ]]; do sleep 30; done
@@ -63,7 +71,8 @@ reg chromium routing 14 "--host-resolver-rules=MAP *.co.uk 127.0.0.1" --disable-
 reg webkit routing 9 "--host-resolver-rules=MAP *.co.uk 127.0.0.1" --disable-features=HttpsUpgrades
 reg webkit parityfedcm 4
 reg chromium prompts 38 --use-fake-device-for-media-stream
-# The fake desktop app is ours (build/oauthapps in the work folder): nothing to clean outside it.
+# The fake desktop app is ours (build/oauthapps in the work folder); run-checks.sh registers it with Launch Services for
+# each launch (inside its UI-lock hold) and unregisters it when it exits (kitfix5), so nothing is left outside it.
 echo $rc > $out/oauthapps-smoke.exit
 echo "$(date -u +%FT%TZ) oauthapps smoke (warm real/posted + cold posted/real, both engines; routing, parityfedcm W, prompts C) rc $rc" >> $out/pipeline.log
 exit $rc

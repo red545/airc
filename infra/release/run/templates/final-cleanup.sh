@@ -5,6 +5,17 @@
 # (listed at run time, so no hand-kept list drops one).
 set -euo pipefail
 out=@@OUT@@
+# kitfix5: the cleanup HOLD. The next release reruns this tail's reds on this test build; while it does, it holds this
+# cleanup: `python3 kit/kitlib.py hold-cleanup @@OUT@@ --by <agent> --hours <1-12> --reason "<why>"` (writes
+# @@OUT@@/hold-cleanup; write it again to renew) and `kitlib.py release-cleanup @@OUT@@` when done. We wait while it
+# holds: each hold ends at its time (at most 12 h after it was written), and we wait at most 24 h in total, then clean up.
+K=$out/kit/kitlib.py; waited=0
+while python3 $K cleanup-held $out > $out/cleanup-hold.txt 2>&1; do
+  (( waited == 0 )) && echo "$(date -u +%FT%TZ) tail: final cleanup waits: $(cat $out/cleanup-hold.txt)" >> $out/pipeline.log
+  (( waited >= 24 * 3600 )) && { echo "$(date -u +%FT%TZ) tail: final cleanup hold past the 24 h limit; cleaning up" >> $out/pipeline.log; break; }
+  sleep 60; waited=$((waited + 60))
+done
+(( waited > 0 )) && echo "$(date -u +%FT%TZ) tail: final cleanup hold ended after $((waited / 60)) min: $(cat $out/cleanup-hold.txt)" >> $out/pipeline.log
 python3 - "$out" <<'PY'
 from pathlib import Path
 import json,sys
@@ -22,5 +33,8 @@ mapfile -t dirs < <(ssh -n buildmac 'cd ~/arcfork/work && for d in @@AGENT@@ @@A
 echo "folders: ${dirs[*]}"
 scp @@TREE@@/infra/release/tail-audit.py buildmac:arcfork/work/@@AGENT@@-tools/tail-audit.py
 ssh buildmac "python3 arcfork/work/@@AGENT@@-tools/tail-audit.py --release @@AGENT@@ --engine-uuid $u --signed-framework '$sf' --driver-sha @@DRIVER_SHA@@$fargs" > "$out/final-mac-audit.json"
+# kitfix5: unregister the test apps Launch Services knows from these folders before deleting them (release095: 29 stale
+# `airc-oauthtest:` registrations of deleted Fake Desktop Apps).
+ssh -n buildmac "for d in $(printf '%s ' "${dirs[@]}"); do find \"\$d\" -maxdepth 4 -name 'Fake Desktop App.app' -type d -prune -exec /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u {} \\; 2>/dev/null; done; true"
 ssh -n buildmac "rm -rf $(printf '%s ' "${dirs[@]}")"
 echo "deleted ${#dirs[@]} folders"

@@ -24,6 +24,9 @@ CLI (used by the rendered scripts; exit 0 = yes/ok, 1 = no, 2 = usage or unreada
   kitlib.py deployment DEPLOYMENTS.json REV print the one deployment URL built from REV
   kitlib.py notes-expect NOTES.md           print the visible lines the changelog page must show
   kitlib.py get KIT.json KEY                print a kit.json value (lists one per line)
+  kitlib.py hold-cleanup OUT --by AGENT [--hours H] [--reason TEXT]   hold OUT's final cleanup (OUT/hold-cleanup)
+  kitlib.py cleanup-held OUT                exit 0 while OUT/hold-cleanup holds (prints who/until), 1 when not/expired
+  kitlib.py release-cleanup OUT             remove OUT/hold-cleanup
 """
 from __future__ import annotations
 
@@ -226,6 +229,46 @@ def kit_get(kit: dict, key: str):
     return cur
 
 
+# kitfix5: the tail's final cleanup deletes the test build a previous tail's reds must be rerun on (same-build rule).
+# The next release (or the lead) holds it with OUT/hold-cleanup; each hold lasts at most CLEANUP_HOLD_MAX_H hours from
+# when it was written (renew by writing it again), and final-cleanup.sh waits at most CLEANUP_WAIT_MAX_H in total.
+CLEANUP_HOLD_MAX_H = 12
+CLEANUP_WAIT_MAX_H = 24
+
+
+def _utc(s: str) -> _dt.datetime:
+    return _dt.datetime.strptime(s, '%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=_dt.timezone.utc)
+
+
+def hold_cleanup(by: str, hours: float = 6, reason: str = '', now: _dt.datetime | None = None) -> dict:
+    if not re.fullmatch(r'[A-Za-z0-9._-]+', by or ''):
+        raise KitError('hold-cleanup needs --by <agent>')
+    if not 0 < hours <= CLEANUP_HOLD_MAX_H:
+        raise KitError(f'--hours must be > 0 and <= {CLEANUP_HOLD_MAX_H}')
+    now = now or _dt.datetime.now(_dt.timezone.utc)
+    return dict(by=by, set=now.strftime('%Y-%m-%dT%H:%M:%SZ'),
+                until=(now + _dt.timedelta(hours=hours)).strftime('%Y-%m-%dT%H:%M:%SZ'), reason=reason)
+
+
+def cleanup_held(text: str | None, now: _dt.datetime | None = None) -> tuple[bool, str]:
+    """(held, why) for a hold-cleanup file's text (None = no file). A hold ends at its 'until', and never later than
+    CLEANUP_HOLD_MAX_H after it was 'set'. JSON without those fields holds (fail closed; final-cleanup's total wait
+    limit still applies)."""
+    if text is None:
+        return False, 'no hold'
+    now = now or _dt.datetime.now(_dt.timezone.utc)
+    try:
+        h = json.loads(text)
+        until = _utc(h['until'])
+        cap = _utc(h['set']) + _dt.timedelta(hours=CLEANUP_HOLD_MAX_H)
+    except (ValueError, KeyError, TypeError):
+        return True, 'unreadable hold file (held until its mtime + the limit)'
+    until = min(until, cap)
+    if now >= until:
+        return False, f"hold by {h.get('by')} expired at {until:%Y-%m-%dT%H:%M:%SZ}"
+    return True, f"held by {h.get('by')} until {until:%Y-%m-%dT%H:%M:%SZ}" + (f" ({h['reason']})" if h.get('reason') else '')
+
+
 def main(argv: list[str]) -> int:
     if len(argv) < 2:
         print(__doc__); return 2
@@ -263,6 +306,32 @@ def main(argv: list[str]) -> int:
         if cmd == 'get':
             v = kit_get(json.loads(Path(args[0]).read_text()), args[1])
             print('\n'.join(map(str, v)) if isinstance(v, list) else ('' if v is None else v)); return 0
+        if cmd == 'hold-cleanup':
+            import argparse
+            a = argparse.ArgumentParser(prog='kitlib.py hold-cleanup'); a.add_argument('out'); a.add_argument('--by', required=True)
+            a.add_argument('--hours', type=float, default=6); a.add_argument('--reason', default='')
+            a = a.parse_args(args)
+            if not (Path(a.out) / 'pipeline.log').is_file():
+                raise KitError(f'{a.out} is not a release folder (no pipeline.log)')
+            h = hold_cleanup(a.by, a.hours, a.reason)
+            f = Path(a.out) / 'hold-cleanup'; tmp = f.with_name('hold-cleanup.tmp')
+            tmp.write_text(json.dumps(h) + '\n'); tmp.replace(f)
+            print(f"{f}: held by {h['by']} until {h['until']}"); return 0
+        if cmd == 'cleanup-held':
+            f = Path(args[0]) / 'hold-cleanup'
+            text = f.read_text() if f.exists() else None
+            if text is not None:
+                try:
+                    json.loads(text)
+                except ValueError:     # a hand-made file (any text): it holds for the limit from its mtime
+                    m = _dt.datetime.fromtimestamp(f.stat().st_mtime, _dt.timezone.utc)
+                    text = json.dumps(dict(by='a hand-made hold file', set=m.strftime('%Y-%m-%dT%H:%M:%SZ'),
+                                           until=(m + _dt.timedelta(hours=CLEANUP_HOLD_MAX_H)).strftime('%Y-%m-%dT%H:%M:%SZ')))
+            held, why = cleanup_held(text)
+            print(why); return 0 if held else 1
+        if cmd == 'release-cleanup':
+            f = Path(args[0]) / 'hold-cleanup'
+            f.unlink(missing_ok=True); print(f'{f}: released'); return 0
     except (KitError, OSError, ValueError, KeyError, IndexError) as e:
         print(f'kitlib {cmd}: {e}', file=sys.stderr); return 2
     print(f'kitlib: unknown command {cmd}', file=sys.stderr)

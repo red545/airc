@@ -7,7 +7,18 @@ set -uo pipefail
 exec < /dev/null
 out=@@OUT@@; s=@@STATUS@@; L=$out/profile-smoke.log
 scp -q $out/pj-check.py buildmac:arcfork/work/@@AGENT@@/build/pj-check.py
-mkdir -p $out/profile-smoke; : >> $L; rc=0
+# kitfix5: judge only THIS run's lines. Each run starts with an empty profile-smoke/ and profile-smoke.log; an earlier run's
+# (appended <row>.out with its UNC lines, PASS rows of the log, stale log.txt/Crash.log/hang.txt in the evidence
+# folders) moves to profile-smoke.prev/<time>/ first. release095's rerun of 0.1.82's group was judged FAIL by the first
+# run's UserNotificationCenter line, and a rerun could have passed on an earlier run's PASS rows.
+run_id=$(date -u +%Y%m%dT%H%M%SZ)-$$
+if [[ -e $out/profile-smoke || -s $L ]]; then
+  prev=$out/profile-smoke.prev/$run_id; mkdir -p $prev
+  [[ -e $out/profile-smoke ]] && mv $out/profile-smoke $prev/
+  [[ -e $L ]] && mv $L $prev/
+fi
+mkdir -p $out/profile-smoke; : > $L; rc=0
+echo "$(date -u +%FT%TZ) profile smokes run $run_id start" >> $L
 allowed() { [[ ! -e $s/quiet-pending && ! -e $s/relink-pending ]] || return 1
   if [[ -e $s/timing-run ]] && ! grep -q '^@@AGENT@@ ' $s/timing-run; then return 1; fi
   ssh -n buildmac 'test ! -e /tmp/owner-ui-hold.state || grep -q released /tmp/owner-ui-hold.state'; }

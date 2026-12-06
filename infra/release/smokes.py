@@ -3,8 +3,17 @@
 
   smokes.py plan    [--from REV] [--to REV] [--extra FILE] [--allow ID=REGEX[:MAX]]… [--json OUT]   dry run
   smokes.py run     --plan PLAN.json --tier gate|tail --work NAME --out DIR [--allow ID=REGEX[:MAX]]…
+  smokes.py rerun   --plan PLAN.json --ids ID[,ID…] --work NAME --out DIR --release X [--groups F] [--allow …]
   smokes.py tail-status [--status DIR]                                     the last release tail, for the lead
   smokes.py blockers    [--status DIR]                                     exit 1 if the next release must wait
+
+RERUNS of a previous release's tail reds (kitfix5) use `rerun`, never `run --tier tail`: it runs only the given rows
+on that tail's own test build (--work must be the record's), keeps its state in DIR/rerun-smokes.json and only ADDS its
+results to the tail's record (`reruns` in status/release-tail.json and status/release-tails/<release>.json). A red
+whose latest rerun on the same build is PASS no longer blocks; crash/hang-class reds still need the lead. A final
+tail's record is kept in status/release-tails/ (written by the tail, blockers and tail-status), so a later run that
+rewrites release-tail.json (release095: an older smokes.py's `run --tier tail` reset it to "running, 0 done" and an
+autofreeze froze on "OK") is judged against the record. blockers fails closed on "running, 0 done".
 
 The catalog (smoke-catalog.json) lists every smoke releases ran since 0.1.61 with the paths it covers. The gate
 runs the core set plus every smoke whose paths, Debug check file or SnapshotRunner case changed since the last
@@ -38,6 +47,7 @@ import time
 from datetime import datetime, timezone
 from urllib.parse import unquote
 from pathlib import Path
+from types import SimpleNamespace
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -640,6 +650,57 @@ def judge(text, r, allow, load=None, at_load=None, skips=None):
                                                 skip_env=skip_env)
 
 
+FINAL = ('complete', 'red')
+
+
+def tail_record_file(status, release):
+    """status/release-tails/<release>.json: the record of one release's tail once it ended (kitfix5)."""
+    return Path(status) / 'release-tails' / (re.sub(r'[^A-Za-z0-9._-]', '_', release or 'unknown') + '.json')
+
+
+def _write_json(f, data):
+    f.parent.mkdir(parents=True, exist_ok=True)
+    tmp = f.with_name(f.name + '.tmp'); tmp.write_text(json.dumps(data, indent=1) + '\n'); tmp.replace(f)
+
+
+def archive_tail(status, s):
+    """Keep a FINAL tail state as its release's record. The first final tail of a release is the record; the same
+    tail (same `started`) refreshes it, keeping the union of `ruled` and every rerun already added."""
+    if not s or s.get('state') not in FINAL or not s.get('release') or s.get('rerun_of'):
+        return None
+    f = tail_record_file(status, s['release'])
+    old = json.loads(f.read_text()) if f.exists() else None
+    if old and old.get('started') != s.get('started'):
+        return old
+    rec = dict(s)
+    if old:
+        rec['ruled'] = sorted(set(old.get('ruled', [])) | set(s.get('ruled', [])))
+        seen = {json.dumps(x, sort_keys=True) for x in old.get('reruns', [])}
+        rec['reruns'] = old.get('reruns', []) + [x for x in s.get('reruns', []) if json.dumps(x, sort_keys=True) not in seen]
+    _write_json(f, rec)
+    return rec
+
+
+def rerun_cleared(rec):
+    """Red ids whose LATEST rerun on the tail's own test build (same work folder) passed."""
+    latest = {}
+    for x in rec.get('reruns', []):
+        if x.get('work') == rec.get('work'):
+            latest[x['id']] = x
+    return {i for i, x in latest.items() if x.get('verdict') == 'PASS' and not x.get('critical')}
+
+
+class _Locked:
+    def __init__(self, status):
+        import fcntl
+        Path(status).mkdir(parents=True, exist_ok=True)
+        self.fd = open(Path(status) / 'release-tail.lock', 'a'); fcntl.flock(self.fd, fcntl.LOCK_EX)
+    def __enter__(self):
+        return self
+    def __exit__(self, *a):
+        self.fd.close()
+
+
 def run(args):
     p = json.loads(Path(args.plan).read_text())
     items = p[args.tier]
@@ -656,12 +717,29 @@ def run(args):
     for line in (Path(args.groups).read_text().splitlines() if args.groups else []):
         if line.strip() and not line.startswith('#'):
             k, _, v = line.partition('\t'); groups[k.strip()] = v.strip()
-    state_file = STATUS / 'release-tail.json' if args.tier == 'tail' else out / 'gate-smokes.json'
+    rerun_of = getattr(args, 'rerun_of', None)
+    if rerun_of is not None:
+        state_file = out / 'rerun-smokes.json'          # a rerun never touches status/release-tail.json (kitfix5)
+    elif args.tier == 'tail':
+        state_file = STATUS / 'release-tail.json'
+        if state_file.exists():
+            prev = json.loads(state_file.read_text())
+            if prev.get('state') in FINAL and prev.get('release') == args.release and args.release:
+                print(f"smokes.py: the {args.release} tail already ended ({prev.get('state')}); rerun its rows with "
+                      f"`smokes.py rerun --ids …`, never `run --tier tail` (it would reset release-tail.json)", file=sys.stderr)
+                return 2
+            archive_tail(STATUS, prev)                  # keep the previous release's tail as its record
+    else:
+        state_file = out / 'gate-smokes.json'
     state = dict(tier=args.tier, rev=p['rev'], work=args.work, release=args.release, started=now(), state='running',
-                 results=[], reds=[], critical=[],
+                 planned=len(items), results=[], reds=[], critical=[],
                  allow=[dict(target=t, regex=rx, max=mx) for t, rules in allow.items() for rx, mx in rules])
+    if rerun_of is not None:
+        state['rerun_of'] = rerun_of
     def save():
         tmp = state_file.with_suffix('.tmp'); tmp.write_text(json.dumps(state, indent=1) + '\n'); tmp.replace(state_file)
+        if args.tier == 'tail' and rerun_of is None and state['state'] in FINAL:
+            archive_tail(STATUS, state)
     save()
     w = f'~/arcfork/work/{args.work}'
     mac(f'mkdir -p {w}/infra/release/smokes')
@@ -789,29 +867,95 @@ def tail_status(args):
     if not f.exists():
         print('no release tail recorded'); return 0
     s = json.loads(f.read_text())
+    archive_tail(args.status, s)
     print(json.dumps({k: s.get(k) for k in ('release', 'rev', 'state', 'started', 'ended', 'reds', 'critical', 'ruled', 'not_measured')}, indent=1))
     return 0
 
 
+def rerun(args):
+    """Rerun some of a previous release's tail rows on its own test build and ADD the results to its record."""
+    status = Path(args.status)
+    live_f = status / 'release-tail.json'
+    live = json.loads(live_f.read_text()) if live_f.exists() else None
+    rec_f = tail_record_file(status, args.release)
+    rec = json.loads(rec_f.read_text()) if rec_f.exists() else None
+    if live and live.get('release') == args.release and live.get('state') in FINAL and not (rec and rec.get('started') != live.get('started')):
+        rec = archive_tail(status, live)
+    if not rec or rec.get('state') not in FINAL:
+        print(f'smokes.py rerun: no ended {args.release} tail recorded (release-tail.json / {rec_f}); a running tail reruns its own SKIP-ENV rows', file=sys.stderr)
+        return 2
+    if rec.get('work') and args.work != rec['work']:
+        print(f"smokes.py rerun: the {args.release} tail ran on work/{rec['work']}; a rerun must use the same test build (--work {rec['work']})", file=sys.stderr)
+        return 2
+    ids = [i for a in args.ids for i in a.split(',') if i]
+    p = json.loads(Path(args.plan).read_text())
+    rows = [r for r in p['tail'] if r['id'] in ids or r.get('case') in ids]
+    unknown = [i for i in ids if not any(i in (r['id'], r.get('case')) for r in rows)]
+    if unknown or not rows:
+        print(f'smokes.py rerun: not in the plan\'s tail: {unknown or ids}', file=sys.stderr); return 2
+    out = Path(args.out); out.mkdir(parents=True, exist_ok=True)
+    sub_plan = dict(p, tail=rows); (out / 'rerun-plan.json').write_text(json.dumps(sub_plan, indent=1) + '\n')
+    a = SimpleNamespace(**vars(args)); a.plan = str(out / 'rerun-plan.json'); a.tier = 'tail'; a.rerun_of = rec.get('started')
+    rc = run(a)
+    st = json.loads((out / 'rerun-smokes.json').read_text())
+    adds = [dict(id=r['id'], verdict=r['verdict'], critical=bool(r.get('critical')), at=r.get('at'), work=args.work,
+                 out=str(out), passes=r.get('passes'), want=r.get('want'), fails=(r.get('fails') or [])[:5]) for r in st['results']]
+    crash = [c for c in st.get('critical', []) if str(c).startswith('crash report')]
+    with _Locked(status):
+        targets = [rec_f]
+        live = json.loads(live_f.read_text()) if live_f.exists() else None
+        if live and live.get('release') == args.release and live.get('started') == rec.get('started'):
+            targets.append(live_f)
+        for f in targets:
+            d = json.loads(f.read_text()) if f.exists() else dict(rec)
+            d.setdefault('reruns', []).extend(adds)
+            if crash:
+                d['critical'] = list(d.get('critical', [])) + [f'rerun {args.out}: {c}' for c in crash]
+            _write_json(f, d)
+    print(f"rerun {args.release} on work/{args.work}: " + ', '.join(f"{x['id']} {x['verdict']}" for x in adds)
+          + (f'; crash reports: {crash}' if crash else ''))
+    return rc
+
+
 def blockers(args):
-    """The next release waits while the previous tail is red and not ruled, or has a crash/hang."""
-    f = Path(args.status) / 'release-tail.json'
+    """The next release waits while the previous tail is red and not ruled (or rerun green on its own build), or has a
+    crash/hang. Fails closed when release-tail.json was reset after the tail ended, or reads "running, 0 done"."""
+    status = Path(args.status)
+    f = status / 'release-tail.json'
     if not f.exists():
         print('OK: no release tail recorded'); return 0
     s = json.loads(f.read_text())
+    rec_f = tail_record_file(status, s.get('release'))
+    rec = json.loads(rec_f.read_text()) if rec_f.exists() else None
+    warn = ''
+    if rec and rec.get('state') in FINAL and rec.get('started') != s.get('started'):
+        # release095: an older smokes.py's `run --tier tail` (a rerun) rewrote the file after the tail had ended.
+        warn = (f"; release-tail.json was rewritten at {s.get('started')} ({s.get('state')}, {len(s.get('results', []))} done) "
+                f"after the {s.get('release')} tail ended: judged by its record {rec_f.name} (rerun with `smokes.py rerun`)")
+        rec = dict(rec, ruled=sorted(set(rec.get('ruled', [])) | set(s.get('ruled', []))))
+        s = rec
+    elif s.get('state') in FINAL:
+        s = archive_tail(status, s) or s
+    if s.get('state') == 'running' and not s.get('results'):
+        print(f"BLOCKED: {s.get('release')} tail running, 0 done (started {s.get('started')}): no evidence yet; a run that "
+              f"reset release-tail.json looks like this too. Wait for its first result, or rule this line{warn}"); return 1
     ruled = set(s.get('ruled', []))
-    reds = [r for r in s.get('reds', []) if r not in ruled]
+    cleared = rerun_cleared(s)
+    reds = [r for r in s.get('reds', []) if r not in ruled and r not in cleared]
     if s.get('critical'):
-        print(f"BLOCKED: {s.get('release')} tail has crash/hang-class reds: {s['critical']} (never self-ruled; lead)"); return 1
+        print(f"BLOCKED: {s.get('release')} tail has crash/hang-class reds: {s['critical']} (never self-ruled; lead){warn}"); return 1
     if reds:
-        print(f"BLOCKED: {s.get('release')} tail red: {reds}: fix on main, rerun, or rule it (add the id to 'ruled' with the evidence)"); return 1
+        print(f"BLOCKED: {s.get('release')} tail red: {reds}: fix on main, rerun (smokes.py rerun), or rule it (add the id to 'ruled' with the evidence){warn}"); return 1
     sk = f"; SKIP-ENV (not reds, lead 2026-12-01T16:01Z): {sorted(set(s['skip_env']))}" if s.get('skip_env') else ''
     if s.get('not_measured'):
         sk += f"; not measured (load, not reds): {sorted(set(s['not_measured']))}"
+    rr = sorted(cleared & set(s.get('reds', [])) - ruled)
+    if rr:
+        sk += f"; rerun green on work/{s.get('work')}: {rr}"
     if s.get('state') in ('running', 'yielded'):
-        print(f"OK with FYI: {s.get('release')} tail {s['state']} ({len(s.get('results', []))} done, no reds so far){sk}; its rest joins this release's tail")
+        print(f"OK with FYI: {s.get('release')} tail {s['state']} ({len(s.get('results', []))} done, no reds so far){sk}{warn}; its rest joins this release's tail")
         return 0
-    print(f"OK: {s.get('release')} tail {s.get('state')}{sk}"); return 0
+    print(f"OK: {s.get('release')} tail {s.get('state')}{sk}{warn}"); return 0
 
 
 def main():
@@ -829,10 +973,15 @@ def main():
     b.add_argument('--groups', help='id<TAB>command per bespoke group (run on Linux; rc 0 = PASS)')
     b.add_argument('--during-staging', action='store_true',
                    help='the release that owns status/release-staging (its gate, or its tail before staging is removed); others wait for it')
+    r = sub.add_parser('rerun', help="rerun a previous release's tail rows on its own test build; adds to its record")
+    r.add_argument('--plan', required=True); r.add_argument('--ids', action='append', required=True, help='row ids or cases, comma-separated')
+    r.add_argument('--work', required=True); r.add_argument('--out', required=True); r.add_argument('--release', required=True)
+    r.add_argument('--allow', action='append'); r.add_argument('--groups'); r.add_argument('--load-wait', type=int, default=1800)
+    r.add_argument('--during-staging', action='store_true'); r.add_argument('--status', default=str(STATUS))
     for n in ('tail-status', 'blockers'):
         c = sub.add_parser(n); c.add_argument('--status', default=str(STATUS))
     args = ap.parse_args()
-    return dict(plan=plan, run=run, **{'tail-status': tail_status, 'blockers': blockers})[args.cmd](args)
+    return dict(plan=plan, run=run, rerun=rerun, **{'tail-status': tail_status, 'blockers': blockers})[args.cmd](args)
 
 
 if __name__ == '__main__':
