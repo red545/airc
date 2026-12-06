@@ -330,5 +330,17 @@
   "content/browser/renderer_host/media/media_devices_dispatcher_host.cc": {
     "before": "d413bc1069ee4862fd6838f1af605ed15762a637b9562f19e392db48773cbb57",
     "after": "a8f43fbb96d6157e9e3a7119bb62d6713eda7c5914acd7e52e5f2ed27560b62d"
+  },
+  "base/task/thread_pool/worker_thread.h": {
+    "before": "0c01eaae692407181e4b7531ab298aa0539378c788a9c074dea091177fa24b07",
+    "after": "a01aaaa1d2a2092422555d59e92bf1c3989d246347a1758178c6c390e950240e"
+  },
+  "base/task/thread_pool/worker_thread.cc": {
+    "before": "7d892f22328cb98a44220a0b8b047a17f1e3d1da2b6aabe9e9831c0b93558b3c",
+    "after": "e3d7b1dd8af08ce5326a827d54f2828a53686d09c09656e597ab3bef7d4faed9"
+  },
+  "base/task/thread_pool/thread_group_impl.cc": {
+    "before": "f93608c4ca588c5c3321cad4af8ee63854f44246cf3328590bbfedcd2a8f60c8",
+    "after": "5da909602cfb412eb3fcb2ca19b001f00d08074e728d7d75c9e2d5e297975957"
   }
 }

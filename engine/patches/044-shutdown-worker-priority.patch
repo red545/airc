@@ -1,0 +1,72 @@
+--- a/base/task/thread_pool/worker_thread.h
++++ b/base/task/thread_pool/worker_thread.h
+@@ -6,6 +6,8 @@
+ #define BASE_TASK_THREAD_POOL_WORKER_THREAD_H_
+ 
+ #include <optional>
++
++#include "airc/core/airc_shutdown_priority.h"
+ 
+ #include "base/base_export.h"
+ #include "base/compiler_specific.h"
+@@ -200,6 +202,7 @@
+ 
+   // Boosts thread priority for shutdown if shutdown has started.
+   void MaybeBoostPriorityForShutdown();
++  void AircBoostPriorityForShutdown();
+ 
+   // Informs this WorkerThread about periods during which it is not being
+   // used. Thread-safe.
+@@ -257,6 +260,7 @@
+   scoped_refptr<WorkerThread> self_;
+ 
+   mutable CheckedLock thread_lock_;
++  airc::ShutdownPriority airc_shutdown_priority_ GUARDED_BY(thread_lock_);
+ 
+   // Handle for the thread managed by |this|.
+   PlatformThreadHandle thread_handle_ GUARDED_BY(thread_lock_);
+--- a/base/task/thread_pool/worker_thread.cc
++++ b/base/task/thread_pool/worker_thread.cc
+@@ -190,12 +190,14 @@
+     return false;
+   }
+ 
++  airc_shutdown_priority_.Start(thread_handle_, thread_type_hint_, task_tracker_->HasShutdownStarted());
+   return true;
+ }
+ 
+ void WorkerThread::Destroy() {
+   CheckedAutoLock auto_lock(thread_lock_);
+ 
++  airc_shutdown_priority_.Reset();
+   // If |thread_handle_| wasn't joined, detach it.
+   if (!thread_handle_.is_null()) {
+     PlatformThread::Detach(thread_handle_);
+@@ -227,6 +229,8 @@
+   }
+ 
+   PlatformThread::Join(thread_handle);
++  CheckedAutoLock auto_lock(thread_lock_);
++  airc_shutdown_priority_.Reset();
+ }
+ 
+ void WorkerThread::Cleanup() {
+@@ -277,6 +281,8 @@
+     priority_boost_->BoostPriority(ThreadType::kDefault);
+   }
+ }
++
++#include "airc/core/airc_shutdown_worker.inc"
+ 
+ void WorkerThread::BeginUnusedPeriod() {
+   CheckedAutoLock auto_lock(thread_lock_);
+--- a/base/task/thread_pool/thread_group_impl.cc
++++ b/base/task/thread_pool/thread_group_impl.cc
+@@ -1030,6 +1030,7 @@
+     // `WorkerDelegate`s.
+     WorkerDelegate* delegate = static_cast<WorkerDelegate*>(worker->delegate());
+     AnnotateAcquiredLockAlias annotate(lock_, delegate->lock());
++    worker->AircBoostPriorityForShutdown();
+     delegate->OnShutdownStartedLockRequired(&executor);
+   }
+   EnsureEnoughWorkersLockRequired(&executor);

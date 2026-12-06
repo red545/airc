@@ -18,6 +18,7 @@
 #include "extensions/browser/extension_system.h"
 #include "extensions/browser/management_policy.h"
 #include "extensions/browser/disable_reason.h"
+#include "extensions/browser/uninstall_reason.h"
 #include "extensions/common/extension.h"
 #include "third_party/blink/public/common/loader/resource_type_util.h"
 #include "base/strings/sys_string_conversions.h"
@@ -474,5 +475,32 @@ bool BlockWebSocket(content::RenderFrameHost* frame,const GURL& url) {
 @implementation AircTab (Blocking)
 - (NSUInteger)blockedRequestCount {
   return self.contents ? airc::PageBlocking::Get(self.contents)->count : 0;
+}
+@end
+
+@implementation AircProfile (ExtensionManagement)
+- (NSNumber*)enableExtension:(NSString*)extensionID {
+  NSParameterAssert(NSThread.isMainThread);
+  if (self.destroyed || !self.chromeProfile || self.chromeProfile->IsOffTheRecord()) return @NO;
+  auto* context = self.chromeProfile;
+  auto id = base::SysNSStringToUTF8(extensionID);
+  auto* registry = extensions::ExtensionRegistry::Get(context);
+  auto* extension = registry->disabled_extensions().GetByID(id);
+  auto* system = extensions::ExtensionSystem::Get(context);
+  if (!extension || !system || system->management_policy()->MustRemainDisabled(extension, nullptr)) return @NO;
+  extensions::ExtensionRegistrar::Get(context)->EnableExtension(id);
+  return @(registry->enabled_extensions().Contains(id));
+}
+- (NSNumber*)uninstallExtension:(NSString*)extensionID {
+  NSParameterAssert(NSThread.isMainThread);
+  if (self.destroyed || !self.chromeProfile || self.chromeProfile->IsOffTheRecord()) return @NO;
+  auto* context = self.chromeProfile;
+  auto id = base::SysNSStringToUTF8(extensionID);
+  auto* extension = extensions::ExtensionRegistry::Get(context)->GetInstalledExtension(id);
+  auto* system = extensions::ExtensionSystem::Get(context);
+  if (!extension || !system || system->management_policy()->MustRemainInstalled(extension, nullptr)) return @NO;
+  std::u16string error;
+  return @(extensions::ExtensionRegistrar::Get(context)->UninstallExtension(
+      id, extensions::UNINSTALL_REASON_USER_INITIATED, &error));
 }
 @end

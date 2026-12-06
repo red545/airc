@@ -41,8 +41,9 @@ Open **Chrome Web Store…** from ⌘E's list or the Command Bar (or go to chrom
 choose **Add to Chrome**. Airc shows what the extension can do and which profile it goes to before it's added.
 **Manage Extensions…** opens chrome://extensions for that profile.
 
-**Turn On** and **Remove…** open the extension's row on chrome://extensions, where its switch and **Remove** are, until
-the next engine update does them in place (Remove then asks first). **Turn Off** works in place.
+**Turn On** and **Turn Off** work in place. **Remove…** asks before deleting the extension and its data from the
+current profile; other profiles keep their copy. **Settings…** opens the extension's options page, or its details
+on chrome://extensions if it has no options page.
 
 **Install in All Profiles…** (an extension's **⋯** in ⌘E's list) asks Chromium to install it in each profile.
 Each new installation has its own permission review, showing the destination profile. Profiles that already have the

@@ -172,6 +172,13 @@ AIRC_EXPORT
     completion:(void (^)(NSString* _Nullable extensionID, NSString* _Nullable error))completion;
 @end
 
+// The person's choices from the Extensions list. Main thread; removal is confirmed by the app.
+// NO if the profile is private, the extension is absent, or policy forbids the change.
+@interface AircProfile (ExtensionManagement)
+- (NSNumber*)enableExtension:(NSString*)extensionID;
+- (NSNumber*)uninstallExtension:(NSString*)extensionID;
+@end
+
 // P20d: Chromium's task manager model (Chrome's Task Manager window's data). Main thread. `handler` gets one
 // dictionary per task every `interval` s (≥ 0.5) while observed; nil stops sampling. Keys: taskID, rootTaskID (int64),
 // title, kind (browser/gpu/utility/renderer/extension/guest/worker/other), pid, tabId (AircTab.tabId; tabs only),

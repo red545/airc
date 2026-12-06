@@ -15,6 +15,7 @@
 #include "airc/core/airc_host_visibility.h"
 #include "content/public/browser/web_contents.h"
 #include "extensions/common/extension.h"
+#include "extensions/common/manifest_handlers/options_page_info.h"
 #include "extensions/common/manifest.h"
 
 @implementation AircEngine (HostAPI)
@@ -43,7 +44,9 @@
   auto* registry = extensions::ExtensionRegistry::Get(self.chromeProfile);
   for (const auto& extension : registry->GenerateInstalledExtensionsSet()) {
     if (extensions::Manifest::IsComponentLocation(extension->location())) continue;
-    [result addObject:@{@"id": base::SysUTF8ToNSString(extension->id()),
+    const GURL& options = extensions::OptionsPageInfo::GetOptionsPage(extension.get());
+    [result addObject:@{@"optionsURL": options.is_valid() ? base::SysUTF8ToNSString(options.spec()) : @"",
+                        @"id": base::SysUTF8ToNSString(extension->id()),
                         @"name": base::SysUTF8ToNSString(extension->name()),
                         @"version": base::SysUTF8ToNSString(extension->version().GetString()),
                         @"enabled": @(registry->enabled_extensions().Contains(extension->id()))}];

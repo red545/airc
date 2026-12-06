@@ -177,3 +177,8 @@
 042-hidden-frame-hold.patch
 # FILE content/browser/renderer_host/media/media_devices_dispatcher_host.cc | Do not read microphone input parameters before the frame has permission: on macOS this can raise a system prompt before site consent. | Seam: capability enumeration reads audio parameters privately before the embedder permission request; use the existing frame permission checker.
 043-media-input-consent.patch
+
+# FILE base/task/thread_pool/worker_thread.h | Own the macOS shutdown QoS override with each worker. | Seam: no observer exposes a stable worker pthread handle.
+# FILE base/task/thread_pool/worker_thread.cc | Raise newly started shutdown workers; balance overrides before detach and after test joins. | Seam: worker handle lifetime is private.
+# FILE base/task/thread_pool/thread_group_impl.cc | Raise existing background workers as shutdown begins, including network-service workers. | Seam: self-boost cannot run while a worker is starved.
+044-shutdown-worker-priority.patch
