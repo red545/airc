@@ -148,6 +148,38 @@ extension SnapshotRunner {
             captureNow("split-2-panes") { done() }
         }
 
+        // Profiling only (AIRC_SPLIT_PROFILE=<seconds>): a long back-and-forth divider drag at 120 Hz while `sample`
+        // records the main thread; ticks' phases go to split-profile.json.
+        if let secs = ProcessInfo.processInfo.environment["AIRC_SPLIT_PROFILE"].flatMap(Double.init), secs > 0 {
+            step { [self] done in
+                let v = container()
+                guard v.panes.count == 2 else { return done() }
+                let gapMid = v.panes[0].frame.maxX + SplitContainerView.gap / 2
+                let start = v.convert(NSPoint(x: gapMid, y: v.bounds.midY), to: nil)
+                SplitContainerView.dividerTickMs = []
+                SplitContainerView.tickPhases = []
+                SplitContainerView.measureCommit = true
+                let sampler = Process()
+                sampler.executableURL = URL(fileURLWithPath: "/usr/bin/sample")
+                sampler.arguments = ["\(ProcessInfo.processInfo.processIdentifier)", "\(Int(secs))", "1", "-mayDie",
+                                     "-file", dir.appendingPathComponent("split-sample.txt").path]
+                try? sampler.run()
+                let ticks = Int(secs * 120)
+                dividerDrag(from: start, by: 0, ticks: ticks, path: { n in 120 * (1 - abs(1 - 2 * CGFloat(n % 120) / 120)) }) {
+                    SplitContainerView.measureCommit = false
+                    let ms = SplitContainerView.dividerTickMs
+                    let json: [String: Any] = ["ticks": ms, "phases": SplitContainerView.tickPhases]
+                    if let data = try? JSONSerialization.data(withJSONObject: json) {
+                        try? data.write(to: self.dir.appendingPathComponent("split-profile.json"))
+                    }
+                    let s = ms.sorted()
+                    self.note(String(format: "split profile: %d ticks, median %.3f ms, p95 %.3f ms, max %.3f ms", s.count,
+                                     s.isEmpty ? 0 : s[s.count / 2], s.isEmpty ? 0 : s[Int(Double(s.count) * 0.95)], s.last ?? 0))
+                    sampler.waitUntilExit()
+                    settled { done() }
+                }
+            }
+        }
         // 2. The divider: a 120 Hz drag, 120 pt to the right.
         step { [self] done in
             let v = container()
@@ -171,7 +203,9 @@ extension SnapshotRunner {
             base.sort()
             note(String(format: "split (resize) timing: a commit with nothing but a 1×1 layer move costs median %.3f ms here (baseline)", base[base.count / 2]))
             SplitContainerView.dividerTickMs = []
+            SplitContainerView.tickPhases = []
             SplitContainerView.measureCommit = true
+            let held0 = DragMarginHold.heldCount, released0 = DragMarginHold.releasedCount
             let clock = FrameClock()
             clock.start(on: c.root)
             let t0 = CACurrentMediaTime()
@@ -187,6 +221,16 @@ extension SnapshotRunner {
                                       before, after, savedMatches ? "yes" : "no \(saved)"))
                     let ms = SplitContainerView.dividerTickMs.sorted()
                     func q(_ f: Double) -> Double { ms.isEmpty ? 0 : ms[min(ms.count - 1, Int(Double(ms.count) * f))] }
+                    let held = DragMarginHold.heldCount - held0, released = DragMarginHold.releasedCount - released0
+                    if DragMarginHold.enabled {
+                        // splitframes: the title-bar drag region waits for the release (no WindowServer fence per tick),
+                        // then is reset once, so the window drags from its title bar as before.
+                        self.check(held > 0 && released == 1 && !DragMarginHold.isHolding(self.c.window),
+                                   "split (resize): the title-bar drag region is reset once at the release, not on every tick "
+                                   + "(\(held) resets held during the drag, \(released) sent at the release, holding now \(DragMarginHold.isHolding(self.c.window)))")
+                    } else {
+                        self.note("split (resize) timing: title-bar drag-region hold off (AIRC_SPLITFRAMES_OFF=1)")
+                    }
                     let frames = clock.deltas(from: t0, to: t1)
                     let interval = clock.refreshHz.map { 1000 / $0 } ?? 8.33
                     let missed = frames.filter { $0 > interval * 1.5 }.count
@@ -194,7 +238,8 @@ extension SnapshotRunner {
                     self.note(String(format: "split (resize) timing: %d ticks, main-thread per tick (layout + autoresize + CA commit) median %.3f ms, p95 %.3f ms, max %.3f ms; "
                                      + "display link %d frames at %.0f Hz, %d longer than 1.5 frames", ms.count, q(0.5), q(0.95), ms.last ?? 0,
                                      frames.count, clock.refreshHz ?? 0, missed))
-                    SplitTimings.record(engine: self.app?.engine.name ?? "?", ticks: ms, frames: frames, refreshHz: clock.refreshHz, dir: self.dir)
+                    SplitTimings.record(engine: self.app?.engine.name ?? "?", ticks: ms, frames: frames, refreshHz: clock.refreshHz, dir: self.dir,
+                                        phases: SplitContainerView.tickPhases)
                     self.check(!ms.isEmpty && q(0.95) < 8.3,
                                String(format: "split (resize): each divider tick fits a 120 Hz frame (p95 %.3f ms of 8.3)", q(0.95)))
                     if frames.count < 10 {
@@ -555,7 +600,7 @@ extension SnapshotRunner {
 
     /// A 120 Hz drag on a divider: press at `start`, `ticks` drag events one display frame apart, `by` points along the
     /// split's axis, release. Through the app's event queue, as a trackpad drag arrives.
-    func dividerDrag(from start: NSPoint, by distance: CGFloat, ticks: Int, _ done: @escaping () -> Void) {
+    func dividerDrag(from start: NSPoint, by distance: CGFloat, ticks: Int, path: ((Int) -> CGFloat)? = nil, _ done: @escaping () -> Void) {
         let w = c.window
         let vertical = c.splitContainer.axis == .vertical
         func post(_ type: NSEvent.EventType, _ p: NSPoint) {
@@ -568,7 +613,7 @@ extension SnapshotRunner {
         var n = 0
         let timer = Timer(timeInterval: 1.0 / 120, repeats: true) { t in
             n += 1
-            let d = distance * CGFloat(n) / CGFloat(ticks)
+            let d = path?(n) ?? distance * CGFloat(n) / CGFloat(ticks)
             // Window coordinates have y up.
             let p = vertical ? NSPoint(x: start.x, y: start.y - d) : NSPoint(x: start.x + d, y: start.y)
             post(.leftMouseDragged, p)
@@ -623,7 +668,7 @@ extension SnapshotRunner {
 
 /// The divider timings, as JSON next to the log (`split-timings.json`).
 enum SplitTimings {
-    static func record(engine: String, ticks: [Double], frames: [Double], refreshHz: Double?, dir: URL) {
+    static func record(engine: String, ticks: [Double], frames: [Double], refreshHz: Double?, dir: URL, phases: [[Double]] = []) {
         let s = ticks.sorted()
         func q(_ f: Double) -> Double { s.isEmpty ? 0 : s[min(s.count - 1, Int(Double(s.count) * f))] }
         let interval = refreshHz.map { 1000 / $0 } ?? 8.33
@@ -632,6 +677,8 @@ enum SplitTimings {
             "budget_ms": 8.33, "display_frames": frames.count, "refresh_hz": refreshHz ?? NSNull(),
             "frames_over_1_5_intervals": frames.filter { $0 > interval * 1.5 }.count,
             "frame_ms_max": frames.max() ?? NSNull(), "screen_locked": SnapshotRunner.screenLocked,
+            // Per tick, in order: [pane frames incl. the pages' resize, of which the page hosts, dividers, CA commit].
+            "tick_phases_ms": phases,
         ]
         if let data = try? JSONSerialization.data(withJSONObject: json, options: [.prettyPrinted, .sortedKeys]) {
             try? data.write(to: dir.appendingPathComponent("split-timings.json"))

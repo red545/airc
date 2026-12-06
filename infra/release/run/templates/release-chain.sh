@@ -91,6 +91,7 @@ for k in "${need[@]}"; do grep -qF "$k" <<<"$pl" || red="$red [missing: $k]"; do
 grep -q '^status=OK' $s/public-sync.state || red="$red [public-sync.state $(head -1 $s/public-sync.state)]"
 rm -f $s/release-staging.@@AGENT@@.tmp
 if grep -q '^@@AGENT@@ ' $s/release-staging; then rm -f $s/release-staging; log "release-staging removed"; fi
+python3 @@PRIO@@ unhold @@AGENT@@ --reason "release-staging removed" >> $out/pipeline.log 2>&1 || true   # kitfix3: never left head
 python3 @@PRIO@@ leave @@AGENT@@ >> pipeline.log 2>&1 || true   # priouse: leave is a no-op when not in the marker
 if [[ $dry == 1 ]]; then log "DRY: tail unit not started"
 else systemd-run --user --unit=@@AGENT@@-tail --collect /bin/bash $out/tail-unit.sh >> pipeline.log 2>&1; log "tail unit started"; fi

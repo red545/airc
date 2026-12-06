@@ -2,6 +2,7 @@
 import AppKit
 import AircDesign
 import AircKit
+import ObjectiveC
 import QuartzCore
 
 /// SV-1 Split View (spec §2.16b): 2–4 pages side by side or stacked in the page card's place, each in its own card,
@@ -35,6 +36,10 @@ final class SplitContainerView: NSView {
     /// Checks only: each tick also commits its Core Animation transaction inside the measurement, so a tick's time is
     /// its whole main-thread frame cost (the commit otherwise runs at the end of the run-loop turn).
     static var measureCommit = false
+    /// Checks only (with `measureCommit`): each tick's phases in ms: [pane frames (incl. the pages' autoresize),
+    /// of which the page hosts' resize, dividers, CA commit].
+    static var tickPhases: [[Double]] = []
+    static var hostResizeMs: Double = 0
     /// Checks only: the pane whose controls a click on its handle opened last (scripted runs don't open the menu).
     static var paneMenuShown: String?
 
@@ -227,6 +232,7 @@ final class SplitContainerView: NSView {
 
     func beginDividerDrag(_ index: Int, at windowPoint: NSPoint) {
         controller?.animator.cancel("split")
+        DragMarginHold.begin(window)
         let p = convert(windowPoint, from: nil)
         dragStart = (fractions.map { CGFloat($0) * usable }, axis == .horizontal ? p.x : p.y)
     }
@@ -243,8 +249,23 @@ final class SplitContainerView: NSView {
         sizes[index + 1] = pair - sizes[index]
         let u = max(usable, 1)
         fractions = sizes.map { Double($0 / u) }
-        apply(frames(for: fractions))
-        if Self.measureCommit { CATransaction.flush() }
+        if Self.measureCommit {
+            Self.hostResizeMs = 0
+            let rects = frames(for: fractions)
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            for (p, r) in zip(panes, rects) where p.frame != r { p.frame = r }
+            let t1 = CACurrentMediaTime()
+            apply(rects)
+            CATransaction.commit()
+            let t2 = CACurrentMediaTime()
+            CATransaction.flush()
+            let t3 = CACurrentMediaTime()
+            Self.tickPhases.append([(t1 - t0) * 1000, Self.hostResizeMs, (t2 - t1) * 1000, (t3 - t2) * 1000])
+            if Self.tickPhases.count > 4000 { Self.tickPhases.removeFirst(2000) }
+        } else {
+            apply(frames(for: fractions))
+        }
         Self.dividerTickMs.append((CACurrentMediaTime() - t0) * 1000)
         if Self.dividerTickMs.count > 2000 { Self.dividerTickMs.removeFirst(1000) }
     }
@@ -252,6 +273,7 @@ final class SplitContainerView: NSView {
     /// The drag ended: near an even split of the two panes it settles there; the sizes are saved.
     func endDividerDrag(_ index: Int) {
         dragStart = nil
+        DragMarginHold.end(window)
         guard index + 1 < fractions.count else { return }
         let u = usable
         let a = CGFloat(fractions[index]) * u, b = CGFloat(fractions[index + 1]) * u
@@ -275,6 +297,67 @@ final class SplitContainerView: NSView {
     private func commit() {
         guard let id = splitID else { return }
         controller?.store.setSplitFractions(id, fractions)
+    }
+}
+
+/// Holds a window's title-bar drag region still while a split divider is dragged (splitframes, 2026-12-05).
+///
+/// Every divider tick resizes views with tracking areas (the engines' page views, the pane handles, the divider), and
+/// AppKit marks the window's drag margins dirty for each. At the next commit `-[NSWindow _resetDragMargins]` re-sends
+/// the window's drag, activation and button shapes to the WindowServer in a SkyLight transaction fenced to the Core
+/// Animation commit: a synchronous round trip (`CAFenceHandle newFenceFromDefaultServer`) that waited 5–25 ms on about
+/// one tick in four on buildmac, on both engines (artifacts/splitframes/REPORT.md). While the mouse is held on a divider
+/// the window can't be dragged from its title bar anyway, so the reset waits for the release: one reset then, instead
+/// of one per tick. Missing selector (another macOS): nothing is hooked. `AIRC_SPLITFRAMES_OFF=1` turns it off (the A/B
+/// in the checks).
+enum DragMarginHold {
+    private typealias Reset = @convention(c) (NSWindow, Selector) -> Void
+    private static let selector = NSSelectorFromString("_resetDragMargins")
+    nonisolated(unsafe) private static var original: Reset?
+    /// Windows in a divider drag, with when it started.
+    nonisolated(unsafe) private static var held: [ObjectIdentifier: CFTimeInterval] = [:]
+    nonisolated(unsafe) private static var pending: Set<ObjectIdentifier> = []
+    /// Checks only: resets held back since launch.
+    nonisolated(unsafe) static var heldCount = 0
+    /// Checks only: held resets sent once at a release since launch.
+    nonisolated(unsafe) static var releasedCount = 0
+    /// A divider drag holds this window's resets now.
+    static func isHolding(_ window: NSWindow?) -> Bool { window.map { held[ObjectIdentifier($0)] != nil } ?? false }
+    static let enabled = ProcessInfo.processInfo.environment["AIRC_SPLITFRAMES_OFF"] != "1"
+
+    private static let installed: Bool = {
+        guard enabled, let m = class_getInstanceMethod(NSWindow.self, selector),
+              let types = method_getTypeEncoding(m).map({ String(cString: $0) }), types == "v16@0:8"
+        else { return false }
+        let block: @convention(block) (NSWindow) -> Void = { w in
+            let id = ObjectIdentifier(w)
+            // A hold whose mouse-up never came (the window went away mid-drag) runs out after a minute. (Not the
+            // pressed buttons: scripted drags post their events with no button down.)
+            if let t = held[id], CACurrentMediaTime() - t > 60 { held[id] = nil; pending.remove(id) }
+            if held[id] != nil {
+                pending.insert(id)
+                heldCount += 1
+                return
+            }
+            original?(w, selector)
+        }
+        original = unsafeBitCast(method_setImplementation(m, imp_implementationWithBlock(block)), to: Reset.self)
+        return true
+    }()
+
+    static func begin(_ window: NSWindow?) {
+        guard let window, installed else { return }
+        held[ObjectIdentifier(window)] = CACurrentMediaTime()
+    }
+
+    static func end(_ window: NSWindow?) {
+        guard let window else { return }
+        let id = ObjectIdentifier(window)
+        guard held.removeValue(forKey: id) != nil else { return }
+        if pending.remove(id) != nil {
+            releasedCount += 1
+            original?(window, selector)
+        }
     }
 }
 
@@ -376,8 +459,10 @@ final class SplitPaneView: NSView {
     }
 
     private func updateLayers() {
+        let h0 = SplitContainerView.measureCommit ? CACurrentMediaTime() : 0
         if clip.frame != bounds { clip.frame = bounds }
         if host.frame != clip.bounds { host.frame = clip.bounds }
+        if SplitContainerView.measureCommit { SplitContainerView.hostResizeMs += (CACurrentMediaTime() - h0) * 1000 }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         shadowPlate.frame = bounds

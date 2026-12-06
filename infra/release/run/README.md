@@ -41,6 +41,17 @@ derived value in `kit.json` (previous build and revision, engine mode, notes bas
 Rendering after the freeze is refused (`frozen.json`): the folder's scripts are the record of what ran. Fixes for the
 next release go into `templates/` on main.
 
+## Build priority (release hold)
+
+`freeze.sh` runs `priority-build.py hold <agent>` right after it writes `status/release-staging`. From then on the
+release stays head of `status/priority-build`: agent-build's hand-on after the test build and `stage.py`'s hand-on are
+kept, and nobody else may build. `build.sh`, `queue-build.sh`, `pipeline-gate.sh` (before the counted gate),
+`pipeline-after-gate.sh`, `stage-after-gate.sh` and `distribution-after-stage.sh` renew the hold (2 h TTL). `run-stage.sh`
+takes it again at its start and ends it with `unhold` after stage + distribution and on every exit path. The gate and
+after-gate units also unhold when they STOP, and `release-chain.sh` unholds as a safety net when it removes
+release-staging. No prio-guard scripts. To rerun gate checks after a STOP, run `hold <agent>` first. The lead ends a dead
+release's hold with `priority-build.py leave <agent> --force --by lead`. See docs/release.md, "Release run kit".
+
 ## Dry run
 
 `kit.py init … --dry-run --out <dir> [--tree <worktree>] [--notes-tree <worktree>]` renders a folder whose queue posts

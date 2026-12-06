@@ -5,11 +5,14 @@ status=@@STATUS@@
 # priouse (28 Nov): tools/agent-build.sh does the waits (relink/quiet/timing, disk >= 18 GiB), joins priority-build
 # (--front; --claim once release-staging is ours, so nobody slips in), takes the agent build lock, runs this script again
 # under it and hands on on every exit path. No marker greps, flock or hand-on code of our own.
+# kitfix3: while release-staging is ours, that hand-on keeps us head (release hold); renew the hold first.
 if [[ ${AIRC_BUILD_NAME:-} != @@AGENT@@ ]]; then
   claim=(); grep -q '^@@AGENT@@ ' "$status/release-staging" 2>/dev/null && claim=(--claim)
+  [[ -n ${claim[*]} ]] && { python3 @@PRIO@@ hold @@AGENT@@ || true; }
   exec @@TOOLS@@/agent-build.sh --front "${claim[@]}" --reason "test build done" @@AGENT@@ @@AGENT@@ bash "$0" "$@"
 fi
-# release088 (release032 lesson): keep priority-build from the test build through the stage; stage.py hands it on.
+# release088 (release032 lesson): keep priority-build from the test build through the stage. kitfix3: the release hold
+# does it (no hand-made prio-guard; release090/092/093 lost the head to another build during the gate).
 source infra/engine-inputs.sh
 engine_inputs_diff . "$(awk '{print $1}' "$status/buildmac-engine-ready")" release/@@VERSION@@-cut
 mkdir -p @@OUT@@/export

@@ -50,6 +50,32 @@ class Render(unittest.TestCase):
             self.assertIn(str(out / 'dry-queue.md'), chain)
             self.assertNotIn(str(kit.ARCFORK / 'briefs/queue.md'), chain)
 
+    def test_release_hold_wiring(self):
+        # kitfix3: the release hold starts at the freeze, is renewed by each step through the stage, ends with
+        # run-stage.sh's unhold (after stage + distribution) or a STOP; no hand-made prio-guard, no rejoin.
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d) / 'release900'
+            out.mkdir()
+            (out / 'kit.json').write_text(json.dumps(sample(out)))
+            self.assertEqual(kit.render(out), 0)
+            prio = sample(out)['paths']['PRIO']
+            hold, unhold = f'{prio} hold release900', f'{prio} unhold release900'
+            for f in ('freeze.sh', 'build.sh', 'queue-build.sh', 'pipeline-gate.sh', 'pipeline-after-gate.sh',
+                      'run-stage.sh', 'stage-after-gate.sh', 'distribution-after-stage.sh'):
+                self.assertIn(hold if f != 'run-stage.sh' else '$T hold release900', (out / f).read_text(), f)
+            rs = (out / 'run-stage.sh').read_text()
+            self.assertRegex(rs, r"trap '[^']*\$T unhold release900")
+            self.assertIn('stage + distribution done', rs.split('stage+distribution done', 1)[1])
+            self.assertNotRegex(rs, r"trap '[^']*leave release900")
+            for f in ('pipeline-gate.sh', 'pipeline-after-gate.sh'):
+                self.assertRegex((out / f).read_text(), r"trap '[^']*" + re.escape(unhold), f)
+            self.assertIn(unhold, (out / 'release-chain.sh').read_text())
+            self.assertNotIn('join release900', (out / 'queue-build.sh').read_text())
+            self.assertFalse((out / 'run/prio-guard.sh').exists())
+            # The release hold must come after release-staging is written in freeze.sh
+            fz = (out / 'freeze.sh').read_text()
+            self.assertLess(fz.index('release-staging.release900.tmp $st/release-staging'), fz.index(hold))
+
     def test_unknown_placeholder_stops(self):
         with self.assertRaises(SystemExit):
             kit.render_text('x @@NOPE@@', {})

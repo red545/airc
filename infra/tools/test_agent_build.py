@@ -249,6 +249,30 @@ class AgentBuildTest(unittest.TestCase):
         self.assertEqual(p.returncode, 0, out)
         self.assertIsNone(self.read())
 
+    def test_release_hold_through_gate_then_queued_agent_builds(self):
+        # kitfix3: release-staging names the release; after its test build agent-build's trap keeps
+        # it head; another agent waits until the kit's unhold.
+        tool = [sys.executable, os.path.join(HERE, 'priority-build.py'), '--marker', self.marker]
+        self.write('release-staging', 'release094 0.1.82 cut abcdef12 (...); no relink until removed\n')
+        self.write('priority-build', 'redfix\n')
+        r = self.run_helper('release094', 'true', '--front', '--claim')
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn('kept head', r.stdout)
+        self.assertEqual(self.read().splitlines()[0], 'release094')
+        # the gate runs; redfix (head before the freeze, not started) and a newcomer wait
+        r = self.run_helper('splitframes', self.touch_ran(), '--max-wait', '1')
+        self.assertEqual(r.returncode, 75, r.stdout)
+        self.assertFalse(self.ran())
+        p = self.start('redfix', self.touch_ran())
+        time.sleep(1)
+        self.assertFalse(self.ran())
+        u = subprocess.run(tool + ['unhold', 'release094', '--reason', 'stage + distribution done'],
+                           capture_output=True, text=True)
+        self.assertEqual(u.returncode, 0, u.stderr)
+        self.assertEqual(p.wait(timeout=20), 0)
+        self.assertTrue(self.ran())
+        self.assertIsNone(self.read())
+
     def test_dry_run_touches_nothing(self):
         self.write('priority-build', 'alpha\nnext: beta\n')
         before = self.read()

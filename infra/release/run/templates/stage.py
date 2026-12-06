@@ -45,10 +45,10 @@ else: sys.exit("engine read timed out")
 finally:
     if held and held.poll() is None:
         subprocess.run(['ssh','buildmac','touch arcfork/work/@@AGENT@@-tools/stop-public-build'],check=True);held.wait(timeout=15)
-    handoff(priority)
+    handoff(priority)  # kitfix3: kept by the release hold; run-stage.sh unholds after stage + distribution
     fcntl.flock(lock,fcntl.LOCK_UN);lock.close()
-    (out/'compile-priority-released').write_text('Public compile lock and priority released\n')
-    print('Public compile lock and priority released',flush=True)
+    (out/'compile-priority-released').write_text('Public compile lock released (priority-build: release hold until run-stage.sh unholds)\n')
+    print('Public compile lock released (priority-build: release hold until run-stage.sh unholds)',flush=True)
 if release:
     rc=release.wait();(out/'stage.exit').write_text(str(rc)+'\n')
     if rc==0:

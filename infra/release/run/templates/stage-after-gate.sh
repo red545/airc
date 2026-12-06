@@ -6,4 +6,5 @@ cd @@OUT@@
 # (engine_mode unchanged: the previous release's; new: filled into the rendered files by run-gate.py).
 u=$(cat engine-uuid.txt); [[ $u == @@ENGINE_UUID@@ ]]
 [[ -s test-cleanup.log ]] && grep -q "^PASS preserved" test-cleanup.log || bash cleanup-test-build.sh < /dev/null > test-cleanup.log 2>&1
+python3 @@PRIO@@ hold @@AGENT@@ >> pipeline.log 2>&1 || true   # kitfix3: renew the release hold for the stage
 python3 stage.py < /dev/null > stage-driver.log 2>&1

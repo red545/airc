@@ -16,6 +16,8 @@
 #      children can't hold it), with AIRC_BUILD_NAME=<name> and AIRC_BUILD_WORK=<work> set,
 #   6. hands priority-build on if <name> is head (or leaves next: if it joined and isn't),
 #      on every exit path (EXIT/INT/TERM/HUP trap), then releases the lock.
+#      While status/release-staging names <name> (a release's hold), priority-build.py keeps it
+#      head at that hand-on; the release kit ends the hold with `priority-build.py unhold`.
 # Exit status: the command's, or 75 when --max-wait ran out before the build started.
 #
 # <work> is the build Mac work folder name (scripts/mac.sh -w <work>); the command gets it as
@@ -93,7 +95,7 @@ log() { echo "$(date -u +%FT%TZ) agent-build $name: $*"; }
 if [[ $dry == 1 ]]; then
   real=$status_dir
   status_dir=$(mktemp -d "${TMPDIR:-/tmp}/agent-build-dry.XXXXXX")
-  for f in priority-build relink-pending quiet-pending timing-run; do [[ -e $real/$f ]] && cp -p "$real/$f" "$status_dir/$f"; done
+  for f in priority-build release-staging release-hold relink-pending quiet-pending timing-run; do [[ -e $real/$f ]] && cp -p "$real/$f" "$status_dir/$f"; done
   : > "$status_dir/.agent-build.lock"
   floor=0
   log "DRY RUN on a copy of $real in $status_dir (disk check skipped; the command is printed, not run)"
@@ -145,9 +147,11 @@ blocking_marker() {   # prints the first marker that stops a build start
 join() {
   local args=(join "$name") out
   [[ $front == 1 ]] && args+=(--front)
+  # joined=1 first: a signal right after the tool's write must still leave next: (leave is a no-op
+  # when we never got in; kitfix3: the old order left "next: <me>" behind under SIGTERM).
+  joined=1
   out=$(pb "${args[@]}" 2>&1); local rc=$?
   if [[ $rc != 0 ]]; then log "join failed (rc $rc): $out"; exit 2; fi
-  joined=1
   [[ $out != *already* ]] && log "$out"
   return 0
 }

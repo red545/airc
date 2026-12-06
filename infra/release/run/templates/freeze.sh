@@ -57,6 +57,9 @@ else
 fi
 printf '@@AGENT@@ @@VERSION@@ cut %s (build revision %s, %s, Chromium @@CHROMIUM@@); no relink, driver install or quiet window until removed\n' ${cut:0:8} ${rev:0:8} "$desc" > $st/release-staging.@@AGENT@@.tmp
 mv $st/release-staging.@@AGENT@@.tmp $st/release-staging
+# kitfix3: the release hold. From here until run-stage.sh's unhold (after stage + distribution), priority-build
+# hand-ons by @@AGENT@@ keep it head and nobody else may build (tools/priority-build.py, "Release hold").
+python3 @@PRIO@@ hold @@AGENT@@ --note "@@AGENT@@ @@VERSION@@: release hold (freeze -> stage + distribution)" >> $out/pipeline.log 2>&1 || echo "warning: priority-build hold failed (see pipeline.log)"
 cd $out
 # Fill the cut into every rendered file (kit-manifest.json lists them all: nothing dropped by a file pattern).
 tn=$(python3 -c "import json;print(len(json.load(open('$out/plan.json'))['tail']))")

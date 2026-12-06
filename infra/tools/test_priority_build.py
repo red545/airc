@@ -4,10 +4,12 @@
 or python3 test_priority_build.py. Every case works on a temp copy, never the live marker."""
 import importlib.util
 import io
+import json
 import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 
@@ -317,6 +319,216 @@ class CliTests(unittest.TestCase):
                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) for i in range(20)]
         self.assertEqual([p.wait() for p in procs], [0] * 20)
         self.assertEqual(sorted(pb.Marker.parse(self.read()).queue), ['a%02d' % i for i in range(20)])
+
+
+STAGING = ('release094 0.1.82 cut abcdef12 (build revision abcdef12, official, Chromium 156); '
+           'no relink, driver install or quiet window until removed\n')
+
+
+class ReleaseHoldTests(unittest.TestCase):
+    """kitfix3: the release named by release-staging keeps head from its freeze through its stage
+    (release090 00:10Z and release092 13:20Z: another build ran during the counted gate)."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix='pb-hold-test.')
+        self.marker = os.path.join(self.dir, 'priority-build')
+        self.old_ttl = os.environ.pop('AIRC_RELEASE_HOLD_TTL', None)
+
+    def tearDown(self):
+        for f in os.listdir(self.dir):
+            os.unlink(os.path.join(self.dir, f))
+        os.rmdir(self.dir)
+        os.environ.pop('AIRC_RELEASE_HOLD_TTL', None)
+        if self.old_ttl is not None:
+            os.environ['AIRC_RELEASE_HOLD_TTL'] = self.old_ttl
+
+    def path(self, name):
+        return os.path.join(self.dir, name)
+
+    def write(self, name, text, age=None):
+        with open(self.path(name), 'w') as f:
+            f.write(text)
+        if age is not None:
+            t = time.time() - age
+            os.utime(self.path(name), (t, t))
+
+    def m(self):
+        return pb.Marker.parse(pb.read_text(self.marker))
+
+    def rec(self):
+        with open(self.path('release-hold')) as f:
+            return json.load(f)
+
+    def pb(self, *args):
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            rc = pb.main(['--marker', self.marker] + list(args))
+        return rc, out.getvalue() + err.getvalue()
+
+    def may(self, name):
+        return self.pb('may-build', name)[0] == 0
+
+    def freeze(self, age=None):
+        self.write('release-staging', STAGING, age)
+
+    def test_release_holds_head_through_test_build_gate_and_stage(self):
+        self.write('priority-build', 'splitframes\nnext: redfix\n')  # someone building at the freeze
+        self.freeze()
+        rc, out = self.pb('hold', 'release094')                           # freeze.sh
+        self.assertEqual(rc, 0, out)
+        self.assertEqual((self.m().head, self.m().queue), ('release094', ['splitframes', 'redfix']))
+        # splitframes' running build ends: its trap finds it not head and leaves next:
+        self.assertEqual(self.pb('leave', 'splitframes')[0], 0)
+        self.assertEqual(self.m().queue, ['redfix'])
+        # The release's test build ends: agent-build's trap hands on -> kept (release093: went to splitframes)
+        rc, out = self.pb('handon', 'release094', '--reason', 'test build done')
+        self.assertEqual(rc, 0)
+        self.assertIn('kept head', out)
+        self.assertEqual(self.m().head, 'release094')
+        self.assertTrue(self.rec()['kept'])
+        # During the counted gate a new agent queues; neither it nor redfix may build
+        self.assertEqual(self.pb('join', 'pipblack')[0], 0)
+        for other in ('redfix', 'pipblack', 'splitframes'):
+            self.assertFalse(self.may(other), other)
+        self.assertTrue(self.may('release094'))
+        # stage.py's hand-on at the engine read and run-stage.sh's EXIT-trap leave: kept too
+        self.assertIn('kept head', self.pb('handon', 'release094')[1])
+        self.assertIn('kept head', self.pb('leave', 'release094', '--reason', 'stage step ended')[1])
+        self.assertEqual(self.m().head, 'release094')
+        self.assertFalse(self.may('redfix'))
+        # The kit ends the hold after stage + distribution
+        rc, out = self.pb('unhold', 'release094', '--reason', 'stage + distribution done')
+        self.assertEqual(rc, 0, out)
+        self.assertEqual((self.m().head, self.m().queue), ('redfix', ['pipblack']))
+        self.assertTrue(self.may('redfix'))
+        self.assertFalse(self.may('pipblack'))
+        self.assertFalse(self.may('release094'))
+        self.assertIn('by release094 (stage + distribution done)', self.rec()['released'])
+        # release-staging stays until LIVE: the ended hold doesn't come back, and unhold is idempotent
+        self.assertEqual(self.pb('unhold', 'release094')[0], 0)
+        self.assertEqual(self.pb('handon', 'redfix')[0], 0)
+        self.assertEqual(self.m().head, 'pipblack')
+
+    def test_queued_agent_builds_only_after_stage_releases(self):
+        self.freeze()
+        self.assertEqual(self.pb('hold', 'release094')[0], 0)
+        self.assertEqual(self.pb('handon', 'release094')[0], 0)    # test build done: kept
+        self.assertEqual(self.pb('join', 'splitframes')[0], 0)
+        self.assertEqual(self.m().queue, ['splitframes'])
+        self.assertFalse(self.may('splitframes'))
+        self.assertEqual(self.pb('unhold', 'release094')[0], 0)
+        self.assertEqual(self.m().head, 'splitframes')
+        self.assertTrue(self.may('splitframes'))
+
+    def test_may_build_no_without_marker_while_staging_exists(self):
+        # The brief: no build for anyone but the release while release-staging exists (even before
+        # the release touched the marker, e.g. a kit rendered before this fix).
+        self.freeze()
+        self.assertFalse(os.path.exists(self.marker))
+        self.assertFalse(self.may('splitframes'))
+        self.assertTrue(self.may('release094'))
+        # A waiter's join makes the release head visible, with the waiter queued behind it
+        self.assertEqual(self.pb('join', 'splitframes')[0], 0)
+        self.assertEqual((self.m().head, self.m().queue), ('release094', ['splitframes']))
+
+    def test_old_kit_hold_ends_when_staging_is_removed(self):
+        # No hold/unhold calls (a kit rendered before kitfix3): the hold is implicit from
+        # release-staging; the kept head is handed on once release-staging is removed after LIVE.
+        self.freeze()
+        self.assertEqual(self.pb('join', 'release094', '--front')[0], 0)  # build.sh --claim
+        self.assertEqual(self.pb('join', 'redfix')[0], 0)
+        self.assertIn('kept head', self.pb('handon', 'release094')[1])
+        os.unlink(self.path('release-staging'))                        # release-chain after LIVE
+        self.assertTrue(self.may('redfix'))                              # settles first
+        self.assertEqual(self.m().head, 'redfix')
+        self.assertIn('release-staging gone', self.rec()['released'])
+
+    def test_dead_release_goes_stale(self):
+        os.environ['AIRC_RELEASE_HOLD_TTL'] = '600'
+        self.freeze()
+        self.assertEqual(self.pb('hold', 'release094')[0], 0)
+        self.assertEqual(self.pb('join', 'redfix')[0], 0)
+        self.assertFalse(self.may('redfix'))
+        r = self.rec()
+        r['renewed_ts'] -= 601                                           # no renewal for 10 min
+        self.write('release-hold', json.dumps(r))
+        rc, out = self.pb('status')
+        self.assertIn('STALE', out)
+        self.assertTrue(self.may('redfix'))                              # settles: hands on
+        self.assertEqual(self.m().head, 'redfix')
+        self.assertIn('no hold renewal', self.rec()['released'])
+        # The release can't keep head on a stale hold; a `hold` renews it (if it is alive after all)
+        self.assertEqual(self.pb('hold', 'release094')[0], 0)
+        self.assertEqual(self.m().head, 'release094')
+        self.assertFalse(self.may('redfix'))
+
+    def test_implicit_hold_stale_from_staging_mtime(self):
+        self.freeze(age=pb.HOLD_TTL_DEFAULT + 60)
+        self.assertTrue(self.may('redfix'))
+        self.freeze(age=60)
+        self.assertFalse(self.may('redfix'))
+
+    def test_lead_leave_force_ends_hold(self):
+        self.freeze()
+        self.assertEqual(self.pb('hold', 'release094')[0], 0)
+        self.assertEqual(self.pb('join', 'redfix')[0], 0)
+        rc, out = self.pb('leave', 'release094', '--force', '--by', 'lead', '--reason', 'release094 died')
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.m().head, 'redfix')
+        self.assertTrue(self.may('redfix'))
+        self.assertIn('by lead (release094 died)', self.rec()['released'])
+        # Only the holder's name ends it
+        self.assertEqual(self.pb('hold', 'release094')[0], 0)
+        self.assertEqual(self.pb('leave', 'redfix', '--force')[0], 3)
+        self.assertFalse(self.may('redfix'))
+
+    def test_hold_refused_for_others_and_non_release_staging(self):
+        self.freeze()
+        self.assertEqual(self.pb('hold', 'release093')[0], 3)
+        self.assertEqual(self.pb('hold', 'redfix')[0], 3)
+        self.write('release-staging', 'chromium157 relink ...\n')
+        self.assertEqual(self.pb('hold', 'chromium157')[0], 3)
+        self.assertTrue(self.may('redfix'))
+        os.unlink(self.path('release-staging'))
+        self.assertEqual(self.pb('hold', 'release094')[0], 3)
+
+    def test_refreeze_keeps_head(self):
+        self.freeze()
+        self.assertEqual(self.pb('hold', 'release094')[0], 0)
+        self.assertEqual(self.pb('unhold', 'release094', '--reason', 'gate STOP')[0], 0)
+        self.assertFalse(os.path.exists(self.marker))
+        self.assertTrue(self.may('redfix'))
+        # A re-freeze writes a new release-staging line: the hold is back (implicit, then explicit)
+        self.write('release-staging', STAGING.replace('abcdef12', '12345678'))
+        self.assertFalse(self.may('redfix'))
+        self.assertEqual(self.pb('join', 'release094', '--front')[0], 0)
+        self.assertIn('kept head', self.pb('handon', 'release094')[1])
+        self.assertEqual(self.m().head, 'release094')
+        # an old unreleased record for the first cut (hand-made here) doesn't hand head away
+        r = self.rec()
+        r.update(staging=STAGING.strip(), released=None)
+        self.write('release-hold', json.dumps(r))
+        self.assertFalse(self.may('redfix'))
+        self.assertEqual(self.m().head, 'release094')
+
+    def test_hold_and_status_json(self):
+        self.freeze()
+        self.assertEqual(self.pb('hold', 'release094', '--ttl', '5400')[0], 0)
+        rc, out = self.pb('status', '--json')
+        d = json.loads(out)
+        self.assertEqual((d['head'], d['hold']['agent'], d['hold']['state'], d['hold']['ttl_s']),
+                         ('release094', 'release094', 'active', 5400))
+        rc, out = self.pb('status')
+        self.assertIn('release hold: release094 ACTIVE', out)
+        self.assertIn('only release094 may build', out)
+
+    def test_dry_run_writes_nothing(self):
+        self.freeze()
+        rc, out = self.pb('--dry-run', 'hold', 'release094')
+        self.assertEqual(rc, 0)
+        self.assertIn('--- dry run: release-hold ---', out)
+        self.assertFalse(os.path.exists(self.path('release-hold')))
+        self.assertFalse(os.path.exists(self.marker))
 
 
 if __name__ == '__main__':

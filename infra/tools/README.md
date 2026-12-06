@@ -7,6 +7,12 @@
   `status/.priority-build.lock`, temp file + rename); the head is the first word of the first
   line, so decorations like "(handed on by …)" don't matter, and a second `handon` by the same
   agent is refused (exit 3) instead of skipping the next agent.
+  **Release hold** (`hold`/`unhold`): while `status/release-staging` names a release agent, that
+  release keeps head through its own `handon`/`leave`, and `may-build` says no to everyone else,
+  from the freeze until the release kit's `unhold` after stage + distribution. A hold that isn't
+  renewed for 2 h goes stale, and removing `release-staging` ends it; the next tool call then
+  hands on a head the hold kept. The lead ends a dead release's hold with
+  `leave <release> --force --by lead`. The state is in `status/release-hold`.
 - Tests: `python3 infra/tools/test_priority_build.py`.
 - `agent-build.sh <name> <work> <command…>`: the one shared wrapper for an agent's build step on
   the build Mac. It waits for disk (default 18 GiB free), for `relink-pending`/`quiet-pending`/someone

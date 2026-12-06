@@ -373,6 +373,21 @@ release's artifacts folder** and never hand-edit rendered scripts: put brief-spe
 the privacy scanner in `infra/release/public-privacy-scan.py`, the upload config only in `secrets/`. A dry run
 (`--dry-run`) runs the freeze checks and the chain without a cut branch, upload, push or units.
 
+**Build priority during a release (release hold).** From the freeze until its stage and distribution are done, the
+release holds `status/priority-build` (`tools/priority-build.py`, "Release hold"). While `status/release-staging` names
+the release, its own `handon`/`leave` keep it head (agent-build's hand-on after the test build and `stage.py`'s hand-on
+pass nothing on), and `may-build` says no to every other agent, even with no marker, so no other build loads the Mac
+during the counted fast gate (release090 00:10Z and release092 13:20Z quit on the Chromium teardown watchdog under
+another agent's build; release093's hand-made prio-guard lost the head to a queued build). The kit takes the hold in
+`freeze.sh` (`priority-build.py hold <agent>`), renews it at each step (test build, counted gate, gate smokes, stage,
+distribution) and ends it with `priority-build.py unhold <agent>` at the end of `run-stage.sh` (after stage +
+distribution) or when the gate, after-gate or stage unit stops; `run-stage.sh` (also via `resume-from-stage.sh`)
+takes it again. Before rerunning gate checks by hand after a STOP, run `hold <agent>` yourself. Never write a guard
+script. A hold that isn't renewed for 2 h (`--ttl`, `$AIRC_RELEASE_HOLD_TTL`) goes stale, and removing or rewriting
+`release-staging` for another release ends it. The next tool call then hands on a head the hold kept. If a release has
+died, the lead ends its hold at once with `priority-build.py leave <agent> --force --by lead --reason "<why>"`.
+`priority-build.py status` shows the hold, and the state lives in `status/release-hold`, which only the tool writes.
+
 The chain's red scan after the gate reads only structured `pipeline.log` lines (`<ISO time>Z <marker>` at the line
 start). It starts after the last `resume: distribution`, else after the first `gate smokes rc 0` / `gate RULED`
 line, and stops the chain when none exists. Quoted markers inside other lines never count. Write markers and notes
