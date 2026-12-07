@@ -1120,5 +1120,17 @@
     "detail": "Quitting with the Chromium engine no longer stalls for up to 10 seconds when your Mac is busy with heavy work, such as a large build or big file copies.",
     "action": "none",
     "image": null
+  },
+  "Turn extensions on or off, and remove them, right from the list": {
+    "title": "Manage extensions in place",
+    "detail": "In the Extensions list (⌘E or the puzzle button), Turn On and Remove… now work right there, like Turn Off. Remove asks first and only affects the current profile; Settings… opens the extension's options.",
+    "action": "none",
+    "image": null
+  },
+  "Quits on a busy Mac are quicker still": {
+    "title": "Quicker quits under load",
+    "detail": "Quitting with the Chromium engine while your Mac is busy, for example during a large build, now finishes in a few seconds far more often, with everything you had open kept.",
+    "action": "none",
+    "image": null
   }
 }

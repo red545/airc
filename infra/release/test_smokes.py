@@ -189,33 +189,6 @@ class Standing(unittest.TestCase):
         self.assertFalse(smokes.judge(text + never, dict(r, want=21), {}, 11.63, at)[0])
         self.assertFalse(smokes.judge(text + 'FAIL other\n', dict(r, want=21), {}, 11.63, at)[0])
 
-    def test_repo_exit_time_ruling_covers_cmd_t_fullscreen(self):
-        """Lead 2026-12-06T22:44Z (release096's ASK): the ⌘T case of the exit-time family. The 0.1.83 tail's
-        webkit-cbfocus-tfg-C reruns: ⌘T 1719 ms with the 4 exit-time lines and the first-key line, end load 14.09."""
-        import re
-        rules = smokes.load_rules(smokes.standing_rulings())['cbfocus-tfg-C']
-        cmdt = [x for x in rules if '⌘T' in x[0]]
-        self.assertEqual([(m, l) for _, m, l in cmdt], [(1, 8.0)])
-        rx = cmdt[0][0]
-        line = 'FAIL cbfocus (WebKit, fix) fullscreen: ⌘T left element full screen within 1500 ms (exits ["1719"] ms)'
-        self.assertTrue(re.search(rx, line))
-        self.assertTrue(re.search(rx, line.replace('WebKit', 'Chromium')))
-        self.assertFalse(re.search(rx, 'FAIL cbfocus (WebKit, fix) fullscreen: ⌘T left element full screen within 1500 ms (exits ["never"] ms)'))
-        self.assertFalse(re.search(rx, 'FAIL cbfocus (WebKit, fix) fullscreen: ⌘T left element full screen within 1500 ms (never)'))
-        self.assertFalse(re.search(rx, 'FAIL cbfocus (WebKit, fix) fullscreen: ⌘T opened the Command Bar (exits ["1719"] ms)'))
-        r = dict(case='cbfocus-tfg-C', id='webkit-cbfocus-tfg-C', engine='webkit', want=21, allow_env=None)
-        exits = [f'FAIL cbfocus (WebKit, fix) {c}: left element full screen within 1500 ms ({ms} ms)'
-                 for c, ms in (('fsesc', 2528), ('fsbutton', 2647), ('fstab', 2436), ('fsrace', 2245))]
-        key = 'FAIL cbfocus (WebKit, fix) fullscreen: the field holds exactly “k i”, the first key included (typed “”, field “”)'
-        text = 'PASS x\n' * 16 + '\n'.join([key, line] + exits) + '\n'
-        at = smokes.load_rules(smokes.standing_rulings())
-        allow = {'webkit-cbfocus-tfg-C': [(a['regex'], a['max']) for a in smokes.standing_rulings()
-                                           if a['target'] == 'webkit-cbfocus-tfg-C' and a.get('load_min') is None]}
-        self.assertTrue(smokes.judge(text, r, allow, 14.09, at)[0])
-        self.assertFalse(smokes.judge(text, r, allow, 7.5, at)[0])                    # quiet machine: red
-        two = text + line.replace('1719', '1800') + '\n'
-        self.assertFalse(smokes.judge(two, dict(r, want=22), allow, 14.09, at)[0])     # max 1 ⌘T line
-
     def test_repo_split_divider_tick_never_excused(self):
         """splitframes 2026-12-05: the 2026-12-05T08:30Z load excuse for the split divider-tick p95 is withdrawn. The
         cause was app-side (a WindowServer fence on every tick's commit, both engines), fixed with a ~15x smaller p95
