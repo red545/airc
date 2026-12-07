@@ -2,6 +2,17 @@
   "schema": 1,
   "releases": [
     {
+      "version": "0.1.86",
+      "highlights": [
+        {
+          "title": "Full screen closes cleanly",
+          "lead": "Full screen closes cleanly with the Safari engine",
+          "detail": "With the Safari engine, leaving a video's full screen no longer leaves an empty full-screen window in front that keeps your keys; after ⌘T, the Command Bar keeps what you type.",
+          "icon": "arrow.down.right.and.arrow.up.left"
+        }
+      ]
+    },
+    {
       "version": "0.1.85",
       "highlights": [
         {
