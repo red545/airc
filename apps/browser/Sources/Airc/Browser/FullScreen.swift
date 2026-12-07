@@ -18,6 +18,10 @@ import ObjectiveC
 ///   (Command Bar, find, cards, renaming) never counts. AppKit's own default, leaving on one Esc that nothing used, is
 ///   kept from happening: with no page focused here (escapeDown), from a WebKit page in RootView.cancelOperation.
 /// - Entering shows "To exit full screen, press ⎋ twice or ⌃⌘F." for 4.8 s; View → Exit Full Screen (⌃⌘F) leaves.
+/// - **Mid-transition requests** (wkfsnative): AppKit ignores `toggleFullScreen` while it is still entering or leaving
+///   (until didEnter/didExit), and its enter takes over a second on a busy Mac. ⌃⌘F, the View menu, the green button or
+///   Esc twice pressed in that time did nothing, and the window stayed in full screen. BrowserHostWindow hands such a
+///   request here (`toggleRequested`); it runs once the transition ends (two requests cancel out).
 final class FullScreenController {
     private unowned let c: WindowController
     /// The full-screen titlebar (and the traffic lights in it) is down, with the menu bar.
@@ -31,6 +35,22 @@ final class FullScreenController {
     private var escapeHold: DispatchWorkItem?
     /// How many times something asked to leave full screen (the real-event checks count them).
     private(set) var exitRequests = 0
+    /// AppKit's transition in progress (willEnter…didEnter, willExit…didExit) and when it started.
+    private enum Transition { case entering, exiting }
+    private var transition: (kind: Transition, since: TimeInterval)?
+    /// A toggle asked for during `transition`, to run when it ends.
+    private var pendingToggle = false
+    /// How many requests waited for a transition to end (the checks note it).
+    private(set) var deferredToggles = 0
+    /// Past this, a transition that never reported its end no longer holds requests back.
+    static let transitionLimit: TimeInterval = 5
+
+    #if AIRC_TESTING
+    /// `AIRC_WKFSNATIVE_OFF=1` (test builds): requests during a transition go straight to AppKit (the before arm).
+    static let defersMidTransition = ProcessInfo.processInfo.environment["AIRC_WKFSNATIVE_OFF"] != "1"
+    #else
+    static let defersMidTransition = true
+    #endif
 
     static let doublePress: TimeInterval = 0.5
     static let hold: TimeInterval = 0.6
@@ -41,6 +61,7 @@ final class FullScreenController {
     // MARK: Window delegate
 
     func willEnter() {
+        transition = (.entering, ProcessInfo.processInfo.systemUptime)
         exiting = false
         c.isFullscreen = true
         titlebarRevealed = false
@@ -49,6 +70,7 @@ final class FullScreenController {
     }
 
     func didEnter() {
+        transitionEnded(full: true)
         // Only a window that really is in full screen has the titlebar window to watch (the checks simulate entering).
         if c.window.styleMask.contains(.fullScreen), reveal == nil {
             let r = FullScreenRevealAccessory()
@@ -66,6 +88,7 @@ final class FullScreenController {
         // retiles it. _syncToolbarPosition then recursively fights our geometry until the stack
         // overflows (reproduced under LLDB). Keep both the accessory and fullscreen layout until
         // the transition finishes; a positioningTrafficLights reentry guard alone cannot stop it.
+        transition = (.exiting, ProcessInfo.processInfo.systemUptime)
         exiting = true
         reveal?.onChange = nil
         cancelEscape()
@@ -81,10 +104,13 @@ final class FullScreenController {
         titlebarRevealed = false
         updateHeader(animated: false)
         c.positionTrafficLights()
+        transitionEnded(full: false)
     }
 
     /// AppKit gave up entering (the window stays windowed): back to the windowed layout.
     func didFailToEnter() {
+        transition = nil
+        pendingToggle = false
         exiting = false
         c.isFullscreen = false
         titlebarRevealed = false
@@ -94,6 +120,8 @@ final class FullScreenController {
 
     /// AppKit gave up leaving (the window stays in full screen): Esc and the menu-bar reveal work again.
     func didFailToExit() {
+        transition = nil
+        pendingToggle = false
         exiting = false
         reveal?.onChange = { [weak self] amount in self?.revealChanged(amount) }
     }
@@ -197,11 +225,57 @@ final class FullScreenController {
             && c.pendingExtensionReview == nil && !(c.window.firstResponder is NSTextView)
     }
 
+    /// A `toggleFullScreen` for this window. True when it waits for the transition in progress (AppKit would drop it).
+    func toggleRequested() -> Bool {
+        guard Self.defersMidTransition, let t = transition else { return false }
+        guard ProcessInfo.processInfo.systemUptime - t.since < Self.transitionLimit else {
+            transition = nil
+            pendingToggle = false
+            return false
+        }
+        pendingToggle.toggle()
+        deferredToggles += 1
+        return true
+    }
+
+    /// The transition ended with the window in full screen (`full`) or windowed: run a toggle that waited for it.
+    private func transitionEnded(full: Bool) {
+        transition = nil
+        guard pendingToggle else { return }
+        pendingToggle = false
+        // After AppKit's notification returns; it only takes a toggle once its transition is over.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.transition == nil, self.c.window.styleMask.contains(.fullScreen) == full else { return }
+            self.c.window.toggleFullScreen(nil)
+        }
+    }
+
     /// Leaves full screen. Never enters it: a request while the window isn't in full screen only counts.
     func exit() {
         exitRequests += 1
         guard !exiting, c.window.styleMask.contains(.fullScreen) else { return }
         c.window.toggleFullScreen(nil)
+    }
+}
+
+/// The browser window of both engines. AppKit drops a `toggleFullScreen` (⌃⌘F, View › Enter/Exit Full Screen, the
+/// green button, Esc twice) while it is still entering or leaving full screen; `fullScreenToggle` (the window's
+/// FullScreenController) takes such a request and runs it when the transition ends.
+final class BrowserHostWindow: NSWindow {
+    /// Asked first on every toggle: true when it took the request.
+    var fullScreenToggle: (() -> Bool)?
+
+    #if AIRC_TESTING
+    /// Every toggle this window got (the full-screen checks' timeline).
+    static var toggles = 0
+    #endif
+
+    override func toggleFullScreen(_ sender: Any?) {
+        #if AIRC_TESTING
+        Self.toggles += 1
+        #endif
+        if fullScreenToggle?() == true { return }
+        super.toggleFullScreen(sender)
     }
 }
 

@@ -317,6 +317,8 @@ final class WindowController: NSObject, NSWindowDelegate {
 
     private func setUpWindow(frame: NSRect) {
         let w = window
+        // wkfsnative: a full-screen toggle that arrives while AppKit is still entering or leaving waits for it to end.
+        (w as? BrowserHostWindow)?.fullScreenToggle = { [weak self] in self?.fullScreen.toggleRequested() ?? false }
         w.titlebarAppearsTransparent = true
         w.titleVisibility = .hidden
         w.styleMask.insert(.fullSizeContentView)

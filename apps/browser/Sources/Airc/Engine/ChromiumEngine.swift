@@ -324,7 +324,7 @@ final class ChromiumEngine: BrowserEngine {
         }
     }
     func makeWindow(contentRect: NSRect) -> EngineWindow {
-        let window = NSWindow(contentRect: contentRect,
+        let window = BrowserHostWindow(contentRect: contentRect,
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false

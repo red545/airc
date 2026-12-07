@@ -317,9 +317,9 @@ final class WebKitWindow: EngineWindow {
     var linkPolicy: ((_ tab: WebKitTab, _ url: URL, _ disposition: String) -> Bool)?
 
     convenience init(contentRect: NSRect) {
-        self.init(window: NSWindow(contentRect: contentRect,
-                                   styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
-                                   backing: .buffered, defer: false))
+        self.init(window: BrowserHostWindow(contentRect: contentRect,
+                                              styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                                              backing: .buffered, defer: false))
     }
 
     /// Around a window the app made (the call window's panel).

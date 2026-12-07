@@ -314,6 +314,15 @@ extension SnapshotRunner {
             var transitions: [NSObjectProtocol] = []
             var seen: [String] = []
             var before = ""
+            // wkfsnative: when AppKit said what, in ms from the enter request (the leave request is "leave").
+            var timeline: [String] = []
+            var t0 = 0.0
+            var deferredBefore = 0
+            var togglesBefore = 0
+            var exitsBefore = 0
+            var keyMonitor: Any?
+            var enterDone = false
+            let stamp = { (what: String) in timeline.append("\(what) +\(Int((CACurrentMediaTime() - t0) * 1000))") }
             run { [self] in
                 guard permitted(), appIsActive(name) else { return }
                 entered = true
@@ -321,7 +330,22 @@ extension SnapshotRunner {
                 let w = c.window
                 for (n, tag) in [(NSWindow.willEnterFullScreenNotification, "willEnter"), (NSWindow.didEnterFullScreenNotification, "didEnter"),
                                  (NSWindow.willExitFullScreenNotification, "willExit"), (NSWindow.didExitFullScreenNotification, "didExit")] {
-                    transitions.append(NotificationCenter.default.addObserver(forName: n, object: w, queue: nil) { _ in seen.append(tag) })
+                    transitions.append(NotificationCenter.default.addObserver(forName: n, object: w, queue: nil) { _ in
+                        seen.append(tag)
+                        stamp(tag)
+                        if tag == "didEnter" { enterDone = true }
+                    })
+                }
+                t0 = CACurrentMediaTime()
+                deferredBefore = c.fullScreen.deferredToggles
+                togglesBefore = BrowserHostWindow.toggles
+                exitsBefore = c.fullScreen.exitRequests
+                // Where each key goes while AppKit is entering or leaving (a posted ⌃⌘F or Esc mid-enter was lost).
+                keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
+                    let ours = e.window === self?.c.window
+                    stamp("key \(e.keyCode) (window \(ours ? "ours" : e.window.map { "\(type(of: $0))" } ?? "none"), key "
+                          + "\(NSApp.keyWindow === self?.c.window ? "ours" : NSApp.keyWindow.map { "\(type(of: $0))" } ?? "none"))")
+                    return e
                 }
                 before = "app active \(NSApp.isActive), key \(w.isKeyWindow), on the active Space \(w.isOnActiveSpace), "
                     + "visible \(w.occlusionState.contains(.visible)), primary \(w.collectionBehavior.contains(.fullScreenPrimary))"
@@ -331,7 +355,9 @@ extension SnapshotRunner {
                 guard entered else { return done() }
                 waitUntil({ self.c.window.styleMask.contains(.fullScreen) && self.c.isFullscreen }, timeout: 6, then: done)
             }
-            wait(1)
+            // AIRC_FULLSCREEN_EARLY_EXIT=1 (wkfsnative's stress): leave 50 ms into the enter, before AppKit's didEnter, as
+            // the busy-Mac reds did after their 1 s wait (enters of 1-7 s).
+            wait(ProcessInfo.processInfo.environment["AIRC_FULLSCREEN_EARLY_EXIT"] == "1" ? 0.05 : 1)
             if let inFullScreen {
                 step { done in entered ? inFullScreen(i + 1, done) : done() }
             }
@@ -347,6 +373,24 @@ extension SnapshotRunner {
                     observer = NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: container,
                                                                       queue: nil) { _ in moves += 1 }
                 }
+            }
+            // A key AppKit gets before its didEnter never reaches the app (wkfsnative: a posted Esc or ⌃⌘F 80-800 ms
+            // before didEnter was in no key-down monitor 7 s later, with 0 exit requests), as a person's keys during
+            // the animation. Esc and ⌃⌘F test Airc's keys, so they go once the enter is over; the other ways go at
+            // once, and a request before didEnter waits in FullScreenController (AIRC_FULLSCREEN_EARLY_EXIT=1).
+            if way == .escape || way == .shortcut {
+                step { [self] done in
+                    guard entered, !enterDone else { return done() }
+                    let start = CACurrentMediaTime()
+                    waitUntil({ enterDone }, timeout: 6) {
+                        self.note("\(name): keys wait for AppKit's didEnter (\(Int((CACurrentMediaTime() - start) * 1000)) ms)")
+                        done()
+                    }
+                }
+            }
+            run { [self] in
+                guard entered else { return }
+                stamp("leave")
                 leaveFullScreen(way)
             }
             step { [self] done in
@@ -357,8 +401,13 @@ extension SnapshotRunner {
             run { [self] in
                 observer.map(NotificationCenter.default.removeObserver)
                 transitions.forEach(NotificationCenter.default.removeObserver)
+                keyMonitor.map(NSEvent.removeMonitor)
+                keyMonitor = nil
                 guard entered else { return }
                 if !seen.isEmpty, seen != ["willExit", "didExit"] { note("\(name): AppKit while leaving: \(seen.joined(separator: " "))") }
+                note("\(name): timeline ms \(timeline.joined(separator: ", ")); requests that waited for a transition "
+                     + "\(c.fullScreen.deferredToggles - deferredBefore), window toggles \(BrowserHostWindow.toggles - togglesBefore), "
+                     + "exit requests \(c.fullScreen.exitRequests - exitsBefore)")
                 let w = c.window
                 check(!c.isFullscreen && !w.styleMask.contains(.fullScreen), "\(name): exited full screen")
                 check(!w.titlebarAccessoryViewControllers.contains { $0 is FullScreenRevealAccessory },
@@ -367,11 +416,11 @@ extension SnapshotRunner {
                 let (atArc, centers) = trafficLightsAtArc()
                 check(atArc, "\(name): traffic lights back at Arc's centres \(centers)")
             }
-            // The next cycle starts windowed, whatever failed.
+            // The next cycle starts windowed and settled (didExit, not only the style mask), whatever failed.
             step { [self] done in
-                guard c.window.styleMask.contains(.fullScreen) else { return done() }
-                c.window.toggleFullScreen(nil)
-                waitUntil({ !self.c.window.styleMask.contains(.fullScreen) }, timeout: 6, then: done)
+                guard c.window.styleMask.contains(.fullScreen) || c.isFullscreen else { return done() }
+                if c.window.styleMask.contains(.fullScreen) { c.window.toggleFullScreen(nil) }
+                waitUntil({ !self.c.window.styleMask.contains(.fullScreen) && !self.c.isFullscreen }, timeout: 8, then: done)
             }
         }
     }
