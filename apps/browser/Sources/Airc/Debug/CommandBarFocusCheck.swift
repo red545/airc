@@ -409,6 +409,15 @@ extension SnapshotRunner {
                     keys(["cmd+t"] + typedKeys, then)
                 }
             }
+            // wkfsnative: keys typed while WebKit's full-screen window leaves (2.4-3.9 s on a busy buildmac) wait in the bar
+            // (CommandBarView.holdKeys, up to holdLimit) and are typed once the page is back; read the bar after that.
+            // How long the exit took is its own line ("left element full screen within …").
+            step { [self] done in
+                guard !skip, CommandBarView.holdingKeys != nil else { return done() }
+                waitUntil({ CommandBarView.holdingKeys == nil }, timeout: CommandBarView.holdLimit + 0.5) {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1, execute: done)
+                }
+            }
             // 3. What the bar, the page and the keyboard show.
             step { [self] done in
                 guard !skip else { return done() }
@@ -463,7 +472,16 @@ extension SnapshotRunner {
                 note("\(tag) fullscreen: event discards so far \(DiscardLog.entries)")
                 note("\(tag) fullscreen: after typing: \(fs()); keys held and replayed per exit \(CommandBarView.heldKeyCounts), ⌘T exits \(CommandBarView.fullscreenExits) ms, "
                      + "presentation closes \(WebKitTab.presentationCloses)")
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { self.note("\(tag) fullscreen: +1 s: \(fs())"); done() }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+                    self.note("\(tag) fullscreen: +1 s: \(fs())")
+                    // wkfsnative: the full-screen windows and the last of WebKit's trail (ms before now; tab -1 = windows).
+                    if t is WebKitTab {
+                        let now = CACurrentMediaTime()
+                        let trail = WebKitTab.fullscreenTrail.suffix(30).map { String(format: "-%.0f [%d] %@", (now - $0.time) * 1000, $0.tab, $0.what) }
+                        self.note("\(tag) fullscreen: windows \(WebKitTab.fullscreenWindowsDescription()); trail \(trail.joined(separator: " | "))")
+                    }
+                    done()
+                }
             }
             // 4. Esc: the keyboard goes back where it was.
             step { [self] done in
@@ -785,12 +803,13 @@ extension SnapshotRunner {
                     let still = inFullscreen(t) || fullscreenWindowShowing()
                     let ok = leftMS.map { $0 <= 4000 } == true && !still
                     let kvo = (t as? WebKitTab).map { w in
-                        WebKitTab.fullscreenTrail.dropFirst(trailFrom).filter { $0.tab == w.tabID }
+                        WebKitTab.fullscreenTrail.dropFirst(trailFrom).filter { $0.tab == w.tabID || $0.tab == -1 }
                             .map { String(format: "+%.0f %@", ($0.time - start) * 1000, $0.what) }.joined(separator: ", ")
                     } ?? ""
                     let line = "\(name): \(ok ? "left" : "STUCK") \(leftMS.map { String(format: "%.0f ms", $0) } ?? "never")"
                         + (still ? " (engine \(inFullscreen(t)), fs-window \(fullscreenWindowShowing())"
-                           + ((t as? WebKitTab).map { ", fullscreenState \($0.webView.fullscreenState.rawValue)" } ?? "") + ")" : "")
+                           + ((t as? WebKitTab).map { ", fullscreenState \($0.webView.fullscreenState.rawValue)" } ?? "")
+                           + ", windows \(WebKitTab.fullscreenWindowsDescription()))" : "")
                     outcomes.append(line)
                     if !ok { stuck.append(name) }
                     if ok, r.pattern == "away", r.heavy == 0, let l = leftMS { lightAway.append(l) }

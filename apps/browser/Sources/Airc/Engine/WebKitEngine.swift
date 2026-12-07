@@ -685,6 +685,33 @@ final class WebKitTab: NSObject, EngineTab, WKNavigationDelegate, WKUIDelegate {
     static let singleFullscreenExit = ProcessInfo.processInfo.environment["AIRC_WKFSFLIP_OFF"] != "1"
     /// Every fullscreenState change (KVO) and every exit this tab sent, with its time (`--script cbfocus` fsflip).
     static var fullscreenTrail: [(time: Double, tab: Int, what: String)] = []
+    /// Every window's native full-screen transition and key change (WebKit's own WebCoreFullScreenWindow included), in the
+    /// trail as tab -1 (wkfsnative: its window stayed up and key after WebKit reached state 0).
+    private static var windowWatchers: [NSObjectProtocol] = []
+    static func watchFullscreenWindows() {
+        guard windowWatchers.isEmpty else { return }
+        let names: [(Notification.Name, String)] = [
+            (NSWindow.willEnterFullScreenNotification, "willEnter"), (NSWindow.didEnterFullScreenNotification, "didEnter"),
+            (NSWindow.willExitFullScreenNotification, "willExit"), (NSWindow.didExitFullScreenNotification, "didExit"),
+            (NSWindow.didBecomeKeyNotification, "key"), (NSWindow.willCloseNotification, "close"),
+            (NSWindow.didChangeOcclusionStateNotification, "occlusion"),
+        ]
+        for (n, tag) in names {
+            windowWatchers.append(NotificationCenter.default.addObserver(forName: n, object: nil, queue: nil) { note in
+                guard let w = note.object as? NSWindow else { return }
+                let cls = String(describing: type(of: w))
+                guard cls.contains("FullScreen") || tag == "key" else { return }
+                fullscreenTrail.append((CACurrentMediaTime(), -1, "\(cls) \(tag) (visible \(w.isVisible), full \(w.styleMask.contains(.fullScreen)))"))
+            })
+        }
+    }
+    /// The visible full-screen windows that aren't a browser window: class, full screen, key, alpha (the checks' stuck lines).
+    static func fullscreenWindowsDescription() -> String {
+        NSApp.windows.filter { $0.isVisible && String(describing: type(of: $0)).contains("FullScreen") }
+            .map { "\(type(of: $0))(full \($0.styleMask.contains(.fullScreen)), key \($0.isKeyWindow), alpha \($0.alphaValue), "
+                + "on Space \($0.isOnActiveSpace), \(Int($0.frame.width))x\(Int($0.frame.height)))" }
+            .joined(separator: " ")
+    }
     func noteFullscreen(_ what: String) {
         Self.fullscreenTrail.append((CACurrentMediaTime(), tabID, what + " [state \(webView.fullscreenState.rawValue)]"))
     }
@@ -762,6 +789,42 @@ final class WebKitTab: NSObject, EngineTab, WKNavigationDelegate, WKUIDelegate {
     /// navigation is lost: an agent's task page stayed about:blank. That request is opened again instead, once.
     var pendingRequest: URLRequest?
     var pendingRetried = false
+
+    /// wkfsnative part 2: WebKit sometimes leaves its element full-screen window (WebCoreFullScreenWindow) up after the page
+    /// is out of full screen: AppKit's didExit came, WebKit reached `.notInFullscreen` and put the page back in the browser
+    /// window, but never ordered its window out. It stayed on screen over the browser window, screen-sized and key (3 of 18
+    /// fsflip rounds on buildmac; after ⌘T the Command Bar's keys went to it). Normally WebKit orders it out 0.6-1.6 s after
+    /// its state 0 (but it had the page back already). `fullscreenWindowGrace` (the next turns) after state 0, such a window (no longer in full screen, not holding this
+    /// page) is ordered out here, and if it had the keyboard, the page's browser window gets it back.
+    /// `AIRC_WKFSWIN_OFF=1` (test builds) is the before arm; `AIRC_WKFSWIN_GRACE=<s>` tunes the wait.
+    #if AIRC_TESTING
+    static let ordersOutLeftFullscreenWindow = ProcessInfo.processInfo.environment["AIRC_WKFSWIN_OFF"] != "1"
+    static let fullscreenWindowGrace = ProcessInfo.processInfo.environment["AIRC_WKFSWIN_GRACE"].flatMap(Double.init) ?? 0.05
+    #else
+    static let ordersOutLeftFullscreenWindow = true
+    static let fullscreenWindowGrace = 0.05
+    #endif
+    private var fullscreenWindowCheck: DispatchWorkItem?
+
+    private func fullscreenStateChanged() {
+        fullscreenWindowCheck?.cancel()
+        guard Self.ordersOutLeftFullscreenWindow, webView.fullscreenState == .notInFullscreen else { return }
+        let work = DispatchWorkItem { [weak self] in self?.orderOutLeftFullscreenWindow() }
+        fullscreenWindowCheck = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.fullscreenWindowGrace, execute: work)
+    }
+
+    private func orderOutLeftFullscreenWindow() {
+        guard webView.fullscreenState == .notInFullscreen, let home = webView.window,
+              !String(describing: type(of: home)).contains("FullScreen") else { return }
+        for w in NSApp.windows where w.isVisible && w !== home && String(describing: type(of: w)) == "WebCoreFullScreenWindow"
+            && !w.styleMask.contains(.fullScreen) && !webView.isDescendant(of: w.contentView ?? NSView()) {
+            let wasKey = w.isKeyWindow
+            noteFullscreen("full-screen window left up \(Int(Self.fullscreenWindowGrace * 1000)) ms after state 0: ordered out (key \(wasKey))")
+            w.orderOut(nil)
+            if wasKey, NSApp.isActive { home.makeKey() }
+        }
+    }
     #if AIRC_TESTING
     /// AIRC_WK_PENDING_RELOAD_OFF=1: the old reload() only (test builds, for an A/B).
     static var retriesPendingLoad = ProcessInfo.processInfo.environment["AIRC_WK_PENDING_RELOAD_OFF"] != "1"
@@ -793,8 +856,10 @@ final class WebKitTab: NSObject, EngineTab, WKNavigationDelegate, WKUIDelegate {
             webView.observe(\.canGoForward) { [weak self] _, _ in self.map { $0.delegate?.tabDidChangeNavigationState($0) } },
             webView.observe(\.themeColor) { [weak self] _, _ in self.map { $0.delegate?.tabDidChangeThemeColor($0) } },
         ]
+        observations.append(webView.observe(\.fullscreenState) { [weak self] _, _ in self?.fullscreenStateChanged() })
         #if AIRC_TESTING
         observations.append(webView.observe(\.fullscreenState) { [weak self] _, _ in self?.noteFullscreen("kvo") })
+        Self.watchFullscreenWindows()
         #endif
     }
 

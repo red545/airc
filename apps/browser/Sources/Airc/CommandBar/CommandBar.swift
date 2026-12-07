@@ -675,7 +675,7 @@ final class CommandBarView: NSView, NSTextFieldDelegate {
     static var reclaims: [String] = []
     /// How many keys each full-screen exit held and replayed.
     static var heldKeyCounts: [Int] = []
-    /// fskeys: each ⌘T full-screen exit, ms from ⌘T to the page out of full screen in this window ("timeout" past 2 s).
+    /// fskeys: each ⌘T full-screen exit, ms from ⌘T to the page out of full screen in this window ("timeout" past holdLimit).
     static var fullscreenExits: [String] = []
     #else
     static let guardsKeyboard = true
@@ -694,7 +694,7 @@ final class CommandBarView: NSView, NSTextFieldDelegate {
         func poll() {
             guard Self.holdingKeys === self else { return }
             let isReady = ready()
-            if isReady || isParked || CACurrentMediaTime() - start > 2.0 {
+            if isReady || isParked || CACurrentMediaTime() - start > Self.holdLimit {
                 #if AIRC_TESTING
                 Self.fullscreenExits.append(isReady ? String(format: "%.0f", (CACurrentMediaTime() - start) * 1000) : isParked ? "closed" : "timeout")
                 #endif
@@ -706,6 +706,14 @@ final class CommandBarView: NSView, NSTextFieldDelegate {
     }
 
     func hold(_ event: NSEvent) { heldKeys.append(event) }
+
+    /// The longest keys wait for the page's way back (wkfsnative: WebKit's window takes 2.4-3.9 s to leave a busy Mac's
+    /// full-screen Space, and keys released at 2 s went to it). `AIRC_WKFSWIN_OFF=1` (test builds): 2 s, as before.
+    #if AIRC_TESTING
+    static let holdLimit: Double = ProcessInfo.processInfo.environment["AIRC_WKFSWIN_OFF"] == "1" ? 2 : 4
+    #else
+    static let holdLimit: Double = 4
+    #endif
 
     private func releaseKeys() {
         Self.holdingKeys = nil
