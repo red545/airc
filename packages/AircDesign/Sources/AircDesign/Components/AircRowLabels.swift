@@ -97,8 +97,45 @@ public final class AircFadingLabel: NSTextField {
     @available(*, unavailable)
     public required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
-    public override var stringValue: String { didSet { textChanged() } }
-    public override var attributedStringValue: NSAttributedString { didSet { textChanged() } }
+    public override var stringValue: String { didSet { textChanged(); scheduleIdleRedraw() } }
+    public override var attributedStringValue: NSAttributedString { didSet { textChanged(); scheduleIdleRedraw() } }
+
+    /// keyblink: a label's text layer alternates between two backing buffers, and every second redraw (the same
+    /// buffer each time) waits 2-30 ms in CABackingStoreSynchronize for the render server, whatever the time between
+    /// keystrokes (200-450 ms). Command Bar row labels change text on every keystroke, so every second keystroke missed
+    /// its frame. With this on, a label whose text changed draws it once more when no text has changed for
+    /// `idleRedrawDelay`: that redraw takes the slow buffer at idle, and the next keystroke draws into the fast one.
+    /// The wait doesn't move to a redraw sooner than ~80 ms after the last one (30 ms left it on the keystroke), and a
+    /// text change restarts the delay, so fast typing never gets a redraw between its keys. nil: off.
+    public var redrawsAfterTextChange = false
+    nonisolated(unsafe) public static var idleRedrawDelay: TimeInterval? = nil
+    private static let pendingRedraws = NSHashTable<AircFadingLabel>.weakObjects()
+    private static var pendingRedraw: DispatchWorkItem?
+
+    private func scheduleIdleRedraw() {
+        guard redrawsAfterTextChange, let delay = Self.idleRedrawDelay else { return }
+        Self.pendingRedraws.add(self)
+        Self.pendingRedraw?.cancel()
+        let item = DispatchWorkItem {
+            MainActor.assumeIsolated {
+                Self.pendingRedraw = nil
+                let labels = Self.pendingRedraws.allObjects
+                Self.pendingRedraws.removeAllObjects()
+                for label in labels where label.window != nil && !label.isHiddenOrHasHiddenAncestor { label.redrawText() }
+            }
+        }
+        Self.pendingRedraw = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
+    }
+
+    /// Draws the same text again (its text layers only).
+    public func redrawText() {
+        for v in subviews {
+            v.needsDisplay = true
+            v.layer?.sublayers?.forEach { $0.setNeedsDisplay() }
+        }
+    }
+
     public override var font: NSFont? { didSet { textChanged() } }
 
     /// The text's measured sizes, kept until the text or font changes: every layout pass used to measure the string

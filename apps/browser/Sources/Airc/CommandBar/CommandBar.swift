@@ -944,6 +944,17 @@ final class CommandBarView: NSView, NSTextFieldDelegate {
     static let keyframe2 = true
     #endif
 
+    /// keyblink: row labels draw their new text a second time once typing pauses for 100 ms, so the render server's
+    /// every-second-redraw wait (AircFadingLabel.redrawsAfterTextChange) lands there instead of on the next keystroke.
+    /// A/B in test builds: `AIRC_CB_LABELFLIP_MS=<ms>` (0 = off, as before keyblink).
+    static let labelFlip: Void = {
+        var ms = 100.0
+        #if AIRC_TESTING
+        if let v = ProcessInfo.processInfo.environment["AIRC_CB_LABELFLIP_MS"].flatMap(Double.init) { ms = v }
+        #endif
+        AircFadingLabel.idleRedrawDelay = ms > 0 ? ms / 1000 : nil
+    }()
+
     func isInput(_ client: Any?) -> Bool { (client as AnyObject?) === input }
 
     var query: String { typed }
@@ -2501,6 +2512,9 @@ final class CommandRowView: NSView {
         emoji.alignment = .center
         for v in [icon, siteIcon, emoji, title, subtitle, kindLabel, action, removeButton] as [NSView] { addSubview(v) }
         kindLabel.lineBreakMode = .byClipping
+        // keyblink: these labels change text on every keystroke (AircFadingLabel.idleRedrawDelay, CommandBarView.labelFlip).
+        _ = CommandBarView.labelFlip
+        for l in [title, subtitle, kindLabel] { l.redrawsAfterTextChange = true }
         seal.actions = LayerImage.noActions
         seal.isHidden = true
         seal.contentsGravity = .resizeAspect

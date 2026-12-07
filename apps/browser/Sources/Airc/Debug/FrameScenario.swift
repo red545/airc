@@ -277,7 +277,24 @@ extension SnapshotRunner {
                 c.reloadAll(animated: false); c.openCommandBar(mode: .newTab)
             }
             wait(1)
+            // keyblink: `AIRC_KEYBLINK_CARET=hidden|steady` sets the field editor's insertion indicator's display mode
+            // (blink off); `AIRC_KEYBLINK_LOG=1` logs every main-thread layer display with its time from each key's vsync.
+            run { [self] in
+                note("frames: cbkey keyblink label redraw after typing \(AircFadingLabel.idleRedrawDelay.map { "\(Int($0 * 1000)) ms" } ?? "off")")
+                KeyBlinkProbe.applyCaret(in: c.window)
+                if KeyBlinkProbe.enabled { KeyBlinkProbe.install() }
+                note("frames: cbkey keyblink " + KeyBlinkProbe.caretState(in: c.window)
+                     + " period \(KeyBlinkProbe.periodMs.map { "\($0) ms" } ?? "0.2 s gap")")
+            }
+            var firstKey = 0.0
             for i in 0..<runs {
+                if let p = KeyBlinkProbe.periodMs, i > 0 {
+                    // keyblink: keys on a fixed period from the first key (the next key then starts at the vsync after it).
+                    step { done in
+                        let due = firstKey + Double(i) * p / 1000 - CACurrentMediaTime()
+                        DispatchQueue.main.asyncAfter(deadline: .now() + max(0, due), execute: done)
+                    }
+                }
                 step { [self] done in
                     var start = 0.0
                     var historyAt: Double?
@@ -285,7 +302,11 @@ extension SnapshotRunner {
                     c.commandBar?.onHistoryApplied = { n in if n > 0 { historyAt = CACurrentMediaTime() } }
                     FrameProbe.begin("cbkey \(i)", tag: 500 + i)
                     presented(clock, {
-                        start = CACurrentMediaTime(); self.c.commandBar?.type("gap\(i)k")
+                        start = CACurrentMediaTime(); if i == 0 { firstKey = start }
+                        KeyBlinkProbe.key(i, at: start)
+                        self.c.commandBar?.type("gap\(i)k")
+                        KeyBlinkProbe.applyCaret(in: self.c.window)
+                        KeyBlinkProbe.scheduleMid(in: self.c.window)
                         tabFound = self.c.commandBar?.results.contains { if case .tab = $0.action { return $0.title == "gap\(i)k tab" }; return false } == true
                     }) { sample in
                         keys.append(sample)
@@ -307,9 +328,12 @@ extension SnapshotRunner {
                         done()
                     }
                 }
-                wait(0.2)
+                if KeyBlinkProbe.periodMs == nil { wait(0.2) }
             }
+            if KeyBlinkProbe.periodMs != nil { wait(0.3) }
             run { [self] in
+                if KeyBlinkProbe.enabled { KeyBlinkProbe.write(to: dir); report["keyblink_caret"] = KeyBlinkProbe.caretState(in: c.window) }
+                report["keyblink_period_ms"] = KeyBlinkProbe.periodMs ?? NSNull()
                 c.commandBar?.onHistoryApplied = nil; c.closeCommandBar()
                 report["command_bar_key"] = FrameSample.json(keys, budget: 8.0)
                 report["local_results"] = rows
@@ -1307,6 +1331,152 @@ enum FrameProbe {
         if let data = try? JSONSerialization.data(withJSONObject: value, options: [.prettyPrinted, .sortedKeys]) {
             try? data.write(to: dir.appendingPathComponent("probe-marks.json"))
         }
+    }
+}
+
+/// keyblink: draws the mid-key dummy layer (a changing grey, so each display is a real backing-store update).
+final class DummyDrawer: NSObject, CALayerDelegate {
+    nonisolated(unsafe) static let shared = DummyDrawer()
+    private var n = 0
+    func draw(_ layer: CALayer, in ctx: CGContext) {
+        n += 1
+        ctx.setFillColor(gray: CGFloat(n % 2), alpha: 1)
+        ctx.fill(layer.bounds)
+    }
+}
+
+/// keyblink: what else redraws around a Command Bar keystroke. Every main-thread `-[CALayer _display]` (the backing-store
+/// redraws, where CABackingStoreSynchronize waits) with its time, owner and size, and each key's start, to
+/// `keyblink.tsv`; plus a switch for the text caret's blink. Test builds only.
+enum KeyBlinkProbe {
+    static let enabled = ProcessInfo.processInfo.environment["AIRC_KEYBLINK_LOG"] == "1"
+    static let periodMs = ProcessInfo.processInfo.environment["AIRC_KEYBLINK_PERIOD_MS"].flatMap(Double.init).flatMap { $0 > 0 ? $0 : nil }
+    nonisolated(unsafe) static var lines: [String] = []
+    nonisolated(unsafe) static var installed = false
+    nonisolated(unsafe) static var last: [ObjectIdentifier: (time: CFTimeInterval, size: CGSize)] = [:]
+
+    static func key(_ i: Int, at t: CFTimeInterval) {
+        guard enabled else { return }
+        lines.append(String(format: "K\t%.3f\t%d", t * 1000, i))
+    }
+
+    static func install() {
+        guard !installed else { return }
+        installed = true
+        let sel = NSSelectorFromString("_display")
+        guard let m = class_getInstanceMethod(CALayer.self, sel) else { return }
+        typealias F = @convention(c) (CALayer, Selector) -> Void
+        let f = unsafeBitCast(method_getImplementation(m), to: F.self)
+        let block: @convention(block) (CALayer) -> Void = { l in
+            let t = CACurrentMediaTime()
+            f(l, sel)
+            guard Thread.isMainThread else { return }
+            let ms = (CACurrentMediaTime() - t) * 1000
+            let id = ObjectIdentifier(l)
+            let size = l.bounds.size
+            let prev = last[id]
+            last[id] = (t, size)
+            let contents = (l.contents as AnyObject?).map { String(format: "%@ %p", String(describing: type(of: $0)), unsafeBitCast($0, to: Int.self)) } ?? "none"
+            lines.append(String(format: "D\t%.3f\t%.3f\t%@\t%.0fx%.0f\t%@\t%@\t%@\t%@", t * 1000, ms, describe(l), size.width, size.height,
+                                prev.map { $0.size == size ? "same" : "new" } ?? "first",
+                                prev.map { String(format: "%.0f", (t - $0.time) * 1000) } ?? "-",
+                                String(format: "%p", unsafeBitCast(l, to: Int.self)), contents))
+        }
+        method_setImplementation(m, imp_implementationWithBlock(block))
+        // The end of each run-loop turn that redrew something (after Core Animation's commit observer).
+        var seen = 0
+        let o = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, CFIndex.max) { _, _ in
+            if lines.count != seen { lines.append(String(format: "T\t%.3f", CACurrentMediaTime() * 1000)); seen = lines.count }
+        }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), o, .commonModes)
+    }
+
+    /// Layer class < owning view chain (3 levels), the row it's in (index from the top) and the owner's height.
+    private static func describe(_ l: CALayer) -> String {
+        var s = String(describing: type(of: l))
+        var owner: NSView? = l.delegate as? NSView
+        if owner == nil { owner = l.superlayer?.delegate as? NSView }
+        var v = owner
+        for _ in 0..<3 { guard let x = v else { break }; s += "<" + String(describing: type(of: x)); v = x.superview }
+        var p = owner
+        while let q = p {
+            if q is CommandRowView, let sup = q.superview {
+                let rows = sup.subviews.filter { $0 is CommandRowView && !$0.isHidden }.sorted { $0.frame.minY < $1.frame.minY }
+                let idx = rows.firstIndex { $0 === q } ?? -1
+                s += " row \(sup.isFlipped ? idx : rows.count - 1 - idx)"
+                break
+            }
+            p = q.superview
+        }
+        if let o = owner { s += String(format: " h%.0f", o.frame.height) }
+        var a: NSView? = owner
+        while let x = a, !(x is AircFadingLabel) { a = x.superview }
+        if let f = a { s += f.layer?.mask != nil ? " masked" : " unmasked" }
+        if let tf = owner as? NSTextField ?? owner?.superview as? NSTextField { s += " '" + String(tf.stringValue.prefix(24)) + "'" }
+        return s
+    }
+
+    static func write(to dir: URL) {
+        try? lines.joined(separator: "\n").write(to: dir.appendingPathComponent("keyblink.tsv"), atomically: true, encoding: .utf8)
+    }
+
+    /// The insertion indicators in the window's field editors.
+    private static func indicators(in window: NSWindow) -> [NSView] {
+        guard let root = window.contentView?.superview ?? window.contentView else { return [] }
+        var out: [NSView] = []
+        func walk(_ v: NSView) { if String(describing: type(of: v)).contains("InsertionIndicator") { out.append(v) }; v.subviews.forEach(walk) }
+        walk(root)
+        return out
+    }
+
+    nonisolated(unsafe) static var caretApplied = 0
+
+    /// Every key: the indicator can be replaced or reset by the field editor, so this runs after each `type`.
+    static func applyCaret(in window: NSWindow) {
+        guard let mode = ProcessInfo.processInfo.environment["AIRC_KEYBLINK_CARET"] else { return }
+        for case let ind as NSTextInsertionIndicator in indicators(in: window) {
+            ind.displayMode = mode == "hidden" ? .hidden : mode == "steady" ? .visible : .automatic
+            if mode == "hidden" { ind.isHidden = true; ind.layer?.removeAllAnimations(); ind.layer?.sublayers?.forEach { $0.removeAllAnimations() } }
+            caretApplied += 1
+        }
+    }
+
+    /// `AIRC_KEYBLINK_MID=dummy|labels`: one more commit between keys, 150 ms after each key: a 1 pt layer redraws
+    /// (dummy) or every Command Bar row label redraws its text (labels). A per-update alternation then changes phase.
+    nonisolated(unsafe) static var dummy: CALayer?
+    static func scheduleMid(in window: NSWindow) {
+        guard let mode = ProcessInfo.processInfo.environment["AIRC_KEYBLINK_MID"] else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+            if enabled { lines.append(String(format: "M\t%.3f\t%@", CACurrentMediaTime() * 1000, mode)) }
+            if mode == "dummy" {
+                if dummy == nil, let root = window.contentView?.layer {
+                    let l = CALayer()
+                    l.frame = CGRect(x: 2, y: 2, width: 1, height: 1)
+                    l.opacity = 0.02
+                    l.delegate = DummyDrawer.shared
+                    root.addSublayer(l)
+                    dummy = l
+                }
+                dummy?.setNeedsDisplay()
+            } else if mode == "labels", let root = window.contentView {
+                func walk(_ v: NSView) {
+                    if v is AircFadingLabel, v.superview is CommandRowView { v.subviews.forEach { $0.needsDisplay = true; $0.layer?.sublayers?.forEach { $0.setNeedsDisplay() } } }
+                    v.subviews.forEach(walk)
+                }
+                walk(root)
+            }
+        }
+    }
+
+    static func caretState(in window: NSWindow) -> String {
+        let defaults = UserDefaults.standard
+        let inds = indicators(in: window).map { v -> String in
+            let mode = (v as? NSTextInsertionIndicator).map { "\($0.displayMode.rawValue)" } ?? "?"
+            return "\(type(of: v)) mode \(mode) hidden \(v.isHidden) anims \(v.layer?.animationKeys() ?? [])"
+        }
+        let fr = window.firstResponder.map { String(describing: type(of: $0)) } ?? "nil"
+        return "caret \(ProcessInfo.processInfo.environment["AIRC_KEYBLINK_CARET"] ?? "default") applied \(caretApplied) first responder \(fr) indicators [\(inds.joined(separator: "; "))]"
+            + " blinkOn \(defaults.object(forKey: "NSTextInsertionPointBlinkPeriodOn") ?? "-") blinkOff \(defaults.object(forKey: "NSTextInsertionPointBlinkPeriodOff") ?? "-")"
     }
 }
 #endif
