@@ -18,6 +18,15 @@ name=$kind-$engine
 mload(){ ssh -n -o ConnectTimeout=20 buildmac 'sysctl -n vm.loadavg' 2>/dev/null | awk '{print $2}'; }
 load_start='' load_end=''
 if [[ $tier == tail ]]; then
+  # release098: another release that freezes while this tail waits writes release-staging; the runners then refuse
+  # ("needs our release-staging or tail-owned with no release staging") and all of 0.1.85's signed tail timings were
+  # rc 1, unmeasured. Its UI goes first: wait while another release stages (no limit, re-checked every
+  # TAIL_STAGING_EVERY s), then start the load gate.
+  rs=@@STATUS@@/release-staging; said=''
+  while [[ -e $rs ]] && ! grep -q '^@@AGENT@@ ' $rs 2>/dev/null; do
+    [[ -z $said ]] && { said=1; echo "$(date -u +%FT%TZ) $tier $kind $engine${run:+ run $run}: waits for another release's staging ($(head -c 40 $rs))" >> pipeline.log; }
+    sleep ${TAIL_STAGING_EVERY:-60}
+  done
   t0=$(date +%s); wait_s=${TAIL_LOAD_WAIT:-1800}
   while :; do
     l=$(mload); waited=$(( $(date +%s) - t0 ))

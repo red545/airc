@@ -1144,5 +1144,11 @@
     "detail": "Leaving full screen with the green button, ⌃⌘F, Esc or the View menu now works even while the window is still animating into full screen, instead of leaving it stuck there.",
     "action": "none",
     "image": null
+  },
+  "Full screen closes cleanly with the Safari engine": {
+    "title": "Full screen closes cleanly",
+    "detail": "With the Safari engine, leaving a video's full screen no longer leaves an empty full-screen window in front that keeps your keys; after ⌘T, the Command Bar keeps what you type.",
+    "action": "none",
+    "image": null
   }
 }

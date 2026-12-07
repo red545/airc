@@ -314,6 +314,29 @@ class TailTimingLoadGate(unittest.TestCase):
             # it went on to the measurement (no staged build in this folder, so the step fails there)
             self.assertIn('[load 7.4 at start', log)
 
+    def test_waits_while_another_release_stages(self):
+        """release098: 0.1.86 froze while 0.1.85's tail timings waited; every runner refused on release-staging."""
+        import threading, time
+        with tempfile.TemporaryDirectory() as d:
+            out = rendered(d)
+            st = out / 'dry-status'; st.mkdir(exist_ok=True)
+            (st / 'release-staging').write_text('release901 9.0.1 cut 0123abcd\n')
+            threading.Timer(1.5, lambda: (st / 'release-staging').unlink()).start()
+            t = time.time()
+            self.step(out, ['7.4'], {'TAIL_LOAD_WAIT': '30', 'TAIL_STAGING_EVERY': '0.2'})
+            log = (out / 'pipeline.log').read_text()
+            self.assertGreaterEqual(time.time() - t, 1.4)
+            self.assertIn("tail linkpaint chromium: waits for another release's staging (release901", log)
+            self.assertLess(log.index('waits for another'), log.index('load gate 1-min 7.4 < 8'))
+
+    def test_own_staging_does_not_wait(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = rendered(d)
+            st = out / 'dry-status'; st.mkdir(exist_ok=True)
+            (st / 'release-staging').write_text('release900 9.0.0 cut 0123abcd\n')
+            self.step(out, ['7.4'], {'TAIL_LOAD_WAIT': '30', 'TAIL_STAGING_EVERY': '0.2'})
+            self.assertNotIn('waits for another', (out / 'pipeline.log').read_text())
+
     def test_prelive_steps_are_not_gated(self):
         with tempfile.TemporaryDirectory() as d:
             out = rendered(d)

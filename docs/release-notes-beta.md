@@ -1,15 +1,23 @@
-# Airc 0.1.85 public beta
+# Airc 0.1.86 public beta
 
 Airc is an Arc-style browser with a native macOS interface on Chromium 156.0.8078.129.
-This update keeps swipes between Spaces and sidebar slides smooth, and full screen always lets you back out. It
-includes everything from 0.1.84. The release manifest records the exact build, source and checksums.
+This update makes full screen with the Safari engine close cleanly, so the page and your keys come straight back. It
+includes everything from 0.1.85. The release manifest records the exact build, source and checksums.
 
 - **Mac:** Apple silicon only, macOS 14 or later. Tested on macOS 26.
 - **Installing:** open the signed, notarized DMG and drag Airc to Applications.
 - **Updates:** Stable checks automatically. Choose Nightly in Settings → General to try newer builds.
   Switching back never downgrades your data.
 
-## New since 0.1.84
+## New since 0.1.85
+
+- **Full screen closes cleanly with the Safari engine.** With the Safari engine, leaving a video or other page
+  element's full screen (Esc, the page's own button, switching tabs or ⌘T) sometimes left an empty full-screen window
+  up in front of the browser window, and it kept the keyboard, so what you typed went nowhere. Airc now puts that
+  window away as soon as the page is back, and gives the keyboard back to the browser window. After ⌘T from full
+  screen, the Command Bar also keeps what you type while macOS finishes leaving full screen.
+
+## Included from 0.1.85
 
 - **Swipes and slides stay smooth.** Swiping between Spaces, showing or hiding the sidebar (⌘S) and revealing a
   hidden sidebar from the window's edge now drop far fewer frames: on the test Mac, late frames in the ⌘S and
@@ -1233,3 +1241,5 @@ Source: `2b384ebf5878b64c8ace8d024441f2a5dc0e83b9`. Build: `202612061441`. Chann
 Source: `fe48b4fa952c59184286d5d665b50cd3487197f8`. Build: `202612062344`. Channel: stable. Engine: official.
 
 Source: `01cd042441800671899b5892750a2f0da2c50569`. Build: `202612071013`. Channel: stable. Engine: official.
+
+Source: `769e66b51f64d58b0ddd6e01e8aa0dffeca7778c`. Build: `202612071845`. Channel: stable. Engine: official.
