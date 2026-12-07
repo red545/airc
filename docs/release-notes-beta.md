@@ -1,15 +1,26 @@
-# Airc 0.1.84 public beta
+# Airc 0.1.85 public beta
 
 Airc is an Arc-style browser with a native macOS interface on Chromium 156.0.8078.129.
-This update lets you turn extensions on and remove them right from the Extensions list. It includes everything from
-0.1.83. The release manifest records the exact build, source and checksums.
+This update keeps swipes between Spaces and sidebar slides smooth, and full screen always lets you back out. It
+includes everything from 0.1.84. The release manifest records the exact build, source and checksums.
 
 - **Mac:** Apple silicon only, macOS 14 or later. Tested on macOS 26.
 - **Installing:** open the signed, notarized DMG and drag Airc to Applications.
 - **Updates:** Stable checks automatically. Choose Nightly in Settings → General to try newer builds.
   Switching back never downgrades your data.
 
-## New since 0.1.83
+## New since 0.1.84
+
+- **Swipes and slides stay smooth.** Swiping between Spaces, showing or hiding the sidebar (⌘S) and revealing a
+  hidden sidebar from the window's edge now drop far fewer frames: on the test Mac, late frames in the ⌘S and
+  edge-reveal checks fell from 26–47 per run to 7–15. When you let go of a swipe, it now carries on from where your
+  fingers left it instead of jumping ahead a frame, and the moving parts land on whole pixels, so text stays crisp
+  while it moves.
+- **Leaving full screen right after entering it works.** If you left full screen (View › Exit Full Screen, the green
+  button, ⌃⌘F or Esc) while macOS was still animating into it, the request was dropped and the window stayed in full
+  screen. Airc now holds that request and carries it out as soon as the animation ends, with both engines.
+
+## Included from 0.1.84
 
 - **Turn extensions on or off, and remove them, right from the list.** With the Chromium engine, Turn On and Remove…
   in the Extensions list (⌘E, or the puzzle button) now work in place, like Turn Off already did, instead of sending
@@ -1220,3 +1231,5 @@ Source: `26f78203fe4d5a71557963f8569c11e7b9311b26`. Build: `202612060438`. Chann
 Source: `2b384ebf5878b64c8ace8d024441f2a5dc0e83b9`. Build: `202612061441`. Channel: stable. Engine: official.
 
 Source: `fe48b4fa952c59184286d5d665b50cd3487197f8`. Build: `202612062344`. Channel: stable. Engine: official.
+
+Source: `01cd042441800671899b5892750a2f0da2c50569`. Build: `202612071013`. Channel: stable. Engine: official.

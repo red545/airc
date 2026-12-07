@@ -1132,5 +1132,17 @@
     "detail": "Quitting with the Chromium engine while your Mac is busy, for example during a large build, now finishes in a few seconds far more often, with everything you had open kept.",
     "action": "none",
     "image": null
+  },
+  "Swipes and slides stay smooth": {
+    "title": "Smoother swipes and slides",
+    "detail": "Swiping between Spaces, ⌘S and revealing the sidebar from the window's edge drop far fewer frames, and a swipe you let go of carries on smoothly instead of jumping ahead.",
+    "action": "none",
+    "image": null
+  },
+  "Leaving full screen right after entering it works": {
+    "title": "Full screen exits reliably",
+    "detail": "Leaving full screen with the green button, ⌃⌘F, Esc or the View menu now works even while the window is still animating into full screen, instead of leaving it stuck there.",
+    "action": "none",
+    "image": null
   }
 }

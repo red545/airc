@@ -2,6 +2,23 @@
   "schema": 1,
   "releases": [
     {
+      "version": "0.1.85",
+      "highlights": [
+        {
+          "title": "Smoother swipes and slides",
+          "lead": "Swipes and slides stay smooth",
+          "detail": "Swiping between Spaces, ⌘S and revealing the sidebar from the window's edge drop far fewer frames, and a swipe you let go of carries on smoothly instead of jumping ahead.",
+          "icon": "hand.draw"
+        },
+        {
+          "title": "Full screen exits reliably",
+          "lead": "Leaving full screen right after entering it works",
+          "detail": "Leaving full screen with the green button, ⌃⌘F, Esc or the View menu now works even while the window is still animating into full screen, instead of leaving it stuck there.",
+          "icon": "arrow.down.right.and.arrow.up.left"
+        }
+      ]
+    },
+    {
       "version": "0.1.84",
       "highlights": [
         {
