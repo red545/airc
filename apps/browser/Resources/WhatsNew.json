@@ -2,6 +2,23 @@
   "schema": 1,
   "releases": [
     {
+      "version": "0.1.84",
+      "highlights": [
+        {
+          "title": "Manage extensions in place",
+          "lead": "Turn extensions on or off, and remove them, right from the list",
+          "detail": "In the Extensions list (⌘E or the puzzle button), Turn On and Remove… now work right there, like Turn Off. Remove asks first and only affects the current profile; Settings… opens the extension's options.",
+          "icon": "puzzlepiece.extension"
+        },
+        {
+          "title": "Quicker quits under load",
+          "lead": "Quits on a busy Mac are quicker still",
+          "detail": "Quitting with the Chromium engine while your Mac is busy, for example during a large build, now finishes in a few seconds far more often, with everything you had open kept.",
+          "icon": "power"
+        }
+      ]
+    },
+    {
       "version": "0.1.83",
       "highlights": [
         {

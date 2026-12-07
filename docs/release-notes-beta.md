@@ -1,15 +1,27 @@
-# Airc 0.1.83 public beta
+# Airc 0.1.84 public beta
 
 Airc is an Arc-style browser with a native macOS interface on Chromium 156.0.8078.129.
-This update makes quitting quick even when your Mac is busy. It includes everything from 0.1.82. The release manifest
-records the exact build, source and checksums.
+This update lets you turn extensions on and remove them right from the Extensions list. It includes everything from
+0.1.83. The release manifest records the exact build, source and checksums.
 
 - **Mac:** Apple silicon only, macOS 14 or later. Tested on macOS 26.
 - **Installing:** open the signed, notarized DMG and drag Airc to Applications.
 - **Updates:** Stable checks automatically. Choose Nightly in Settings → General to try newer builds.
   Switching back never downgrades your data.
 
-## New since 0.1.82
+## New since 0.1.83
+
+- **Turn extensions on or off, and remove them, right from the list.** With the Chromium engine, Turn On and Remove…
+  in the Extensions list (⌘E, or the puzzle button) now work in place, like Turn Off already did, instead of sending
+  you to chrome://extensions. Remove… asks first, then deletes the extension and its data from the current profile
+  only; other profiles keep their copy. An extension's Settings… opens its own options page in a new tab (or its
+  details on chrome://extensions when it has none). The Command Bar finds Turn On and Settings… too.
+- **Quits on a busy Mac are quicker still.** When you quit with the Chromium engine, Chromium's background work now
+  also runs at a higher priority, so quitting while the Mac is under heavy load rarely takes more than a few seconds.
+  On a loaded test Mac, 1 of 24 quits took longer than 3 seconds (5 of 24 before this change), none hit Chromium's 10
+  second limit, and nothing you had open or saved was lost.
+
+## Included from 0.1.83
 
 - **Airc quits quickly even when your Mac is busy.** With the Chromium engine, quitting while the Mac was under heavy
   load (a large build, lots of disk writes) could take up to 10 seconds, until Chromium's own watchdog cut it short.
@@ -1206,3 +1218,5 @@ Source: `f6bf63fb9e44181b446a6b7c38dd1a3a42a87a56`. Build: `202612060001`. Chann
 Source: `26f78203fe4d5a71557963f8569c11e7b9311b26`. Build: `202612060438`. Channel: stable. Engine: official.
 
 Source: `2b384ebf5878b64c8ace8d024441f2a5dc0e83b9`. Build: `202612061441`. Channel: stable. Engine: official.
+
+Source: `fe48b4fa952c59184286d5d665b50cd3487197f8`. Build: `202612062344`. Channel: stable. Engine: official.
