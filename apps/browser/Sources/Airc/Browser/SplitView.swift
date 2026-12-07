@@ -339,11 +339,30 @@ enum DragMarginHold {
                 heldCount += 1
                 return
             }
+            // motionc: while the window's own motion runs (a Space slide, a swipe, ⌘S, the reveal), sent once it ends.
+            if WindowMotion.holdsMargins, WindowMotion.isMoving(w) {
+                motionHeldCount += 1
+                if pending.insert(id).inserted {
+                    WindowMotion.whenStill(w) { [weak w] in
+                        guard let w, held[ObjectIdentifier(w)] == nil, pending.remove(ObjectIdentifier(w)) != nil else { return }
+                        motionReleasedCount += 1
+                        original?(w, selector)
+                    }
+                }
+                return
+            }
             original?(w, selector)
         }
         original = unsafeBitCast(method_setImplementation(m, imp_implementationWithBlock(block)), to: Reset.self)
         return true
     }()
+
+    /// Hooks AppKit's reset now (WindowMotion's hold needs it from the first motion, not only after a divider drag).
+    static func install() { _ = installed }
+
+    /// Checks only: resets held back during window motion, and sent once it ended, since launch.
+    nonisolated(unsafe) static var motionHeldCount = 0
+    nonisolated(unsafe) static var motionReleasedCount = 0
 
     static func begin(_ window: NSWindow?) {
         guard let window, installed else { return }

@@ -14,6 +14,8 @@ final class SidebarRevealController {
     private(set) var isRevealed = false
     /// WIN-8: out and done sliding in; the traffic lights show on it then (WindowController.positionTrafficLights).
     private(set) var isAtRest = false
+    /// Sliding in or away now (WindowMotion: the window's drag regions wait for it).
+    var isMoving: Bool { isRevealed && !isAtRest }
     private var pending: DispatchWorkItem?
     private var monitor: Any?
     private var offset: CGFloat = 0   // 0 = shown, 1 = off to the side it comes from
@@ -99,7 +101,7 @@ final class SidebarRevealController {
         edge.frame = c.mirroredForSidebar(NSRect(x: 0, y: top, width: DesignGaps.revealEdge, height: max(0, b.height - top)))
         edge.isHidden = !(c.sidebarHidden && c.sidebarFraction <= 0.001)
         let w = c.sidebarWidth
-        let x = AircMetrics.Sidebar.floatingInset - (w + AircMetrics.Sidebar.floatingInset + 4) * offset
+        let x = PixelSnap.round(AircMetrics.Sidebar.floatingInset - (w + AircMetrics.Sidebar.floatingInset + 4) * offset, in: c.root)
         floating.frame = c.mirroredForSidebar(NSRect(x: x, y: top + AircMetrics.Sidebar.floatingInset, width: w,
                                                      height: max(0, b.height - top - 2 * AircMetrics.Sidebar.floatingInset)))
         floatingBackground.frame = floating.bounds

@@ -271,6 +271,12 @@ final class WindowController: NSObject, NSWindowDelegate {
         sidebarOnRight = store.windowState.sidebarOnRight
         super.init()
         engineWindow.delegate = self
+        // motionc: the window's drag regions wait for its own motion to end (WindowMotion).
+        WindowMotion.register(engineWindow.window) { [weak self] in
+            guard let self else { return false }
+            return self.animator.isRunning("sidebar") || self.sidebar.pager.isTrackingOrSettling
+                || self.revealController?.isMoving == true
+        }
         // Picture in picture's Back to Tab and Little Arc's mini player: once for the app, to the window with the page.
         app?.installWindowHooksOnce()
         if let app { app.windowSession.openCount += 1; multiWindow.openedAt = app.windowSession.openCount }
@@ -357,13 +363,13 @@ final class WindowController: NSObject, NSWindowDelegate {
         // WIN-3: in full screen nothing sits behind a notch (FullScreenController.topSafeInset; 0 everywhere else).
         let top = fullScreen.topSafeInset
         if revealController?.isRevealed != true {
-            sidebar.frame = mirroredForSidebar(NSRect(x: -s * (1 - f), y: top, width: s, height: max(0, b.height - top)))
+            sidebar.frame = mirroredForSidebar(NSRect(x: PixelSnap.round(-s * (1 - f), in: root), y: top, width: s, height: max(0, b.height - top)))
         }
         let i = AircMetrics.Window.cardInset
         // The Library slides in from the left at 417 pt and pushes the card (Arc ref §5).
         let lw = AircMetrics.Library.width
         let docked = i + (s - i) * f
-        let x = docked + max(0, lw - docked) * libraryFraction
+        let x = PixelSnap.round(docked + max(0, lw - docked) * libraryFraction, in: root)
         library?.frame = mirroredForSidebar(NSRect(x: -lw * (1 - libraryFraction), y: top, width: lw, height: max(0, b.height - top)))
         // Fully out, it doesn't draw at all (its controls poked out at the window's edge otherwise).
         library?.isHidden = libraryFraction <= 0.001

@@ -25,7 +25,9 @@ import QuartzCore
 /// - haptics only at thresholds: none for any of the above (Arc has none for Space swipes, §3.3), exactly one per
 ///   crossing of the pull-to-create detent, none for jitter inside its 3 pt hysteresis;
 /// - Reduce Motion: the floating reveal, a key slide, a released swipe and ⌘S don't move, they change at once.
-/// Frame timing (late frames, gaps over 1.5 refresh intervals) is measured for every case and reported, not asserted.
+/// Frame timing (late frames, gaps over 1.5 refresh intervals) is measured for every case and reported, not asserted;
+/// a case whose turn or release lines fail with a late frame among the frames they judge is set up and measured again,
+/// up to 4 times (motionc: such a frame averages the motion over two or three intervals, so it can't show the bend).
 /// Results go to `gesturefeel.json` and the log. `AIRC_GESTURE_BASELINE=1` runs the same cases with the fixes off
 /// (MotionBaseline), for before/after numbers from one binary. Synthetic Spaces and rows only.
 extension SnapshotRunner {
@@ -37,7 +39,11 @@ extension SnapshotRunner {
         var cases: [[String: Any]] = []
         var spaces: [String] = []
         let tag = "gesturefeel \(engine)\(MotionBaseline.on ? " (baseline)" : "")"
-        func ok(_ pass: Bool, _ what: String) { check(pass, "\(tag): " + what) }
+        /// A case's results while it may still be measured again (`program`'s attempts); nil: reported at once.
+        var held: [(Bool, String)]?
+        func ok(_ pass: Bool, _ what: String) {
+            if held != nil { held?.append((pass, what)) } else { check(pass, "\(tag): " + what) }
+        }
         var pager: SpacePagerView { c.sidebar.pager }
 
         // MARK: Programs
@@ -45,60 +51,122 @@ extension SnapshotRunner {
         /// One case: `frames` run one per display frame (a frame returning false runs again next frame: a wait), each
         /// followed by a sample of `read` (what that frame's commit shows), then `tail` seconds more. `verify` gets the
         /// trace.
+        ///
+        /// motionc: lines that judge the motion from one or two frames (a turn, a lift) can't tell a bend from a frame
+        /// the display never got: a late frame there (a gap over 1.5 refresh intervals) averages the motion over two or
+        /// three intervals, and a spring turning round passes its apex unseen. `window` names the frame gaps those lines
+        /// measure (gap i: samples i − 1 → i). When a line failed and a gap in the window was late, the case is set up
+        /// again (`again`, the setup that ran before it, synchronously) and measured again, up to `attempts` times;
+        /// late frames stay measured and reported for every attempt (frame timing isn't asserted here). A line that
+        /// fails with its frames on time, or with a late frame there on every attempt, is reported as it is.
         func program(_ name: String, read: @escaping (CFTimeInterval) -> Double, frames: [GestureFeelFrame], tail: Double = 0.6,
+                     window: ((GestureFeelTrace) -> ClosedRange<Int>?)? = nil, again: (() -> Void)? = nil, attempts: Int = 4,
                      verify: @escaping (GestureFeelTrace) -> [String: Any]) {
             step { [self] done in
-                guard clock.isTicking else {
-                    note("FAIL-ENV \(tag): \(name): no display frames (display asleep, window off screen or covered)")
-                    return done()
-                }
-                let trace = GestureFeelTrace()
-                let tapsBefore = haptics.total + pager.detentHaptics
-                var i = 0
-                var finishedAt: CFTimeInterval?
-                let deadline = CACurrentMediaTime() + 4
-                let envBefore = framesEnvironmentProblem()
-                // Each frame: the display link marks it, then once every display-link callback of that frame has run
-                // (the app's animators included, in whatever order), a run-loop observer just before Core Animation's
-                // commit runs the frame's action and samples what that commit will put on screen.
-                var frameTime: CFTimeInterval?
-                var running = true
-                var observer: CFRunLoopObserver?
-                clock.everyFrame { t in frameTime = t; return running }
-                observer = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, 1_000_000) { [self] _, _ in
-                    guard running, let t = frameTime else { return }
-                    frameTime = nil
-                    if i < frames.count {
-                        if frames[i](trace) { i += 1 }
-                        if i == frames.count { finishedAt = t }
+                var attempt = 1
+                var redone: [[String: Any]] = []
+                func measure() {
+                    guard clock.isTicking else {
+                        note("FAIL-ENV \(tag): \(name): no display frames (display asleep, window off screen or covered)")
+                        return done()
                     }
-                    trace.t.append(t)
-                    // Read for the time this frame's commit is shown (the next vsync).
-                    trace.x.append(read(t + (clock.interval ?? 1.0 / 120)))
-                    let end = finishedAt.map { t >= $0 + tail } ?? (t > deadline)
-                    if end {
+                    let trace = GestureFeelTrace()
+                    let tapsBefore = haptics.total + pager.detentHaptics
+                    var i = 0
+                    var finishedAt: CFTimeInterval?
+                    let deadline = CACurrentMediaTime() + 4
+                    let envBefore = framesEnvironmentProblem()
+                    // Each frame: the display link marks it, then once every display-link callback of that frame has run
+                    // (the app's animators included, in whatever order), a run-loop observer just before Core Animation's
+                    // commit runs the frame's action and samples what that commit will put on screen.
+                    var frameTime: CFTimeInterval?
+                    var running = true
+                    var observer: CFRunLoopObserver?
+                    let profile = GestureFeelProfile.on ? GestureFeelProfile() : nil
+                    profile?.start()
+                    if GestureFeelProfile.samplesStacks { MainThreadSampler.shared.start() }
+                    clock.everyFrame { t in frameTime = t; profile?.link(t); return running }
+                    observer = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, 1_000_000) { [self] _, _ in
+                        guard running, let t = frameTime else { return }
+                        frameTime = nil
+                        let pre = CACurrentMediaTime()
+                        if i < frames.count {
+                            if frames[i](trace) { i += 1 }
+                            if i == frames.count { finishedAt = t }
+                        }
+                        let acted = CACurrentMediaTime()
+                        trace.t.append(t)
+                        // Read for the time this frame's commit is shown (the next vsync).
+                        trace.x.append(read(t + (clock.interval ?? 1.0 / 120)))
+                        trace.began.append(pre)
+                        trace.ended.append(CACurrentMediaTime())
+                        profile?.sampled(t: t, pre: pre, acted: acted, read: trace.ended.last ?? acted)
+                        let end = finishedAt.map { t >= $0 + tail } ?? (t > deadline)
+                        guard end else { return }
                         running = false
                         if let observer { CFRunLoopRemoveObserver(CFRunLoopGetMain(), observer, .commonModes) }
+                        profile?.stop()
                         trace.haptics = haptics.total + pager.detentHaptics - tapsBefore
                         trace.environment = envBefore ?? framesEnvironmentProblem()
                         trace.timedOut = finishedAt == nil
+                        let interval = clock.interval ?? 1.0 / 120
+                        held = []
                         var entry = verify(trace)
+                        if trace.timedOut { ok(false, "\(name): the program didn't finish in 4 s") }
+                        let results = held ?? []
+                        held = nil
+                        let late = window?(trace).flatMap { trace.lateGap(in: $0, interval: interval) }
                         entry["case"] = name
-                        entry["late_frames"] = trace.lateFrames(interval: clock.interval ?? 1.0 / 120)
+                        entry["late_frames"] = trace.lateFrames(interval: interval)
+                        entry["overrun_frames"] = (1..<max(1, trace.t.count)).filter { trace.isLate($0, interval: interval) }.count
                         entry["frames"] = trace.x.count
                         entry["haptics"] = trace.haptics
                         // The raw samples (ms from the first vsync, value), for plots and the report.
                         entry["samples"] = zip(trace.t, trace.x).map { [FrameStats.round2(($0.0 - (trace.t.first ?? 0)) * 1000), ($0.1 * 10000).rounded() / 10000] }
                         entry["marks"] = trace.marks
                         entry["environment"] = trace.environment ?? NSNull()
-                        if trace.timedOut { ok(false, "\(name): the program didn't finish in 4 s") }
+                        if let late { entry["late_in_window"] = ["gap": late.index, "ms": FrameStats.round2(late.ms)] }
+                        if let profile { entry["profile"] = profile.json(origin: trace.t.first ?? 0) }
+                        // The case's first vsync on CACurrentMediaTime's clock (ms), to line up the sampler's stacks.
+                        if profile != nil { entry["t0_ms"] = (trace.t.first ?? 0) * 1000 }
+                        let failed = results.filter { !$0.0 }.map { $0.1 }
+                        if !failed.isEmpty, let late, !trace.timedOut, attempt < attempts, let again {
+                            entry["failed"] = failed
+                            redone.append(entry)
+                            note(String(format: "gesturefeel: %@: frame %d of the frames it measures was late (%.1f ms, %.1f intervals), "
+                                        + "measured again (attempt %d of %d; was: %@)", name, late.index, late.ms,
+                                        late.ms / 1000 / interval, attempt + 1, attempts, failed.joined(separator: "; ")))
+                            attempt += 1
+                            again()
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { measure() }
+                            return
+                        }
+                        for (pass, what) in results {
+                            let lateNote = !pass && late != nil
+                                ? String(format: " (a late frame in the frames it measures on all %d attempts)", attempt) : ""
+                            check(pass, "\(tag): " + what + lateNote)
+                        }
+                        entry["attempts"] = attempt
+                        if !redone.isEmpty { entry["redone"] = redone.map { $0.filter { $0.key != "profile" } } }
                         cases.append(entry)
-                        note("gesturefeel: \(name) " + GestureFeelTrace.describe(entry))
+                        note("gesturefeel: \(name) " + GestureFeelTrace.describe(entry.filter { $0.key != "redone" }))
                         DispatchQueue.main.async { done() }
                     }
+                    if let observer { CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes) }
                 }
-                if let observer { CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes) }
+                measure()
             }
+        }
+
+        /// The speed a released swipe's settle spring has over the frame after the lift (samples k → k + 1, units per
+        /// second), started where the finger last drew the pages (sample k − 1) at `velocity`, toward `target`; the lift
+        /// frame (k) shows it one frame on (the settle's lead).
+        func settleSpeed(trace tr: GestureFeelTrace, at k: Int, target: Double, velocity: Double) -> Double {
+            guard k >= 1, k + 1 < tr.x.count else { return velocity }
+            let s = Spring(AircSpring.settle)
+            let e1 = tr.t[k] - tr.t[k - 1], e2 = e1 + (tr.t[k + 1] - tr.t[k])
+            let x0 = tr.x[k - 1] - target
+            return (s.state(at: e2, x0: x0, v0: velocity).x - s.state(at: e1, x0: x0, v0: velocity).x) / max(e2 - e1, 1e-4)
         }
 
         func idle(_ n: Int) -> [GestureFeelFrame] { Array(repeating: { _ in true }, count: n) }
@@ -131,18 +199,23 @@ extension SnapshotRunner {
             Array(repeating: { [self] in dx(pager.pageWidth) }, count: n)
         }
         /// Back to Space `i` at rest, sidebar docked, nothing revealed, Reduce Motion off.
+        func resetNow(_ i: Int = 0) {
+            MainActor.assumeIsolated { AircMotion.reduceMotionOverride = nil }
+            if c.revealController?.isRevealed == true { c.revealController?.dock() }
+            c.animator.cancel("sidebar")
+            c.sidebarHidden = false
+            c.sidebarFraction = 1
+            c.layoutRoot()
+            c.switchToSpace(spaces[i], animated: false)
+            c.root.layoutSubtreeIfNeeded()
+        }
         func reset(_ i: Int = 0) {
-            run { [self] in
-                MainActor.assumeIsolated { AircMotion.reduceMotionOverride = nil }
-                if c.revealController?.isRevealed == true { c.revealController?.dock() }
-                c.animator.cancel("sidebar")
-                c.sidebarHidden = false
-                c.sidebarFraction = 1
-                c.layoutRoot()
-                c.switchToSpace(spaces[i], animated: false)
-                c.root.layoutSubtreeIfNeeded()
-            }
+            run { resetNow(i) }
             wait(0.35)
+        }
+        /// The frame gaps around mark `name` that a turn's lines measure (the frame before it, the action's, the next).
+        func around(_ name: String) -> (GestureFeelTrace) -> ClosedRange<Int>? {
+            { tr in tr.marks[name].map { max(1, $0 - 1)...($0 + 1) } }
         }
         var currentIndex: Int { spaces.firstIndex(of: c.currentSpaceID) ?? -1 }
         /// What the frame shows: the pager solved for the frame's display time (a Core Animation slide's presentation
@@ -192,7 +265,10 @@ extension SnapshotRunner {
             let out = Int((f * 24).rounded())
             // Out at a page per 24 frames, back the same speed for 6 frames, lifted while still moving back.
             program("swipe reversed at \(Int(f * 100)) %", read: position,
-                    frames: swipe(pages(f, frames: out) + pages(0.25, frames: 6, forward: false), mark: "down", liftMark: "lift")) { [self] tr in
+                    frames: swipe(pages(f, frames: out) + pages(0.25, frames: 6, forward: false), mark: "down", liftMark: "lift"),
+                    // The finger's speed back (the settle's start speed) is read from the frames since the reversal.
+                    window: { tr in tr.marks["lift"].map { max(1, tr.marks["reverse"] ?? $0)...($0 + 1) } },
+                    again: { resetNow(0) }) { [self] tr in
                 // The reversal: the first frame that moves back.
                 let reverse = (tr.marks["down"] ?? 0) + out
                 tr.marks["reverse"] = reverse
@@ -208,9 +284,20 @@ extension SnapshotRunner {
                     ok(lift.stepAt >= 0.6 * abs(lift.vBefore),
                        String(format: "swipe reversed at %d %%: no held frame at the lift, the frame drawn then moves on (%.2f → %.2f pages/s)",
                               Int(f * 100), lift.vBefore, lift.stepAt))
-                    ok(abs(lift.vAfter) >= 0.6 * abs(lift.vBefore),
-                       String(format: "swipe reversed at %d %%: no dead stop at release, the settle starts at the finger's speed (%.2f → %.2f pages/s)",
-                              Int(f * 100), lift.vBefore, lift.vAfter))
+                    // motionc: the settle starts at the finger's speed and then follows its spring, which near the
+                    // page it heads for brakes at once (at 30 % it is 0.05 pages away: the spring's own second frame is
+                    // under half the finger's speed). Its second frame is judged against that spring, both ways: not
+                    // stopped (under 0.6 of it) and not skipped ahead (over 1.5 of it, a frame drawn further on than one
+                    // frame later). The spring: from where the finger last drew the pages, at the finger's speed.
+                    let spring = settleSpeed(trace: tr, at: tr.marks["lift"] ?? 0, target: 0, velocity: lift.vBefore)
+                    ok(lift.vAfter * spring > 0 && abs(lift.vAfter) >= 0.6 * abs(spring),
+                       String(format: "swipe reversed at %d %%: no dead stop at release, the settle starts at the finger's speed (%.2f → %.2f pages/s; its spring %.2f)",
+                              Int(f * 100), lift.vBefore, lift.vAfter, spring))
+                    if !MotionBaseline.on {
+                        ok(abs(lift.vAfter) <= 1.5 * abs(spring) + 0.3,
+                           String(format: "swipe reversed at %d %%: no skip after the release, the second frame follows the settle's spring (%.2f pages/s; its spring %.2f)",
+                                  Int(f * 100), lift.vAfter, spring))
+                    }
                 }
                 ok(tr.haptics == 0, "swipe reversed at \(Int(f * 100)) %: no haptic (Arc has none for Space swipes), got \(tr.haptics)")
                 return ["peak": FrameStats.round2(peak), "release": lift?.json ?? [:], "end": tr.x.last ?? -1, "space": currentIndex,
@@ -252,7 +339,8 @@ extension SnapshotRunner {
 
         reset(0)
         program("⌃→ turned round by ⌃← mid-slide", read: position,
-                frames: [act { [self] in c.switchSpace(offset: 1) }] + [until("turn", { positionNow() >= 0.3 }) { [self] in c.switchSpace(offset: -1) }]) { [self] tr in
+                frames: [act { [self] in c.switchSpace(offset: 1) }] + [until("turn", { positionNow() >= 0.3 }) { [self] in c.switchSpace(offset: -1) }],
+                window: around("turn"), again: { resetNow(0) }) { [self] tr in
             let turn = tr.turn(at: "turn")
             ok(turn?.continues == true, String(format: "⌃→ turned round mid-slide bends: still moving on in the next frame (%.2f → %.2f pages/s)",
                                                 turn?.vBefore ?? 0, turn?.vAfter ?? 0))
@@ -269,7 +357,8 @@ extension SnapshotRunner {
         }
         reset(0)
         program("⌃→ twice", read: position,
-                frames: [act { [self] in c.switchSpace(offset: 1) }] + [until("again", { positionNow() >= 0.3 }) { [self] in c.switchSpace(offset: 1) }]) { [self] tr in
+                frames: [act { [self] in c.switchSpace(offset: 1) }] + [until("again", { positionNow() >= 0.3 }) { [self] in c.switchSpace(offset: 1) }],
+                window: around("again"), again: { resetNow(0) }) { [self] tr in
             let turn = tr.turn(at: "again")
             ok((turn?.vAfter ?? 0) >= 0.6 * (turn?.vBefore ?? 1), String(format: "⌃→ twice: no dip at the second press (%.2f → %.2f pages/s)",
                                                                        turn?.vBefore ?? 0, turn?.vAfter ?? 0))
@@ -288,7 +377,8 @@ extension SnapshotRunner {
         }
         reset(0)
         program("⌃→ during a released swipe's settle", read: position,
-                frames: swipe(pages(0.6, frames: 14)) + [until("key", { positionNow() >= 0.75 }) { [self] in c.switchSpace(offset: 1) }]) { [self] tr in
+                frames: swipe(pages(0.6, frames: 14)) + [until("key", { positionNow() >= 0.75 }) { [self] in c.switchSpace(offset: 1) }],
+                window: around("key"), again: { resetNow(0) }) { [self] tr in
             let turn = tr.turn(at: "key")
             ok((turn?.vAfter ?? 0) >= 0.6 * (turn?.vBefore ?? 1), String(format: "⌃→ during a swipe's settle: no dip (%.2f → %.2f pages/s)",
                                                                        turn?.vBefore ?? 0, turn?.vAfter ?? 0))
@@ -300,13 +390,16 @@ extension SnapshotRunner {
         // MARK: ⌘S interrupted, and a Space switch during it
 
         for (name, startHidden) in [("hide turned round by ⌘S", false), ("show turned round by ⌘S", true)] {
-            reset(0)
-            if startHidden {
-                run { [self] in c.sidebarHidden = true; c.sidebarFraction = 0; c.layoutRoot() }
-                wait(0.3)
+            let setUp = { [self] in
+                resetNow(0)
+                if startHidden { c.sidebarHidden = true; c.sidebarFraction = 0; c.layoutRoot() }
             }
+            run { setUp() }
+            wait(0.35)
             let mid: () -> Bool = startHidden ? { fraction(0) >= 0.5 } : { fraction(0) <= 0.5 }
-            program(name, read: fraction, frames: [act { [self] in c.toggleSidebar() }, until("turn", mid) { [self] in c.toggleSidebar() }]) { [self] tr in
+            // From the press: a late first frame can carry the slide past half-way, so the turn comes a frame early.
+            program(name, read: fraction, frames: [act { [self] in c.toggleSidebar() }, until("turn", mid) { [self] in c.toggleSidebar() }],
+                    window: { tr in 1...((tr.marks["turn"] ?? 1) + 1) }, again: setUp) { [self] tr in
                 let turn = tr.turn(at: "turn")
                 let target: Double = startHidden ? 0 : 1
                 ok(turn?.continues == true, String(format: "⌘S %@: bends, still moving on in the next frame (%.2f → %.2f /s)", name, turn?.vBefore ?? 0, turn?.vAfter ?? 0))
@@ -327,21 +420,23 @@ extension SnapshotRunner {
 
         // MARK: The floating sidebar (edge reveal) interrupted
 
+        func hideDockedNow() {
+            c.animator.cancel("sidebar")
+            c.sidebarHidden = true
+            c.sidebarFraction = 0
+            c.store.updateWindowState { $0.sidebarHidden = true }
+            c.layoutRoot()
+            c.revealController?.layout()
+        }
         func hideDocked() {
-            run { [self] in
-                c.animator.cancel("sidebar")
-                c.sidebarHidden = true
-                c.sidebarFraction = 0
-                c.store.updateWindowState { $0.sidebarHidden = true }
-                c.layoutRoot()
-                c.revealController?.layout()
-            }
+            run { hideDockedNow() }
             wait(0.3)
         }
         reset(0)
         hideDocked()
         program("reveal sent away mid-slide", read: revealOffset,
-                frames: [act { [self] in c.revealController?.reveal() }, until("turn", { revealOffset(0) <= 0.5 }) { [self] in c.revealController?.hide() }]) { [self] tr in
+                frames: [act { [self] in c.revealController?.reveal() }, until("turn", { revealOffset(0) <= 0.5 }) { [self] in c.revealController?.hide() }],
+                window: around("turn"), again: { resetNow(0); hideDockedNow() }) { [self] tr in
             let turn = tr.turn(at: "turn")
             ok(turn?.continues == true, String(format: "the reveal sent away mid-slide bends (%.2f → %.2f /s)", turn?.vBefore ?? 0, turn?.vAfter ?? 0))
             let changes = tr.directionChanges(after: tr.marks["turn"] ?? 0)
@@ -360,7 +455,7 @@ extension SnapshotRunner {
                     guard let r = c.revealController else { return }
                     let shown = r.floatingFrame.intersection(c.root.bounds)
                     r.testPointerMoved(to: NSPoint(x: shown.midX, y: shown.midY))
-                }]) { [self] tr in
+                }], window: around("back"), again: { resetNow(0); hideDockedNow() }) { [self] tr in
             let turn = tr.turn(at: "back")
             let r = c.revealController
             let back = r?.isRevealed == true && r?.testConcealing == false && abs(r?.testOffset ?? 1) < 0.003
@@ -431,8 +526,165 @@ extension SnapshotRunner {
             if let data = try? JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys]) {
                 try? data.write(to: dir.appendingPathComponent("gesturefeel.json"))
             }
+            if GestureFeelProfile.samplesStacks { MainThreadSampler.shared.write(to: dir) }
             clock.stop()
         }
+    }
+}
+
+/// `AIRC_GESTURE_PROFILE=1` (motionc): where each frame's main-thread time goes, to tell a late frame's cause apart:
+/// the display link's callback (its wall time against the vsync it's for), the case's action, the read, and the end of
+/// the run-loop pass that commits it (AppKit's layout and display and the Core Animation commit run after the sample,
+/// before the run loop waits); plus every busy stretch of the main thread (woke → about to wait).
+final class GestureFeelProfile {
+    #if AIRC_TESTING
+    static let on = ProcessInfo.processInfo.environment["AIRC_GESTURE_PROFILE"] == "1"
+    #else
+    static let on = false
+    #endif
+    /// With the profile, `AIRC_FRAMES_PROBE=1` also runs P02b's main-thread sampler (FrameScenario.swift) from the first
+    /// case to the end (probe-samples.txt / probe-pcs.txt; set AIRC_FRAMES_PROBE_US for its period).
+    static let samplesStacks = on && FrameProbe.enabled
+    private var wake = CACurrentMediaTime()
+    private var busy: [(Double, Double)] = []
+    private var links: [(vsync: Double, wall: Double)] = []
+    private var frames: [[String: Double]] = []
+    private var open: Int?
+    private var observers: [CFRunLoopObserver] = []
+
+    /// Perf.time sections that ran in each frame (before its sample), "name ms/count, …"; only frames that had any.
+    private var sections: [Int: String] = [:]
+    /// Layers redrawn (CPU-drawn: `-[CALayer display]`) since the previous frame's sample, by their view, per frame.
+    private var redraws: [Int: [String]] = [:]
+    nonisolated(unsafe) private static var displayed: [String] = []
+    nonisolated(unsafe) private static var displayedIDs = Set<ObjectIdentifier>()
+
+    /// Counts every layer redraw from now on (installed once; a no-op when the selectors aren't there).
+    private static let census: Void = {
+        typealias Display = @convention(c) (CALayer, Selector) -> Void
+        let sel = #selector(CALayer.display)
+        var classes: [AnyClass] = [CALayer.self]
+        if let backing = NSClassFromString("NSViewBackingLayer"), let m = class_getInstanceMethod(backing, sel),
+           let base = class_getInstanceMethod(CALayer.self, sel), method_getImplementation(m) != method_getImplementation(base) {
+            classes.append(backing)
+        }
+        for cls in classes {
+            guard let m = class_getInstanceMethod(cls, sel), String(cString: method_getTypeEncoding(m)!) == "v16@0:8" else { continue }
+            let original = unsafeBitCast(method_getImplementation(m), to: Display.self)
+            let block: @convention(block) (CALayer) -> Void = { layer in
+                if GestureFeelProfile.counting, displayedIDs.insert(ObjectIdentifier(layer)).inserted {
+                    var name = layer.delegate.map { String(describing: type(of: $0)) } ?? "layer " + String(describing: type(of: layer))
+                    // A label's text and the app view it sits in (AppKit's simple label draws inside its NSTextField).
+                    var v = layer.delegate as? NSView
+                    var field: NSTextField?, owner: String?
+                    for _ in 0..<8 {
+                        guard let cur = v else { break }
+                        if field == nil, let f = cur as? NSTextField { field = f }
+                        let type = String(reflecting: Swift.type(of: cur))
+                        if owner == nil, type.hasPrefix("Airc.") { owner = String(describing: Swift.type(of: cur)) }
+                        if field != nil, owner != nil { break }
+                        v = cur.superview
+                    }
+                    if let field { name += " \"\(String(field.stringValue.prefix(14)))\"" }
+                    if let owner { name += " in " + owner }
+                    displayed.append(name)
+                }
+                original(layer, sel)
+            }
+            method_setImplementation(m, imp_implementationWithBlock(block))
+        }
+    }()
+    nonisolated(unsafe) private static var counting = false
+    /// Who marked a simple label for display (its stack, a few per case): the first `invalidationLimit`.
+    nonisolated(unsafe) private static var invalidations: [String] = []
+    private static let invalidationLimit = 6
+
+    /// Records the caller of the first few display invalidations of AppKit's simple labels (installed with the census).
+    private static let invalidationTrace: Void = {
+        func note(_ what: String, _ view: AnyObject?) {
+            guard counting, invalidations.count < invalidationLimit,
+                  let v = view, String(describing: type(of: v)).contains("SimpleLabel") else { return }
+            let stack = Thread.callStackSymbols.dropFirst(2).prefix(28).map { line -> String in
+                // "3   AppKit   0x… -[NSView …] + 12" → the symbol and image
+                let parts = line.split(separator: " ", omittingEmptySubsequences: true)
+                return parts.count > 3 ? String(parts[1]) + " " + parts[3...].joined(separator: " ") : line
+            }
+            invalidations.append(what + "\n    " + stack.joined(separator: "\n    "))
+        }
+        typealias ViewRect = @convention(c) (NSView, Selector, NSRect) -> Void
+        let vsel = #selector(NSView.setNeedsDisplay(_:))
+        if let m = class_getInstanceMethod(NSView.self, vsel) {
+            let original = unsafeBitCast(method_getImplementation(m), to: ViewRect.self)
+            let block: @convention(block) (NSView, NSRect) -> Void = { v, r in note("view setNeedsDisplayInRect", v); original(v, vsel, r) }
+            method_setImplementation(m, imp_implementationWithBlock(block))
+        }
+        typealias LayerFn = @convention(c) (CALayer, Selector) -> Void
+        let lsel = #selector(CALayer.setNeedsDisplay as (CALayer) -> () -> Void)
+        if let m = class_getInstanceMethod(CALayer.self, lsel) {
+            let original = unsafeBitCast(method_getImplementation(m), to: LayerFn.self)
+            let block: @convention(block) (CALayer) -> Void = { l in note("layer setNeedsDisplay", l.delegate); original(l, lsel) }
+            method_setImplementation(m, imp_implementationWithBlock(block))
+        }
+    }()
+
+    func start() {
+        Perf.enabled = true
+        Perf.reset()
+        _ = Self.census
+        if ProcessInfo.processInfo.environment["AIRC_GESTURE_INVALIDATIONS"] == "1" { _ = Self.invalidationTrace }
+        Self.invalidations = []
+        Self.counting = true
+        Self.displayed = []
+        Self.displayedIDs = []
+        let w = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.afterWaiting.rawValue, true, -2_000_000) { [weak self] _, _ in
+            self?.wake = CACurrentMediaTime()
+        }
+        // After every other before-waiting observer (Core Animation's commit is at 2,000,000).
+        let s = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, CFIndex(Int32.max)) { [weak self] _, _ in
+            guard let self else { return }
+            let now = CACurrentMediaTime()
+            self.busy.append((self.wake, now))
+            if let k = self.open { self.frames[k]["committed"] = now; self.open = nil }
+        }
+        for o in [w, s].compactMap({ $0 }) { CFRunLoopAddObserver(CFRunLoopGetMain(), o, .commonModes); observers.append(o) }
+    }
+
+    func stop() {
+        Self.counting = false
+        Perf.enabled = false
+        Perf.reset()
+        for o in observers { CFRunLoopRemoveObserver(CFRunLoopGetMain(), o, .commonModes) }
+        observers = []
+    }
+
+    func link(_ vsync: CFTimeInterval) { links.append((vsync, CACurrentMediaTime())) }
+
+    func sampled(t: CFTimeInterval, pre: CFTimeInterval, acted: CFTimeInterval, read: CFTimeInterval) {
+        frames.append(["t": t, "link": links.last(where: { $0.vsync == t })?.wall ?? t, "pre": pre, "acted": acted, "read": read])
+        open = frames.count - 1
+        let s = Perf.reportTotals()
+        if !s.isEmpty { sections[frames.count - 1] = s }
+        Perf.reset()
+        // This frame's commit runs after the sample: its redraws are counted into the next frame's list, so read
+        // "redraws[k]" as what the commit of frame k − 1 drew.
+        if !Self.displayed.isEmpty { redraws[frames.count - 1] = Self.displayed }
+        Self.displayed = []
+        Self.displayedIDs = []
+    }
+
+    /// Times in ms from `origin` (the case's first vsync).
+    func json(origin: Double) -> [String: Any] {
+        func ms(_ v: Double) -> Double { ((v - origin) * 1000 * 100).rounded() / 100 }
+        let lo = (frames.first?["t"] ?? origin) - 0.05
+        return [
+            "frames": frames.map { f in f.mapValues(ms) },
+            "busy": busy.filter { $0.1 >= lo }.map { [ms($0.0), ms($0.1)] },
+            "links": links.filter { $0.vsync >= lo }.map { [ms($0.vsync), ms($0.wall)] },
+            // Perf.time sections per frame (index → "name ms/count, …").
+            "sections": Dictionary(uniqueKeysWithValues: sections.map { (String($0.key), $0.value) }),
+            "redraws": Dictionary(uniqueKeysWithValues: redraws.map { (String($0.key), $0.value) }),
+            "invalidations": Self.invalidations,
+        ]
     }
 }
 
@@ -445,6 +697,9 @@ typealias GestureFeelDelta = () -> CGFloat
 final class GestureFeelTrace {
     var t: [Double] = []
     var x: [Double] = []
+    /// When each frame's sample began (its action ran from then) and ended (after its read), media time.
+    var began: [Double] = []
+    var ended: [Double] = []
     /// Mark → the index of the sample taken in the frame whose action set it (its effect shows from the next sample).
     var marks: [String: Int] = [:]
     var haptics = 0
@@ -514,6 +769,29 @@ final class GestureFeelTrace {
         for i in k..<x.count where abs(x[i] - target) > tolerance { lastOutside = i }
         guard lastOutside + 1 < x.count else { return nil }
         return t[lastOutside + 1] - t[k]
+    }
+
+    /// Gap i (samples i − 1 → i) didn't show one frame's motion on time: the vsyncs are over 1.5 intervals apart, or
+    /// frame i − 1's own work (its action, a commit made in it) ran past the next vsync, or frame i's sample came over
+    /// half an interval after its vsync (the main thread was busy across it). The last two keep the vsync times regular
+    /// (the display link still calls back for that vsync, late), but that frame's commit missed it: the display showed
+    /// the frame before for one more vsync, and the animators' own callbacks may not have run yet when it is sampled.
+    func isLate(_ i: Int, interval: Double) -> Bool {
+        guard i >= 1, i < t.count else { return false }
+        if t[i] - t[i - 1] > interval * 1.5 { return true }
+        if i - 1 < ended.count, ended[i - 1] - t[i - 1] > interval { return true }
+        if i < began.count, began[i] - t[i] > interval * 0.5 { return true }
+        return false
+    }
+
+    /// The worst late gap among gaps `range` (`isLate`), by how long its frame took (ms), or nil when all were on time.
+    func lateGap(in range: ClosedRange<Int>, interval: Double) -> (index: Int, ms: Double)? {
+        var worst: (index: Int, ms: Double)?
+        for i in range where isLate(i, interval: interval) {
+            let ms = max(t[i] - t[i - 1], i - 1 < ended.count ? ended[i - 1] - t[i - 1] : 0, i < began.count ? began[i] - t[i - 1] : 0) * 1000
+            if ms > (worst?.ms ?? 0) { worst = (i, ms) }
+        }
+        return worst
     }
 
     /// Frames the main thread missed: gaps between samples over 1.5 intervals, in whole frames.

@@ -31,7 +31,10 @@ final class FrameAnimator: NSObject {
 
     private final class Animation {
         let tick: (Double) -> Bool   // elapsed seconds → keep running?
-        let start: CFTimeInterval
+        var start: CFTimeInterval
+        /// An animation that drew its first frame at once while the display link was idle: the elapsed time that frame
+        /// showed and when it was drawn, until the link's first frame sets `start` from a real vsync (`frame(_:)`).
+        var anchor: (elapsed: Double, drawnAt: CFTimeInterval)?
         let completion: (() -> Void)?
         /// The velocity (units per second) of the value handed to `update` at an elapsed time, for an animation that
         /// replaces this one to carry on from (Q03: an interrupted spring keeps its speed, it never restarts from rest).
@@ -59,12 +62,31 @@ final class FrameAnimator: NSObject {
 
     private func run(_ key: String, immediate: Bool, lead: Double = 0, tick: @escaping (Double) -> Bool,
                      velocityAt: ((Double) -> Double)?, completion: (() -> Void)?) {
+        let idle = link == nil || link?.isPaused == true
         let shown = startTime(replacing: animations[key] != nil)
-        animations[key] = Animation(tick: tick, velocityAt: velocityAt, completion: completion, start: shown - max(0, lead))
+        let a = Animation(tick: tick, velocityAt: velocityAt, completion: completion, start: shown - max(0, lead))
+        animations[key] = a
         ensureLink()
         // The first frame now, for the frame it will be shown in (gestures: no frame waits for the display link).
-        if immediate { step(now: MotionBaseline.on ? CACurrentMediaTime() : max(shown, CACurrentMediaTime())) }
+        if immediate {
+            step(now: MotionBaseline.on ? CACurrentMediaTime() : max(shown, CACurrentMediaTime()))
+            // motionc: with the link idle (a finger tracked the pages, nothing animated), `shown` is a guess from the
+            // last vsync this animator saw, maybe seconds ago, and was up to a frame off: the link's first frame then
+            // drew the animation up to a frame further on than one frame later, a skip right after a swipe's release.
+            // That frame now sets the clock so it shows exactly the frames that passed after this one.
+            if idle, Self.anchorsFirstFrame, animations[key] === a { a.anchor = (a.elapsed, CACurrentMediaTime()) }
+        }
     }
+
+    /// Test builds can keep the first frame's guessed clock (`AIRC_MOTIONC_ANCHOR=0`), to compare in one binary.
+    static let anchorsFirstFrame: Bool = {
+        if MotionBaseline.on { return false }
+        #if AIRC_TESTING
+        return ProcessInfo.processInfo.environment["AIRC_MOTIONC_ANCHOR"] != "0"
+        #else
+        return true
+        #endif
+    }()
 
     func cancel(_ key: String) { animations[key] = nil }
     /// The display's frame interval as this animator last saw it (1/120 s on ProMotion).
@@ -164,6 +186,14 @@ final class FrameAnimator: NSObject {
         let interval = link.targetTimestamp - link.timestamp
         if interval > 0.001, interval < 0.05 { frameInterval = interval }
         lastTarget = link.targetTimestamp
+        // A first frame drawn at once is shown at the vsync after it was drawn; this frame is `n` vsyncs after that one
+        // (1, or more after a late frame; 0 if it is for that same vsync), so it shows the animation `n` frames on.
+        for a in animations.values {
+            guard let first = a.anchor else { continue }
+            a.anchor = nil
+            let n = max(0, ((link.targetTimestamp - first.drawnAt) / frameInterval).rounded(.down))
+            a.start = link.targetTimestamp - first.elapsed - n * frameInterval
+        }
         step(now: link.targetTimestamp)
     }
 

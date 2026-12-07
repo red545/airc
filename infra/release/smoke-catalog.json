@@ -118,8 +118,8 @@
    "script": "gesturefeel",
    "mode": "bg",
    "engines": {
-    "chromium": 62,
-    "webkit": 62
+    "chromium": 66,
+    "webkit": 66
    },
    "limit": 330,
    "seconds": {

@@ -234,7 +234,7 @@ final class SpacePagerView: NSView {
         position = p
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        strip.setFrameOrigin(NSPoint(x: -CGFloat(p) * pageWidth, y: 0))
+        strip.setFrameOrigin(NSPoint(x: PixelSnap.round(-CGFloat(p) * pageWidth, in: self), y: 0))
         updateAttachedPages()
         CATransaction.commit()
         controller?.pagerDidMove(to: p)
@@ -322,6 +322,15 @@ final class SpacePagerView: NSView {
     private static let waitsForStillness: Bool = {
         #if AIRC_TESTING
         return ProcessInfo.processInfo.environment["AIRC_SWIPE_BASELINE"] != "1"
+        #else
+        return true
+        #endif
+    }()
+
+    /// Test builds can stamp a finger's moves after they were drawn, as before (`AIRC_MOTIONC_STAMP=0`, motionc).
+    private static let stampsWhenHandled: Bool = {
+        #if AIRC_TESTING
+        return ProcessInfo.processInfo.environment["AIRC_MOTIONC_STAMP"] != "0"
         #else
         return true
         #endif
@@ -510,12 +519,16 @@ final class SpacePagerView: NSView {
             return
         }
         if phase == .changed || phase == .began {
+            // motionc: the move's time is when it was handled, not after it was drawn. Drawing it can take several ms
+            // (the frame's commit runs inside `apply`); stamped after that, the last move and the lift looked under a
+            // third of a frame apart, the release took them for one frame (no lead) and the lift frame stood still.
+            let handled = CACurrentMediaTime()
             rawPosition -= Double(dx) / Double(pageWidth) * SwipePaging.trackingRatio
             // Never more than one page away from where the swipe started.
             rawPosition = min(max(rawPosition, Double(startPage) - 1), Double(startPage) + 1)
             apply(displayed(rawPosition))
             updatePullIndicators()
-            samples.append((CACurrentMediaTime(), rawPosition))
+            samples.append((Self.stampsWhenHandled ? handled : CACurrentMediaTime(), rawPosition))
             if samples.count > 8 { samples.removeFirst(samples.count - 8) }
         }
         if phase == .ended || phase == .cancelled {
