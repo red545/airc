@@ -225,7 +225,9 @@ final class SpacePagerView: NSView {
         super.layout()
         // Attached pages follow the sidebar's size every pass; detached ones when they come back (`attach`).
         for (i, p) in pages.enumerated() where p.superview === strip { p.frame = pageFrame(i) }
-        strip.frame = NSRect(x: 0, y: 0, width: pageWidth * CGFloat(max(pages.count, 1)), height: bounds.height)
+        // swipelabels: the strip keeps its origin here (`apply` places it): setting x 0 and back moved every view in it.
+        let x = Self.movesStripLayer ? strip.frame.minX : 0
+        strip.frame = NSRect(x: x, y: 0, width: pageWidth * CGFloat(max(pages.count, 1)), height: bounds.height)
         apply(position)
     }
 
@@ -234,11 +236,73 @@ final class SpacePagerView: NSView {
         position = p
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        strip.setFrameOrigin(NSPoint(x: PixelSnap.round(-CGFloat(p) * pageWidth, in: self), y: 0))
+        let x = PixelSnap.round(-CGFloat(p) * pageWidth, in: self)
+        if Self.movesStripLayer, tracking || animator.isRunning("settle") { shiftStrip(to: x) } else { placeStrip(at: x) }
         updateAttachedPages()
         CATransaction.commit()
         controller?.pagerDidMove(to: p)
     }
+
+    // MARK: Moving the strip (swipelabels)
+
+    /// swipelabels: while a finger or the released settle moves the pages frame by frame, the strip's layer moves
+    /// (a translation) and its view stays put; the view takes the place when the motion ends. Moving the view itself
+    /// (`setFrameOrigin`) tells every view in the strip that its place in the window changed
+    /// (`NSViewHierarchyNoteGeometryInWindowDidChange`), and AppKit's text fields then redraw their text: about 13
+    /// labels on every frame of a swipe, each commit waiting for the render server to hand back their backing stores
+    /// (motionc: 55–66 % of a swipe's late frames). A layer move redraws nothing, as a Core Animation slide doesn't.
+    /// While the strip is shifted, its views are where the swipe started as far as AppKit knows; a hit test for anything
+    /// but a scroll event (a click, a drag, a hover check) places it first (`hitTest`). Test builds: `AIRC_SWIPELABELS=0` moves the view every
+    /// frame, as before.
+    private(set) var stripShift: CGFloat = 0
+
+    static let movesStripLayer: Bool = {
+        #if AIRC_TESTING
+        return ProcessInfo.processInfo.environment["AIRC_SWIPELABELS"] != "0"
+        #else
+        return true
+        #endif
+    }()
+
+    private func shiftStrip(to x: CGFloat) {
+        let d = x - strip.frame.minX
+        // Set every frame: AppKit may sync the layer's geometry from the view in between (a layout pass).
+        strip.layer?.setAffineTransform(d == 0 ? .identity : CGAffineTransform(translationX: d, y: 0))
+        stripShift = d
+    }
+
+    private func placeStrip(at x: CGFloat) {
+        if stripShift != 0 || strip.layer?.affineTransform().isIdentity == false {
+            strip.layer?.setAffineTransform(.identity)
+            stripShift = 0
+        }
+        strip.setFrameOrigin(NSPoint(x: x, y: 0))
+    }
+
+    /// Puts the strip's view where its layer shows it (once, when a per-frame motion ends).
+    func placeShiftedStrip() {
+        guard stripShift != 0 || strip.layer?.affineTransform().isIdentity == false else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        placeStrip(at: strip.frame.minX + stripShift)
+        CATransaction.commit()
+    }
+
+    /// A click, drag or hover check mid-motion finds the rows where they are on screen. Not for scroll events: AppKit
+    /// hit-tests the window for each one of a swipe, and any view of the strip routes them to the pager anyway.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        if stripShift != 0, NSApp.currentEvent?.type != .scrollWheel { placeShiftedStrip() }
+        return super.hitTest(point)
+    }
+
+    #if AIRC_TESTING
+    /// GestureFeelCheck: how far the strip is drawn (its model layer, shift included) from where `position` puts it, in
+    /// points; nil while a Core Animation slide runs (it draws from its presentation layer).
+    var stripDrawnError: CGFloat? {
+        guard let l = strip.layer, l.animation(forKey: "springPosition") == nil else { return nil }
+        return abs(l.frame.minX - PixelSnap.round(-CGFloat(position) * pageWidth, in: self))
+    }
+    #endif
 
     /// Attaches the pages under the sidebar at the current position (one at rest, two mid-slide) and the held ones.
     /// Everything else waits for `settleTree`.
@@ -364,6 +428,8 @@ final class SpacePagerView: NSView {
         if velocity == 0, abs(target - position) <= 1.001, let layer = strip.layer {
             let shown = onScreenPosition
             animator.cancel("settle")
+            // The slide springs the layer's position from where it is: the view takes the shifted place first.
+            placeShiftedStrip()
             // Where the slide has the pages now, solved from its spring (the presentation layer lags just after a slide
             // starts, so a quick second key read it a frame or more behind and the pages jumped).
             let from = MotionBaseline.on ? (layer.presentation()?.position ?? layer.position)
@@ -407,7 +473,7 @@ final class SpacePagerView: NSView {
         settleTarget = Int(target)
         animator.spring("settle", from: position, to: target, velocity: carried, spring: Spring(AircSpring.settle),
                         lead: lead, epsilon: 0.0005, update: { [weak self] in self?.apply($0) }, completion: { [weak self] in
-            if let self, !self.tracking { self.settleTarget = nil; self.release() }
+            if let self, !self.tracking { self.placeShiftedStrip(); self.settleTarget = nil; self.release() }
             completion?()
         })
     }

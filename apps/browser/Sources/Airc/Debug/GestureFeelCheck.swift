@@ -45,6 +45,11 @@ extension SnapshotRunner {
             if held != nil { held?.append((pass, what)) } else { check(pass, "\(tag): " + what) }
         }
         var pager: SpacePagerView { c.sidebar.pager }
+        /// swipelabels: the worst distance between where the strip is drawn and where the pager has it (any frame, before
+        /// and after its action), the frames looked at, and the cases that ended with the strip still shifted.
+        var drawnWorst: (pt: CGFloat, at: String) = (0, "")
+        var drawnFrames = 0
+        var endedShifted: [String] = []
 
         // MARK: Programs
 
@@ -90,11 +95,17 @@ extension SnapshotRunner {
                         guard running, let t = frameTime else { return }
                         frameTime = nil
                         let pre = CACurrentMediaTime()
+                        // What the last commit showed (nothing moves the pages between a commit and the next frame here).
+                        if let e = pager.stripDrawnError {
+                            drawnFrames += 1
+                            if e > drawnWorst.pt { drawnWorst = (e, "\(name), frame \(trace.t.count) before its action") }
+                        }
                         if i < frames.count {
                             if frames[i](trace) { i += 1 }
                             if i == frames.count { finishedAt = t }
                         }
                         let acted = CACurrentMediaTime()
+                        if let e = pager.stripDrawnError, e > drawnWorst.pt { drawnWorst = (e, "\(name), frame \(trace.t.count)") }
                         trace.t.append(t)
                         // Read for the time this frame's commit is shown (the next vsync).
                         trace.x.append(read(t + (clock.interval ?? 1.0 / 120)))
@@ -104,6 +115,7 @@ extension SnapshotRunner {
                         let end = finishedAt.map { t >= $0 + tail } ?? (t > deadline)
                         guard end else { return }
                         running = false
+                        if pager.stripShift != 0 { endedShifted.append(name) }
                         if let observer { CFRunLoopRemoveObserver(CFRunLoopGetMain(), observer, .commonModes) }
                         profile?.stop()
                         trace.haptics = haptics.total + pager.detentHaptics - tapsBefore
@@ -521,6 +533,12 @@ extension SnapshotRunner {
         run { [self] in
             MainActor.assumeIsolated { AircMotion.reduceMotionOverride = nil }
             AppPersonalization.testHapticPerformer = nil
+            // swipelabels: the strip moves by its layer mid-swipe; the pages must still be drawn where the pager says,
+            // and its view must take that place once the motion ends.
+            check(drawnFrames > 100 && drawnWorst.pt <= 0.5, String(format: "\(tag): the pages are drawn where the pager has them in every frame (worst %.2f pt%@, %d frames)",
+                                                drawnWorst.pt, drawnWorst.pt > 0 ? " at " + drawnWorst.at : "", drawnFrames))
+            check(endedShifted.isEmpty, "\(tag): every case ends with the strip's view in place, no layer shift left (left shifted: \(endedShifted))")
+            report["strip_drawn"] = ["worst_pt": Double(drawnWorst.pt), "at": drawnWorst.at, "frames": drawnFrames, "ended_shifted": endedShifted]
             report["cases"] = cases
             report["environment_end"] = framesEnvironment()
             if let data = try? JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys]) {
@@ -588,6 +606,7 @@ final class GestureFeelProfile {
                     if let field { name += " \"\(String(field.stringValue.prefix(14)))\"" }
                     if let owner { name += " in " + owner }
                     displayed.append(name)
+                    if tracesLayouts, name.contains("SimpleLabel") { noteStack("display " + name) }
                 }
                 original(layer, sel)
             }
@@ -604,7 +623,7 @@ final class GestureFeelProfile {
         func note(_ what: String, _ view: AnyObject?) {
             guard counting, invalidations.count < invalidationLimit,
                   let v = view, String(describing: type(of: v)).contains("SimpleLabel") else { return }
-            let stack = Thread.callStackSymbols.dropFirst(2).prefix(28).map { line -> String in
+            let stack = Thread.callStackSymbols.dropFirst(2).prefix(70).map { line -> String in
                 // "3   AppKit   0x… -[NSView …] + 12" → the symbol and image
                 let parts = line.split(separator: " ", omittingEmptySubsequences: true)
                 return parts.count > 3 ? String(parts[1]) + " " + parts[3...].joined(separator: " ") : line
@@ -627,10 +646,117 @@ final class GestureFeelProfile {
         }
     }()
 
+    /// swipelabels: which views run `layout` and which get `needsLayout` per frame (`AIRC_GESTURE_LAYOUTS=1`;
+    /// diagnosis only). Views under the Space pager are prefixed "P:".
+    static let tracesLayouts = on && ProcessInfo.processInfo.environment["AIRC_GESTURE_LAYOUTS"] == "1"
+    nonisolated(unsafe) private static var laidOut: [String: Int] = [:]
+    nonisolated(unsafe) private static var marked: [String: Int] = [:]
+    nonisolated(unsafe) private static var laidOutIDs = Set<ObjectIdentifier>()
+    nonisolated(unsafe) static var layoutStacks: [String] = []
+    nonisolated(unsafe) private static var layoutStackKeys = Set<String>()
+    private static func layoutName(_ v: NSView) -> String {
+        var cur: NSView? = v.superview
+        var under = false
+        for _ in 0..<40 { guard let c = cur else { break }; if c is SpacePagerView { under = true; break }; cur = c.superview }
+        return (under ? "P:" : "") + String(describing: type(of: v))
+    }
+    private static func deepStack() -> [String] {
+        Thread.callStackSymbols.dropFirst(2).prefix(70).map { line -> String in
+            let parts = line.split(separator: " ", omittingEmptySubsequences: true)
+            return parts.count > 3 ? String(parts[1]) + " " + parts[3...].joined(separator: " ") : line
+        }
+    }
+    private static func noteStack(_ what: String) {
+        guard layoutStacks.count < 40 else { return }
+        let stack = deepStack()
+        let key = what + stack.prefix(8).joined()
+        guard layoutStackKeys.insert(key).inserted else { return }
+        layoutStacks.append(what + "\n    " + stack.joined(separator: "\n    "))
+    }
+    private static let layoutTrace: Void = {
+        typealias Fn = @convention(c) (NSView, Selector) -> Void
+        let lsel = #selector(NSView.layout)
+        for cls in [NSView.self, NSTextField.self] as [AnyClass] {
+            guard let m = class_getInstanceMethod(cls, lsel) else { continue }
+            let original = unsafeBitCast(method_getImplementation(m), to: Fn.self)
+            let isField = cls == NSTextField.self
+            let block: @convention(block) (NSView) -> Void = { v in
+                if counting, laidOutIDs.insert(ObjectIdentifier(v)).inserted {
+                    let n = layoutName(v)
+                    laidOut[n, default: 0] += 1
+                    if isField, n.hasPrefix("P:") { noteStack("layout " + n) }
+                }
+                original(v, lsel)
+            }
+            // NSTextField's own override is found on NSTextField only when it has one.
+            if isField, method_getImplementation(m) == method_getImplementation(class_getInstanceMethod(NSView.self, lsel)!) { continue }
+            method_setImplementation(m, imp_implementationWithBlock(block))
+        }
+        typealias SetFn = @convention(c) (NSView, Selector, Bool) -> Void
+        let ssel = NSSelectorFromString("setNeedsLayout:")
+        if let m = class_getInstanceMethod(NSView.self, ssel) {
+            let original = unsafeBitCast(method_getImplementation(m), to: SetFn.self)
+            let block: @convention(block) (NSView, Bool) -> Void = { v, flag in
+                if counting, flag {
+                    let n = layoutName(v)
+                    marked[n, default: 0] += 1
+                    if n.hasPrefix("P:") { noteStack("needsLayout " + n) }
+                }
+                original(v, ssel, flag)
+            }
+            method_setImplementation(m, imp_implementationWithBlock(block))
+        }
+    }()
+    /// Who marks a simple label's layer for display (`-[CALayer setNeedsDisplay(InRect:)]`, AppKit's backing layer
+    /// overrides included).
+    private static let layerInvalidationTrace: Void = {
+        func isLabel(_ l: CALayer) -> Bool {
+            guard let d = l.delegate else { return false }
+            return String(describing: type(of: d)).contains("SimpleLabel")
+        }
+        var classes: [AnyClass] = [CALayer.self]
+        if let b = NSClassFromString("NSViewBackingLayer") { classes.append(b) }
+        typealias RectFn = @convention(c) (CALayer, Selector, CGRect) -> Void
+        typealias Fn = @convention(c) (CALayer, Selector) -> Void
+        let rsel = #selector(CALayer.setNeedsDisplay(_:))
+        let nsel = #selector(CALayer.setNeedsDisplay as (CALayer) -> () -> Void)
+        for cls in classes {
+            if let m = class_getInstanceMethod(cls, rsel), cls == CALayer.self
+                || method_getImplementation(m) != method_getImplementation(class_getInstanceMethod(CALayer.self, rsel)!) {
+                let original = unsafeBitCast(method_getImplementation(m), to: RectFn.self)
+                let block: @convention(block) (CALayer, CGRect) -> Void = { l, r in
+                    if counting, isLabel(l) {
+                        marked["layer.setNeedsDisplayInRect " + String(describing: type(of: l)), default: 0] += 1
+                        noteStack("layer setNeedsDisplayInRect")
+                    }
+                    original(l, rsel, r)
+                }
+                method_setImplementation(m, imp_implementationWithBlock(block))
+            }
+            if cls != CALayer.self, let m = class_getInstanceMethod(cls, nsel),
+               method_getImplementation(m) != method_getImplementation(class_getInstanceMethod(CALayer.self, nsel)!) {
+                let original = unsafeBitCast(method_getImplementation(m), to: Fn.self)
+                let block: @convention(block) (CALayer) -> Void = { l in
+                    if counting, isLabel(l) { marked["layer.setNeedsDisplay " + String(describing: type(of: l)), default: 0] += 1; noteStack("backing layer setNeedsDisplay") }
+                    original(l, nsel)
+                }
+                method_setImplementation(m, imp_implementationWithBlock(block))
+            }
+        }
+    }()
+    /// Per frame: "layout <class> xN" and "mark <class> xN" entries (added to that frame's redraws list).
+    private static func takeLayoutCounts() -> [String] {
+        var out = laidOut.sorted { $0.key < $1.key }.map { "layout \($0.key) x\($0.value)" }
+        out += marked.sorted { $0.key < $1.key }.map { "mark \($0.key) x\($0.value)" }
+        laidOut = [:]; marked = [:]; laidOutIDs = []
+        return out
+    }
+
     func start() {
         Perf.enabled = true
         Perf.reset()
         _ = Self.census
+        if Self.tracesLayouts { _ = Self.layoutTrace; _ = Self.layerInvalidationTrace; Self.layoutStacks = []; Self.layoutStackKeys = []; _ = Self.takeLayoutCounts() }
         if ProcessInfo.processInfo.environment["AIRC_GESTURE_INVALIDATIONS"] == "1" { _ = Self.invalidationTrace }
         Self.invalidations = []
         Self.counting = true
@@ -667,7 +793,9 @@ final class GestureFeelProfile {
         Perf.reset()
         // This frame's commit runs after the sample: its redraws are counted into the next frame's list, so read
         // "redraws[k]" as what the commit of frame k − 1 drew.
-        if !Self.displayed.isEmpty { redraws[frames.count - 1] = Self.displayed }
+        var drawn = Self.displayed
+        if Self.tracesLayouts { drawn += Self.takeLayoutCounts() }
+        if !drawn.isEmpty { redraws[frames.count - 1] = drawn }
         Self.displayed = []
         Self.displayedIDs = []
     }
@@ -684,6 +812,7 @@ final class GestureFeelProfile {
             "sections": Dictionary(uniqueKeysWithValues: sections.map { (String($0.key), $0.value) }),
             "redraws": Dictionary(uniqueKeysWithValues: redraws.map { (String($0.key), $0.value) }),
             "invalidations": Self.invalidations,
+            "layout_stacks": Self.layoutStacks,
         ]
     }
 }
