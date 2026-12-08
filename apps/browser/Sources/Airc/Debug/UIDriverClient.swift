@@ -22,7 +22,13 @@ enum UIDriverClient {
 
     /// Runs one driver command off the main thread (AppKit must keep handling the input it posts); `done` on main:
     /// true when the driver reports `"ok": true`, with its output. Bounded at 15 s.
+    /// realclickwait: a `--click` / `--drag` first waits until the window server shows the window it is aimed at on top
+    /// at the press point, and a key until the key window is on screen (PressGate.swift; `AIRC_PRESS_NOWAIT=1` = off).
     static func run(_ args: [String], _ done: @escaping (Bool, String) -> Void) {
+        PressGate.before(args) { send(args, done) }
+    }
+
+    private static func send(_ args: [String], _ done: @escaping (Bool, String) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
             let p = Process()
             p.executableURL = URL(fileURLWithPath: path)

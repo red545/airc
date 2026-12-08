@@ -284,7 +284,7 @@ final class DownloadPrompts {
         let size = b.fittingCardSize
         let tray = c.sidebar.tray, update = c.sidebar.update
         let shown = c.sidebarFraction >= 1 || c.revealController?.isRevealed == true
-        let anchor: NSRect
+        var anchor: NSRect
         if shown, c.library == nil, tray.height > 0 || update.height > 0 {
             // The tray sits above the pill, so its top is the higher of the two. Both views' heights include their
             // 6 pt top inset: the card keeps the rows' 12 pt from the content under it, as above the tray.
@@ -295,6 +295,7 @@ final class DownloadPrompts {
         } else {
             anchor = NSRect(x: c.sidebarOnRight ? c.card.frame.maxX : c.card.frame.minX, y: c.card.frame.maxY - 10, width: 0, height: 0)
         }
+        if shown { anchor.origin.x += c.sidebarDrawnShift }   // revealabels: the sidebar's layer may be moved mid-slide
         let maxX = max(8, c.root.bounds.width - size.width - 8)
         let x = c.sidebarOnRight ? max(8, min(anchor.maxX - AircMetrics.Sidebar.inset - size.width, maxX))
             : min(max(8, anchor.minX + AircMetrics.Sidebar.inset), maxX)

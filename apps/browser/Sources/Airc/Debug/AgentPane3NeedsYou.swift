@@ -41,16 +41,27 @@ extension AgentPane2Check {
         guard k.real, let v, let w = v.window, w.isVisible, let main = NSScreen.screens.first else { fallback(); return done("posted") }
         v.superview?.layoutSubtreeIfNeeded()
         let r = w.convertToScreen(v.convert(v.bounds, to: nil))
-        let top = NSWindow.windowNumber(at: NSPoint(x: r.midX, y: r.midY), belowWindowWithWindowNumber: 0)
-        guard r.width > 0, top == w.windowNumber else {
-            note("FAIL-ENV agentpane2 \(engine): \(what) isn't on top at its place (window #\(top) there, ours #\(w.windowNumber)); posted")
+        // realclickwait: the window server can show our window on top here 50-120 ms after AppKit reports it front
+        // (right after the landing raised it or full screen came on), so wait for it (PressGate, <= 3 s) instead of
+        // sampling once; AIRC_PRESS_NOWAIT=1 samples at once (the before arm).
+        guard r.width > 0 else {
+            note("FAIL-ENV agentpane2 \(engine): \(what) isn't on top at its place (no frame, ours #\(w.windowNumber)); posted")
             fallback()
             return done("posted (covered)")
         }
-        UIDriverClient.run(["--click", "\(Int(r.midX.rounded()))", "\(Int((main.frame.maxY - r.midY).rounded()))"]) { ok, out in
-            DispatchQueue.main.async {
-                if !ok { self.note("FAIL-ENV agentpane2 \(self.engine): the driver refused \(what) (\(out)); posted"); fallback(); return done("posted") }
-                done("real")
+        PressGate.wait(at: NSPoint(x: r.midX, y: r.midY), target: w, timeout: 3, label: "agentpane2 \(what)") { [self] o in
+            let top = o.last
+            guard top == w.windowNumber else {
+                note("FAIL-ENV agentpane2 \(engine): \(what) isn't on top at its place (window #\(top) there, ours #\(w.windowNumber); "
+                     + "on top: \(PressGate.describe(top)), waited \(o.ms) ms); posted")
+                fallback()
+                return done("posted (covered)")
+            }
+            UIDriverClient.run(["--click", "\(Int(r.midX.rounded()))", "\(Int((main.frame.maxY - r.midY).rounded()))"]) { ok, out in
+                DispatchQueue.main.async {
+                    if !ok { self.note("FAIL-ENV agentpane2 \(self.engine): the driver refused \(what) (\(out)); posted"); fallback(); return done("posted") }
+                    done("real")
+                }
             }
         }
     }

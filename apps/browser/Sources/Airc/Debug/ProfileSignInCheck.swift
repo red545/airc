@@ -174,10 +174,13 @@ extension SnapshotRunner {
             let card = c.card.convert(c.card.bounds, to: nil)
             let g = c.window.convertPoint(toScreen: NSPoint(x: card.midX, y: card.minY - AircMetrics.Window.cardInset / 2 - 1))
             // Never click into another app's window: only when our window is the one under the gap.
-            guard NSWindow.windowNumber(at: g, belowWindowWithWindowNumber: 0) == c.window.windowNumber else { return then() }
-            let top = NSScreen.screens.first?.frame.maxY ?? 0
-            UIDriverClient.run(["--click", String(Double(g.x)), String(Double(top - g.y))]) { _, _ in
-                self.waitUntil({ NSApp.isActive && self.c.window.isKeyWindow }, timeout: 3) { then() }
+            // realclickwait: the window server can show it there 50-120 ms after the raise above (PressGate, <= 3 s).
+            PressGate.wait(at: g, target: c.window, label: "profilesignin gap") { [self] o in
+                guard o.last == c.window.windowNumber else { return then() }
+                let top = NSScreen.screens.first?.frame.maxY ?? 0
+                UIDriverClient.run(["--click", String(Double(g.x)), String(Double(top - g.y))]) { _, _ in
+                    self.waitUntil({ NSApp.isActive && self.c.window.isKeyWindow }, timeout: 3) { then() }
+                }
             }
         }
     }

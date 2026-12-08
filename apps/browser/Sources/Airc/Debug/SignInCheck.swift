@@ -182,16 +182,15 @@ final class SignInCheck {
         }
         func go() {
             let s = w.convertPoint(toScreen: p), top = NSScreen.screens.first?.frame.maxY ?? 0
-            func under() -> Int { NSWindow.windowNumber(at: s, belowWindowWithWindowNumber: 0) }
             // popuptoast: a real click goes where the window server has the windows, which can trail AppKit's order: right
             // after the browser window came forward (un-minimized by the case before), Little Airc was key and first in
             // NSApp.orderedWindows but the browser window was still over it on screen, and the click landed there (the
             // page never got it, no pop-up, no toast). A person clicks what they see, so the click waits (up to 3 s) until
-            // the target is the window at the point. AIRC_SIGNIN_CLICK_NOWAIT=1 clicks at once (the before arm).
-            let first = under(), t0 = Date()
-            let waits = !inactive && env["AIRC_SIGNIN_CLICK_NOWAIT"] != "1"
-            r.waitUntil({ !waits || under() == w.windowNumber }, timeout: 3) { [self] in
-                let now = under(), ms = Int(Date().timeIntervalSince(t0) * 1000)
+            // the target is the window at the point (the shared PressGate; AIRC_PRESS_NOWAIT=1 or the older
+            // AIRC_SIGNIN_CLICK_NOWAIT=1 clicks at once, the before arm).
+            let waits = !inactive && !PressGate.disabled
+            PressGate.wait(at: s, target: w, timeout: inactive ? 0 : 3, label: "signin \(what)") { [self] o in
+                let first = o.first, now = o.last, ms = o.ms
                 if inactive || first != w.windowNumber || now != w.windowNumber {
                     note("\(what): at the click point: \(now == w.windowNumber ? "the target window" : "window \(now) (\(Self.windowOwner(now)))"), "
                          + "target key \(w.isKeyWindow), app active \(NSApp.isActive)"

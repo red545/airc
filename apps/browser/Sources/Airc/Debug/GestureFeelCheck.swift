@@ -50,6 +50,10 @@ extension SnapshotRunner {
         var drawnWorst: (pt: CGFloat, at: String) = (0, "")
         var drawnFrames = 0
         var endedShifted: [String] = []
+        /// revealabels: the same for the docked sidebar under ⌘S and the revealed panel (frames while either slides).
+        var sideWorst: (pt: CGFloat, at: String) = (0, "")
+        var sideFrames = 0
+        var sideEndedShifted: [String] = []
 
         // MARK: Programs
 
@@ -100,12 +104,17 @@ extension SnapshotRunner {
                             drawnFrames += 1
                             if e > drawnWorst.pt { drawnWorst = (e, "\(name), frame \(trace.t.count) before its action") }
                         }
+                        if let e = c.sidebarDrawnError {
+                            sideFrames += 1
+                            if e > sideWorst.pt { sideWorst = (e, "\(name), frame \(trace.t.count) before its action") }
+                        }
                         if i < frames.count {
                             if frames[i](trace) { i += 1 }
                             if i == frames.count { finishedAt = t }
                         }
                         let acted = CACurrentMediaTime()
                         if let e = pager.stripDrawnError, e > drawnWorst.pt { drawnWorst = (e, "\(name), frame \(trace.t.count)") }
+                        if let e = c.sidebarDrawnError, e > sideWorst.pt { sideWorst = (e, "\(name), frame \(trace.t.count)") }
                         trace.t.append(t)
                         // Read for the time this frame's commit is shown (the next vsync).
                         trace.x.append(read(t + (clock.interval ?? 1.0 / 120)))
@@ -116,6 +125,7 @@ extension SnapshotRunner {
                         guard end else { return }
                         running = false
                         if pager.stripShift != 0 { endedShifted.append(name) }
+                        if c.sidebarLeftShifted { sideEndedShifted.append(name) }
                         if let observer { CFRunLoopRemoveObserver(CFRunLoopGetMain(), observer, .commonModes) }
                         profile?.stop()
                         trace.haptics = haptics.total + pager.detentHaptics - tapsBefore
@@ -539,6 +549,12 @@ extension SnapshotRunner {
                                                 drawnWorst.pt, drawnWorst.pt > 0 ? " at " + drawnWorst.at : "", drawnFrames))
             check(endedShifted.isEmpty, "\(tag): every case ends with the strip's view in place, no layer shift left (left shifted: \(endedShifted))")
             report["strip_drawn"] = ["worst_pt": Double(drawnWorst.pt), "at": drawnWorst.at, "frames": drawnFrames, "ended_shifted": endedShifted]
+            // revealabels: ⌘S and the edge reveal move the sidebar's (the panel's) layer mid-slide; it must still be drawn
+            // where they have it, and its view must take that place when the slide ends.
+            check(sideFrames > 40 && sideWorst.pt <= 0.5, String(format: "\(tag): the sidebar is drawn where ⌘S and the reveal have it in every frame (worst %.2f pt%@, %d frames)",
+                                                sideWorst.pt, sideWorst.pt > 0 ? " at " + sideWorst.at : "", sideFrames))
+            check(sideEndedShifted.isEmpty, "\(tag): every case ends with the sidebar's views in place, no layer shift left (left shifted: \(sideEndedShifted))")
+            report["sidebar_drawn"] = ["worst_pt": Double(sideWorst.pt), "at": sideWorst.at, "frames": sideFrames, "ended_shifted": sideEndedShifted]
             report["cases"] = cases
             report["environment_end"] = framesEnvironment()
             if let data = try? JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys]) {

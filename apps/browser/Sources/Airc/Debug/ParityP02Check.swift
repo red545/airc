@@ -93,8 +93,11 @@ extension SnapshotRunner {
             c.window.contentView?.layoutSubtreeIfNeeded()
             let p = point?() ?? p02HeaderPoint(h)
             // Plain HID click (the driver refuses an empty --mods), only into our active key window on the active Space.
-            guard NSApp.isActive, c.window.isKeyWindow, c.window.isOnActiveSpace,
-                  NSWindow.windowNumber(at: c.window.convertPoint(toScreen: p), belowWindowWithWindowNumber: 0) == c.window.windowNumber else {
+            // realclickwait: once the window server shows it on top at the point (PressGate, <= 3 s; it can trail AppKit).
+            let pw = c.window
+            return PressGate.wait(at: pw.convertPoint(toScreen: p), target: pw, label: "parityp02",
+                                  also: { NSApp.isActive && pw.isKeyWindow && pw.isOnActiveSpace }) { [self] o in
+            guard NSApp.isActive, c.window.isKeyWindow, c.window.isOnActiveSpace, o.last == c.window.windowNumber else {
                 return finish(false, "our window isn't the active key window, or another window covers the point")
             }
             // Past the double-click interval since the last case's click, or the press counts as a double-click (rename).
@@ -103,6 +106,7 @@ extension SnapshotRunner {
                 let q = point?() ?? p02HeaderPoint(h)
                 let s = c.window.convertPoint(toScreen: q), top = NSScreen.screens.first?.frame.maxY ?? 0
                 UIDriverClient.run(["--click", String(Double(s.x)), String(Double(top - s.y))], finish)
+            }
             }
         } else {
             finish(false, "real input needs AIRC_REAL_KEYS=1, AIRC_UI_DEDICATED_SESSION=1 and the stable UI driver")

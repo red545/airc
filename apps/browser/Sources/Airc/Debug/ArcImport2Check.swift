@@ -98,11 +98,13 @@ extension SnapshotRunner {
         switch mode {
         case "real":
             guard real, let primary = NSScreen.screens.first else { return done("real click requested without the driver; \(state)") }
-            guard NSWindow.windowNumber(at: screen, belowWindowWithWindowNumber: 0) == w.windowNumber else {
-                return done("real click refused: another window is at the point; \(state)")
-            }
-            UIDriverClient.run(["--click", String(Double(screen.x)), String(Double(primary.frame.maxY - screen.y))]) { ok, out in
-                done((ok ? "real driver click" : "real driver click failed: \(out.prefix(120))") + "; " + state)
+            // realclickwait: wait (PressGate, <= 3 s) for the window server to show the window on top at the point (it can
+            // trail AppKit's order by 50-120 ms); AIRC_PRESS_NOWAIT=1 samples once, as before.
+            PressGate.wait(at: screen, target: w, label: "arcimport2 \(mode)") { o in
+                guard o.last == w.windowNumber else { return done("real click refused: another window is at the point; \(state)") }
+                UIDriverClient.run(["--click", String(Double(screen.x)), String(Double(primary.frame.maxY - screen.y))]) { ok, out in
+                    done((ok ? "real driver click" : "real driver click failed: \(out.prefix(120))") + "; " + state)
+                }
             }
         case "posted-pointer-on":
             UIDriverClient.move(p, in: w) { ok, out in

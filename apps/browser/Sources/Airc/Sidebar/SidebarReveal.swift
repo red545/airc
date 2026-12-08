@@ -24,10 +24,21 @@ final class SidebarRevealController {
     /// Menus being tracked now (the main menu, a context menu, a pop-up button's).
     private var menusOpen = 0
     private var menuObservers: [NSObjectProtocol] = []
+    /// revealabels: where the panel is on screen (the frame `layout` gives it); mid-slide its view stays where it shows
+    /// whole and its layer is moved by `panelShift` (WindowController.movesSidebarLayer).
+    private var floatingDrawn: NSRect = .zero
+    private var panelShift: CGFloat = 0
+    /// A slide runs (the spring on `offset`).
+    private var sliding = false
+    var isShifted: Bool { panelShift != 0 }
+    var shift: CGFloat { panelShift }
     #if AIRC_TESTING
     /// The checks (SidebarRightCheck.swift): the strip that reveals, and the floating panel, in the root view.
     var edgeFrame: NSRect { edge.isHidden ? .zero : edge.frame }
-    var floatingFrame: NSRect { floating.frame }
+    var floatingFrame: NSRect { floatingDrawn }
+    /// GestureFeelCheck (revealabels): how far the panel is drawn (its model layer, shift included) from where `offset`
+    /// puts it, in points.
+    var panelDrawnError: CGFloat? { floating.layer.map { abs($0.frame.minX - floatingDrawn.minX) } }
     /// The snapshots draw it over the page's picture while it's out.
     var floatingView: NSView? { isRevealed ? floating : nil }
     /// SidebarPolishCheck.swift: the strip itself (its mouseMoved is what arms the dwell), stand-ins for what a scripted
@@ -102,14 +113,53 @@ final class SidebarRevealController {
         edge.isHidden = !(c.sidebarHidden && c.sidebarFraction <= 0.001)
         let w = c.sidebarWidth
         let x = PixelSnap.round(AircMetrics.Sidebar.floatingInset - (w + AircMetrics.Sidebar.floatingInset + 4) * offset, in: c.root)
-        floating.frame = c.mirroredForSidebar(NSRect(x: x, y: top + AircMetrics.Sidebar.floatingInset, width: w,
-                                                     height: max(0, b.height - top - 2 * AircMetrics.Sidebar.floatingInset)))
+        let want = c.mirroredForSidebar(NSRect(x: x, y: top + AircMetrics.Sidebar.floatingInset, width: w,
+                                               height: max(0, b.height - top - 2 * AircMetrics.Sidebar.floatingInset)))
+        floatingDrawn = want
+        let v = floating.frame
+        if WindowController.movesSidebarLayer, sliding, isRevealed, v.size == want.size, v.minY == want.minY {
+            shiftPanel(by: want.minX - v.minX)
+        } else {
+            placePanel(at: want)
+        }
         floatingBackground.frame = floating.bounds
         if isRevealed { c.sidebar.frame = floating.bounds }
         // The downloads card and the update question sit above the sidebar's footer while it shows, this one too: they
         // follow it in and out.
         MediaLibrary.shared.layoutPrompts()
         UpdateCenter.shared.confirm?.layoutInWindow()
+    }
+
+    // MARK: Moving the panel by its layer (revealabels; see WindowController.movesSidebarLayer)
+
+    private func shiftPanel(by d: CGFloat) {
+        floating.layer?.setAffineTransform(d == 0 ? .identity : CGAffineTransform(translationX: d, y: 0))
+        panelShift = d
+    }
+
+    private func placePanel(at frame: NSRect) {
+        if panelShift != 0 || floating.layer?.affineTransform().isIdentity == false { shiftPanel(by: 0) }
+        if floating.frame != frame { floating.frame = frame }
+    }
+
+    /// A slide starts: the view goes where the panel shows whole, its layer keeps drawing it where it is.
+    private func anchorForSlide() {
+        guard WindowController.movesSidebarLayer, let c = controller else { return }
+        let drawn = floating.frame.minX + panelShift
+        let b = c.root.bounds, top = c.fullScreen.topSafeInset, inset = AircMetrics.Sidebar.floatingInset
+        let shown = c.mirroredForSidebar(NSRect(x: inset, y: top + inset, width: c.sidebarWidth, height: max(0, b.height - top - 2 * inset)))
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        if floating.frame != shown { floating.frame = shown }
+        floatingBackground.frame = floating.bounds
+        shiftPanel(by: drawn - shown.minX)
+        CATransaction.commit()
+    }
+
+    /// Puts the panel's view where its layer shows it (WindowController.placeShiftedSidebar).
+    func placeShiftedPanel() {
+        guard panelShift != 0 || floating.layer?.affineTransform().isIdentity == false else { return }
+        placePanel(at: floatingDrawn)
     }
 
     private func armReveal() {
@@ -151,6 +201,7 @@ final class SidebarRevealController {
         if isRevealed, isConcealing { return comeBack() }
         guard !isRevealed else { return }
         pending = nil
+        c.placeShiftedSidebar()
         isRevealed = true
         isConcealing = false
         let space = c.store.space(c.currentSpaceID) ?? c.store.selectedSpace
@@ -176,6 +227,7 @@ final class SidebarRevealController {
         let showing = target == 0
         let done: () -> Void = { [weak self] in
             guard let self else { return }
+            self.endSlide()
             if showing {
                 guard self.isRevealed, !self.isConcealing, self.monitor != nil else { return }
                 self.isAtRest = true
@@ -186,17 +238,29 @@ final class SidebarRevealController {
         }
         if onMain({ AircMotion.prefersReducedMotion }), !MotionBaseline.on {
             c.sidebar.stopAnimatorSpring()
+            sliding = false
             offset = target
             layout()
             c.root.layer?.add(AircMotion.crossfadeTransition(), forKey: kCATransition)
             done()
             return
         }
+        sliding = true
+        anchorForSlide()
         c.sidebar.animatorSpring(from: Double(offset), to: Double(target), spring: Spring(showing ? AircSpring.reveal : AircSpring.conceal),
                                  velocity: c.sidebar.animatorSpringVelocity) { [weak self] v in
             self?.offset = CGFloat(v)
             self?.layout()
         } completion: { done() }
+    }
+
+    /// The slide is over (or stopped): the panel's view takes its place.
+    private func endSlide() {
+        sliding = false
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        placeShiftedPanel()
+        CATransaction.commit()
     }
 
     /// The pointer came back over the panel while it slid away.
@@ -216,15 +280,15 @@ final class SidebarRevealController {
         guard let c = controller, isRevealed else { return }
         if isConcealing {
             // Back over what's still showing of the panel (or the edge strip): it turns round.
-            let shown = floating.frame.intersection(c.root.bounds)
+            let shown = floatingDrawn.intersection(c.root.bounds)
             let strip = c.mirroredForSidebar(NSRect(x: 0, y: 0, width: DesignGaps.revealEdge, height: c.root.bounds.height))
             if (!shown.isEmpty && shown.contains(p)) || strip.contains(p) { comeBack() }
             return
         }
         // The downloads card is wider than a narrow sidebar: the pointer on it (or on the update question) keeps it out.
         let cards = [MediaLibrary.shared.promptView as NSView?, UpdateCenter.shared.confirm as NSView?].compactMap { $0 }
-        let away = c.sidebarOnRight ? p.x < floating.frame.minX - AircMetrics.Sidebar.floatingKeepAlive
-            : p.x > floating.frame.maxX + AircMetrics.Sidebar.floatingKeepAlive
+        let away = c.sidebarOnRight ? p.x < floatingDrawn.minX - AircMetrics.Sidebar.floatingKeepAlive
+            : p.x > floatingDrawn.maxX + AircMetrics.Sidebar.floatingKeepAlive
         if away, !cards.contains(where: { $0.superview === c.root && $0.frame.contains(p) }) { hide() }
     }
 
@@ -243,6 +307,7 @@ final class SidebarRevealController {
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
         c.sidebar.stopAnimatorSpring()
+        endSlide()
         finish()
         c.sidebarHidden = false
         c.sidebarFraction = 1
@@ -256,6 +321,7 @@ final class SidebarRevealController {
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
         c.sidebar.stopAnimatorSpring()
+        endSlide()
         isRevealed = false
         isConcealing = false
         isAtRest = false

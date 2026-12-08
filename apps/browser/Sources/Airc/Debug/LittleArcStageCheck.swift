@@ -163,10 +163,14 @@ extension SnapshotRunner {
     /// A real click at `p` (window coordinates of `w`), wherever the app's activation is.
     private func lasClick(_ p: NSPoint, in w: NSWindow, _ done: @escaping (Bool, String) -> Void) {
         let s = w.convertPoint(toScreen: p)
-        let top = NSWindow.windowNumber(at: s, belowWindowWithWindowNumber: 0)
-        guard top == w.windowNumber else { return done(false, "FAIL-ENV: another window is at the click point (\(Self.windowInfo(top).text))") }
-        let y = (NSScreen.screens.first?.frame.maxY ?? 0) - s.y
-        UIDriverClient.run(["--click", String(Double(s.x)), String(Double(y))]) { ok, out in done(ok, out) }
+        // realclickwait: wait (PressGate, <= 3 s) for the window server to show `w` on top at the point (it can trail
+        // AppKit's order by 50-120 ms); AIRC_PRESS_NOWAIT=1 samples once, as before.
+        PressGate.wait(at: s, target: w, label: "littlearcstage") { o in
+            let top = o.last
+            guard top == w.windowNumber else { return done(false, "FAIL-ENV: another window is at the click point (\(Self.windowInfo(top).text))") }
+            let y = (NSScreen.screens.first?.frame.maxY ?? 0) - s.y
+            UIDriverClient.run(["--click", String(Double(s.x)), String(Double(y))]) { ok, out in done(ok, out) }
+        }
     }
 
     /// The centre of the menu bar title `title` and, once it's open, of its item `item` (own-process AX).

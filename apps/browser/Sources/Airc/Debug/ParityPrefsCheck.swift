@@ -293,17 +293,16 @@ extension SnapshotRunner {
     private func prefsFront(_ w: NSWindow, at point: NSPoint, tag: String, _ done: @escaping (Bool) -> Void) {
         NSApp.activate(ignoringOtherApps: true)
         w.makeKeyAndOrderFront(nil)
-        func onTop() -> Int { NSWindow.windowNumber(at: point, belowWindowWithWindowNumber: 0) }
-        func ours(_ n: Int) -> Bool { n == w.windowNumber || (w.childWindows ?? []).contains { $0.windowNumber == n } }
-        let ready = { NSApp.isActive && w.isKeyWindow && w.isOnActiveSpace && ours(onTop()) }
-        waitUntil(ready, timeout: 3) {
-            let ok = ready()
+        // realclickwait: the shared PressGate does the on-top wait (AIRC_PRESS_NOWAIT=1 = only key/active, the before arm).
+        let keyed = { NSApp.isActive && w.isKeyWindow && w.isOnActiveSpace }
+        waitUntil(keyed, timeout: 3) { PressGate.wait(at: point, target: w, children: true, timeout: 3, label: tag, also: keyed) { o in
+            let ok = keyed() && (PressGate.disabled || PressGate.isTarget(o.last, w, children: true))
             if !ok {
-                let top = onTop(), name = NSApp.windows.first { $0.windowNumber == top }.map { "\(type(of: $0)) “\($0.title)”" } ?? "another app's"
+                let top = o.last, name = NSApp.windows.first { $0.windowNumber == top }.map { "\(type(of: $0)) “\($0.title)”" } ?? "another app's"
                 self.note("FAIL-ENV \(tag): window not key/active/on top where the press goes (active=\(NSApp.isActive), key=\(w.isKeyWindow), space=\(w.isOnActiveSpace), on top at (\(Int(point.x)), \(Int(point.y))): \(top == w.windowNumber ? "it" : "\(name) window \(top)"))")
             }
             done(ok)
-        }
+        } }
     }
 
     /// A real drag (driver `--drag`) from `from`'s Today row to just below `below`'s.

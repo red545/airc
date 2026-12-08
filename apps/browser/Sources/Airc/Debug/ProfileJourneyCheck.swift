@@ -37,7 +37,9 @@ extension SnapshotRunner {
                     return click(at: p, in: w) { self.note("profilejourney \(tag): \(anchor) posted click (no real input in this run)"); done() }
                 }
                 let s = w.convertPoint(toScreen: p), top = NSScreen.screens.first?.frame.maxY ?? 0
-                guard NSApp.isActive, w.isKeyWindow, NSWindow.windowNumber(at: s, belowWindowWithWindowNumber: 0) == w.windowNumber else {
+                // realclickwait: wait (PressGate, <= 3 s) until the window server has `w` on top at the point.
+                PressGate.wait(at: s, target: w, label: "profilejourney \(tag)", also: { NSApp.isActive && w.isKeyWindow }) { [self] o in
+                guard NSApp.isActive, w.isKeyWindow, o.last == w.windowNumber else {
                     note("FAIL-ENV profilejourney \(tag): our window isn't the active key window under \(anchor) (active \(NSApp.isActive))")
                     return done()
                 }
@@ -45,6 +47,7 @@ extension SnapshotRunner {
                     if !ok { self.note("FAIL-ENV profilejourney \(tag): the driver's click on \(anchor) (\(out.prefix(200)))") }
                     else { self.note("profilejourney \(tag): \(anchor) real click") }
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: done)
+                }
                 }
             }
             // Past the double-click interval since the last press.

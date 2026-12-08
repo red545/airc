@@ -27,6 +27,19 @@ final class RootView: NSView {
     weak var controller: WindowController?
     override var isFlipped: Bool { true }
     override var mouseDownCanMoveWindow: Bool { true }
+    /// revealabels: mid-slide the docked or revealed sidebar is drawn by its layer away from its view; a press, drag or
+    /// drop places the view first, so it finds what's on screen. Not for pointer moves and scrolls (hover goes by
+    /// tracking areas, and AppKit hit-tests the window for every scroll event).
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        if let c = controller, c.sidebarShift != 0 || c.revealController?.isShifted == true {
+            switch NSApp.currentEvent?.type {
+            case .scrollWheel?, .mouseMoved?, .mouseEntered?, .mouseExited?, .cursorUpdate?, .magnify?, .swipe?, .rotate?,
+                 .beginGesture?, .endGesture?, .smartMagnify?, .pressure?: break
+            default: c.placeShiftedSidebar()
+            }
+        }
+        return super.hitTest(point)
+    }
     /// W07c (Arc's DraggableWhenInactive): every view that lets a press move the window (`mouseDownCanMoveWindow`: this
     /// one, the sidebar's empty areas, the margins' background) also takes the first press on an inactive window. Without
     /// it AppKit spends that press on activating the window and never delivers it, so the window only moves on a second
@@ -365,7 +378,7 @@ final class WindowController: NSObject, NSWindowDelegate {
         // WIN-3: in full screen nothing sits behind a notch (FullScreenController.topSafeInset; 0 everywhere else).
         let top = fullScreen.topSafeInset
         if revealController?.isRevealed != true {
-            sidebar.frame = mirroredForSidebar(NSRect(x: PixelSnap.round(-s * (1 - f), in: root), y: top, width: s, height: max(0, b.height - top)))
+            setSidebarFrame(mirroredForSidebar(NSRect(x: PixelSnap.round(-s * (1 - f), in: root), y: top, width: s, height: max(0, b.height - top))))
         }
         let i = AircMetrics.Window.cardInset
         // The Library slides in from the left at 417 pt and pushes the card (Arc ref §5).
@@ -389,11 +402,12 @@ final class WindowController: NSObject, NSWindowDelegate {
         card.frame = pageFrame
         updatedToast?.follow(card.frame)   // "Updated!" stays centred on the card (UpdateButton.swift)
         if shownSplitID != nil, splitContainer.frame != card.frame { splitContainer.frame = card.frame }
-        resizeHandle.frame = NSRect(x: (sidebarOnRight ? sidebar.frame.minX : sidebar.frame.maxX) - 4, y: top, width: 8, height: max(0, b.height - top))
+        let side = revealController?.isRevealed == true ? sidebar.frame : sidebarDrawnFrame
+        resizeHandle.frame = NSRect(x: (sidebarOnRight ? side.minX : side.maxX) - 4, y: top, width: 8, height: max(0, b.height - top))
         resizeHandle.isHidden = f < 1 || revealController?.isRevealed == true
-        commandBar?.layoutIn(root.bounds, sidebarFrame: sidebar.frame, contentFrame: card.frame)
+        commandBar?.layoutIn(root.bounds, sidebarFrame: side, contentFrame: card.frame)
         if let spare = spareCommandBar, !spare.isLaidOut(in: root.bounds, contentFrame: card.frame) { scheduleSpareBarRefresh() }
-        newSpacePanel?.layoutIn(root.bounds, sidebarFrame: sidebar.frame)
+        newSpacePanel?.layoutIn(root.bounds, sidebarFrame: side)
         createProfilePanel?.layoutIn(page: card.frame)
         if let j = profileJourney, j.panel.superview != nil { j.panel.layoutIn(page: card.frame) }
         pendingExtensionReview?.layoutIn(page: card.frame)
@@ -1894,6 +1908,7 @@ final class WindowController: NSObject, NSWindowDelegate {
         // ⌘S again while it still slides (Q03): it turns round from where it is at the speed it has, over the same 110 /
         // 100 ms, rather than snapping into reverse at the ease-out's full start speed. From rest this is the same
         // ease-out cubic.
+        anchorSidebarForSlide()
         if let v = animator.velocity("sidebar"), v != 0 {
             let speed = v * Double(sidebarSlideSpan)
             animator.glide("sidebar", from: Double(from), to: Double(to), velocity: speed, duration: duration, clamp: 0...1,
@@ -1903,6 +1918,7 @@ final class WindowController: NSObject, NSWindowDelegate {
                 self.layoutRoot()
             }, completion: { [weak self] in
                 self?.sidebarSlideSpan = 1
+                self?.placeShiftedSidebar()
                 self?.positionTrafficLights()
             })
             sidebarSlideSpan = 1
@@ -1914,9 +1930,99 @@ final class WindowController: NSObject, NSWindowDelegate {
             self.sidebarFraction = from + (to - from) * CGFloat(p)
             self.layoutRoot()
         }, completion: { [weak self] in
+            self?.placeShiftedSidebar()
             self?.positionTrafficLights()
         })
     }
+
+    // MARK: Moving the sidebar by its layer (revealabels)
+
+    /// revealabels: while ⌘S slides the docked sidebar, its **layer** moves (a translation) and its view stays where it
+    /// shows whole; the view takes its place once, when the slide ends. Moving the view every frame (`setFrame`) made
+    /// AppKit walk the whole sidebar (`NSViewHierarchyInvalidateVisibleRect`) and mark every label whose visible part
+    /// changed for display (`-[CALayer setNeedsDisplayInRect:]`), and each redraw waited on the render server in the
+    /// frame's commit (swipelabels found it under swipes; ⌘S redrew ~2.5–3.6 labels a frame). A press, drag or drop
+    /// mid-slide places the view first (`RootView.hitTest`), so it lands on what's on screen. The edge-revealed panel
+    /// does the same (SidebarRevealController). Test builds: `AIRC_REVEALABELS=0` moves the views every frame, as before.
+    static let movesSidebarLayer: Bool = {
+        #if AIRC_TESTING
+        return ProcessInfo.processInfo.environment["AIRC_REVEALABELS"] != "0"
+        #else
+        return true
+        #endif
+    }()
+
+    /// Where the docked sidebar is on screen (the frame `layoutRoot` gives it), whatever its view's frame mid-slide.
+    private(set) var sidebarDrawnFrame: NSRect = .zero
+    /// How far the docked sidebar's layer is moved from its view (points, x), 0 at rest.
+    private(set) var sidebarShift: CGFloat = 0
+    /// How far the sidebar on screen (the revealed panel while it's out) is from where its views are: what a card placed
+    /// from the sidebar's views (the downloads card, the update question) adds to follow it mid-slide.
+    var sidebarDrawnShift: CGFloat { revealController?.isRevealed == true ? revealController?.shift ?? 0 : sidebarShift }
+
+    private func setSidebarFrame(_ want: NSRect) {
+        sidebarDrawnFrame = want
+        let v = sidebar.frame
+        guard Self.movesSidebarLayer, animator.isRunning("sidebar"), v.size == want.size, v.minY == want.minY else {
+            return placeSidebarView(at: want)
+        }
+        shiftSidebar(by: want.minX - v.minX)
+    }
+
+    private func shiftSidebar(by d: CGFloat) {
+        // Set every frame: AppKit may sync the layer's geometry from the view in between (a layout pass).
+        sidebar.layer?.setAffineTransform(d == 0 ? .identity : CGAffineTransform(translationX: d, y: 0))
+        sidebarShift = d
+    }
+
+    private func placeSidebarView(at frame: NSRect) {
+        if sidebarShift != 0 || sidebar.layer?.affineTransform().isIdentity == false { shiftSidebar(by: 0) }
+        if sidebar.frame != frame { sidebar.frame = frame }
+    }
+
+    /// The slide starts: the view goes where the sidebar shows whole (if it's not there), the layer keeps drawing it
+    /// where it is. From hidden that's one move, the one that shows the labels at all.
+    private func anchorSidebarForSlide() {
+        guard Self.movesSidebarLayer, revealController?.isRevealed != true else { return }
+        let drawn = sidebar.frame.minX + sidebarShift
+        let b = root.bounds, top = fullScreen.topSafeInset
+        let shown = mirroredForSidebar(NSRect(x: 0, y: top, width: sidebarWidth, height: max(0, b.height - top)))
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        if sidebar.frame != shown { sidebar.frame = shown }
+        shiftSidebar(by: drawn - shown.minX)
+        CATransaction.commit()
+    }
+
+    /// Puts the docked sidebar's view (and the revealed panel's) where their layers show them: when a slide ends, and
+    /// before a hit test mid-slide.
+    func placeShiftedSidebar() {
+        let docked = sidebarShift != 0 || sidebar.layer?.affineTransform().isIdentity == false
+        guard docked || revealController?.isShifted == true else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        if docked, revealController?.isRevealed != true {
+            placeSidebarView(at: sidebarDrawnFrame)
+        } else if docked {
+            shiftSidebar(by: 0)
+        }
+        revealController?.placeShiftedPanel()
+        CATransaction.commit()
+    }
+
+    #if AIRC_TESTING
+    /// GestureFeelCheck (revealabels): how far the sidebar is drawn (its model layer, shift included) from where ⌘S or the
+    /// reveal has it, in points; nil while neither slides.
+    var sidebarDrawnError: CGFloat? {
+        if let r = revealController, r.isRevealed {
+            return r.isMoving ? r.panelDrawnError : nil
+        }
+        guard animator.isRunning("sidebar"), let l = sidebar.layer else { return nil }
+        return abs(l.frame.minX - sidebarDrawnFrame.minX)
+    }
+    /// Whether a view is left shifted at rest (none should be).
+    var sidebarLeftShifted: Bool { sidebarShift != 0 || revealController?.isShifted == true }
+    #endif
 
     /// What one unit of the running ⌘S animation's value is in sidebar fraction: the curve runs 0→1 over `to − from`, a
     /// glide in fractions directly (so `animator.velocity("sidebar")` × this is fractions per second).

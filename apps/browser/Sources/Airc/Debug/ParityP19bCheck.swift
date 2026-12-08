@@ -93,13 +93,17 @@ extension SnapshotRunner {
         if UIDriverClient.available, ProcessInfo.processInfo.environment["AIRC_UI_DEDICATED_SESSION"] == "1" {
             if !w.isKeyWindow { w.makeKey() }
             let screen = w.convertPoint(toScreen: p)
-            let ours = NSWindow.windowNumber(at: screen, belowWindowWithWindowNumber: 0) == w.windowNumber
-            let hit = w.contentView?.superview.flatMap { $0.hitTest($0.convert(p, from: nil)) }
-            guard ours, let hit, hit === row || hit.isDescendant(of: row) else {
-                return done("real click refused: window ours \(ours), the point hits \(Self.describe(hit))")
-            }
-            UIDriverClient.click(p, in: w, mods: mods) { ok, out in
-                done(ok ? "real driver click, --mods \(mods)" : "real driver click failed: \(out.prefix(120))")
+            // realclickwait: wait (PressGate, <= 3 s) until the window server has `w` on top at the point (it can trail
+            // AppKit's order by 50-120 ms); AIRC_PRESS_NOWAIT=1 samples once, as before.
+            PressGate.wait(at: screen, target: w, label: "parityp19b") { o in
+                let ours = o.last == w.windowNumber
+                let hit = w.contentView?.superview.flatMap { $0.hitTest($0.convert(p, from: nil)) }
+                guard ours, let hit, hit === row || hit.isDescendant(of: row) else {
+                    return done("real click refused: window ours \(ours), the point hits \(Self.describe(hit))")
+                }
+                UIDriverClient.click(p, in: w, mods: mods) { ok, out in
+                    done(ok ? "real driver click, --mods \(mods)" : "real driver click failed: \(out.prefix(120))")
+                }
             }
             return
         }

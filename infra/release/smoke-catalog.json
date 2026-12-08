@@ -118,8 +118,8 @@
    "script": "gesturefeel",
    "mode": "bg",
    "engines": {
-    "chromium": 68,
-    "webkit": 68
+    "chromium": 70,
+    "webkit": 70
    },
    "limit": 330,
    "seconds": {
@@ -129,6 +129,7 @@
    "paths": [
     "S/Sidebar/SidebarChrome.swift",
     "S/Sidebar/SidebarReveal.swift",
+    "S/Browser/WindowController.swift",
     "S/UI/Animator.swift",
     "K/SidebarGestures.swift",
     "K/Motion.swift"

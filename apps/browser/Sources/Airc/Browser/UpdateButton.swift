@@ -1383,6 +1383,7 @@ final class UpdateConfirmView: NSView {
         var anchor = onScreen ? c.root.convert(button.pillRect, from: button)
             : NSRect(x: c.sidebarOnRight ? c.card.frame.maxX - AircMetrics.Sidebar.inset - 260 : c.card.frame.minX + AircMetrics.Sidebar.inset,
                      y: c.card.frame.maxY - 10, width: 260, height: 0)
+        if onScreen { anchor.origin.x += c.sidebarDrawnShift }   // revealabels: the sidebar's layer may be moved mid-slide
         if onScreen, tray.height > 0 {
             // The tray's height includes its 6 pt top inset: the question keeps 12 pt from its rows, as the downloads card.
             let top = c.root.convert(tray.bounds, from: tray).minY
