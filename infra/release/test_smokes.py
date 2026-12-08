@@ -212,7 +212,12 @@ class Standing(unittest.TestCase):
         allow = {'webkit-cbfocus-tfg-C': [(a['regex'], a['max']) for a in smokes.standing_rulings()
                                            if a['target'] == 'webkit-cbfocus-tfg-C' and a.get('load_min') is None]}
         self.assertTrue(smokes.judge(text, r, allow, 14.09, at)[0])
-        self.assertFalse(smokes.judge(text, r, allow, 7.5, at)[0])                    # quiet machine: red
+        # lead 2026-12-08T16:52Z: WebKit's measured exit lines are standing at any load (release-only allows since
+        # 0.1.86 made standing), so WebKit is green on a quiet machine too; Chromium's stays load-gated (red).
+        self.assertTrue(smokes.judge(text, r, allow, 7.5, at)[0])                     # WebKit, quiet machine
+        rc = dict(r, id='chromium-cbfocus-tfg-C', engine='chromium')
+        ctext = text.replace('WebKit', 'Chromium')
+        self.assertFalse(smokes.judge(ctext, rc, {}, 7.5, at)[0])                      # Chromium, quiet machine: red
         two = text + line.replace('1719', '1800') + '\n'
         self.assertFalse(smokes.judge(two, dict(r, want=22), allow, 14.09, at)[0])     # max 1 ⌘T line
 
