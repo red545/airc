@@ -2,6 +2,17 @@
   "schema": 1,
   "releases": [
     {
+      "version": "0.1.88",
+      "highlights": [
+        {
+          "title": "Smoother sidebar hide/show",
+          "lead": "The sidebar slides in and out as one piece",
+          "detail": "Hiding or showing the sidebar with ⌘S, or revealing it at the window's edge, now slides it as one piece instead of redrawing every tab name on each frame.",
+          "icon": "sidebar.left"
+        }
+      ]
+    },
+    {
       "version": "0.1.87",
       "highlights": [
         {

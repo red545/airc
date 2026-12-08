@@ -188,11 +188,23 @@ func validateKeyTarget(_ command: KeyCommand, frontmostPID: pid_t?) throws {
         throw DriverError.invalid("--pid \(pid) with modifiers requires the target app to be frontmost (foreground PID \(frontmostPID.map { String($0) } ?? "none")); activate its key window in the dedicated UI session, or omit --pid for foreground HID delivery. Use --key for layout characters or --keycode for physical keys")
     }
 }
+// NSRunningApplication(processIdentifier:) returns nil for about 2 ms after a live app
+// rewrites its LaunchServices info, e.g. AppKit's _kLSApplicationWouldBeTerminatedByTALKey
+// update a few seconds after launch. Release smokes read that nil as "not running" and
+// quit a healthy app mid-typing (artifacts/selfquit). Retry while kill() says it lives.
+func runningApplication(_ pid: pid_t) -> NSRunningApplication? {
+    let deadline = Date().addingTimeInterval(0.25)
+    while true {
+        if let app = NSRunningApplication(processIdentifier: pid) { return app }
+        guard kill(pid, 0) == 0 || errno == EPERM, Date() < deadline else { return nil }
+        usleep(5_000)
+    }
+}
 func sendKey(_ command: KeyCommand) throws {
     guard CGPreflightPostEventAccess(), CGPreflightListenEventAccess() else {
         throw DriverError.invalid("event posting or Input Monitoring permission is missing")
     }
-    if let pid = command.pid, NSRunningApplication(processIdentifier: pid) == nil {
+    if let pid = command.pid, runningApplication(pid) == nil {
         throw DriverError.invalid("target process is not running")
     }
     if command.pid != nil && !command.modifiers.isEmpty {

@@ -31,7 +31,11 @@ case "window":
     print("no window after \(Int(seconds)) s")
     exit(1)
 case "quit":
-    guard let app = NSRunningApplication(processIdentifier: pid) else { print("not running"); exit(1) }
+    // NSRunningApplication can be nil for ~2 ms while a live app rewrites its LaunchServices info.
+    var found = NSRunningApplication(processIdentifier: pid)
+    let retryUntil = min(deadline, Date().addingTimeInterval(0.25))
+    while found == nil, running(), Date() < retryUntil { usleep(5_000); found = NSRunningApplication(processIdentifier: pid) }
+    guard let app = found else { print("not running"); exit(1) }
     app.terminate()
     while Date() < deadline {
         if !running() { print("quit"); exit(0) }
