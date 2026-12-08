@@ -118,27 +118,6 @@
    "load_min": 8,
    "ruled": "lead 2026-12-06T22:44Z (answer to release096's ASK on the 0.1.83 tail)",
    "why": "measured at load: the ⌘T case of the full-screen EXIT-time family (same budget as fsrace/fsbutton/fsesc/fstab): webkit-cbfocus-tfg-C 'fullscreen: ⌘T left element full screen within 1500 ms' at 1558 ms (0.1.83 tail, load 19.5), 1719 ms (end load 14.1), 1965 ms (end load 9.7); the element did leave every time. Excused only when the 1-min load at the run's start or end was >= 8; a \"never\" exit or any other FAIL stays red."
-  },
-  {
-   "target": "webkit-cbfocus-tfg-A",
-   "regex": "^FAIL cbfocus \\(WebKit, fix\\) fullscreen: ⌘T left element full screen within 1500 ms \\(exits \\[\"[0-9]+\"\\] ms\\)$",
-   "max": 1,
-   "ruled": "lead 2026-12-08T16:52Z (answer to release100's 15:28Z + 16:17Z ASKs; the release-only allows of 2026-12-07T21:57Z made standing)",
-   "why": "wkfsnative part 2, WebKit full-screen EXIT time: only the MEASURED exit (digits, never \"timeout\"), at any load. 0.1.86/0.1.87 carried these as release-only allows; 0.1.88's gate (load 5.6) and rerun (load 18-25) printed the ⌘T line at 4193/3878 ms with every other assertion green."
-  },
-  {
-   "target": "webkit-cbfocus-tfg-C",
-   "regex": "^FAIL cbfocus \\(WebKit, fix\\) fullscreen: ⌘T left element full screen within 1500 ms \\(exits \\[\"[0-9]+\"\\] ms\\)$",
-   "max": 1,
-   "ruled": "lead 2026-12-08T16:52Z (answer to release100's 15:28Z + 16:17Z ASKs; the release-only allows of 2026-12-07T21:57Z made standing)",
-   "why": "wkfsnative part 2, WebKit full-screen EXIT time: only the MEASURED exit (digits, never \"timeout\"), at any load. 0.1.86/0.1.87 carried these as release-only allows; 0.1.88's gate (load 5.6) and rerun (load 18-25) printed the ⌘T line at 4193/3878 ms with every other assertion green."
-  },
-  {
-   "target": "webkit-cbfocus-tfg-C",
-   "regex": "^FAIL cbfocus \\(WebKit, fix\\) (fsrace|fsbutton|fsesc|fstab): left element full screen within 1500 ms \\([0-9]+ ms\\)$",
-   "max": 4,
-   "ruled": "lead 2026-12-08T16:52Z (answer to release100's 15:28Z + 16:17Z ASKs; the release-only allows of 2026-12-07T21:57Z made standing)",
-   "why": "wkfsnative part 2, WebKit full-screen EXIT time: only the MEASURED exit (digits, never \"timeout\"), at any load. 0.1.86/0.1.87 carried these as release-only allows; 0.1.88's gate (load 5.6) and rerun (load 18-25) printed the ⌘T line at 4193/3878 ms with every other assertion green."
   }
  ],
  "env_skips": [

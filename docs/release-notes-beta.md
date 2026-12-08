@@ -1,15 +1,22 @@
-# Airc 0.1.87 public beta
+# Airc 0.1.88 public beta
 
 Airc is an Arc-style browser with a native macOS interface on Chromium 156.0.8078.129.
-This update makes typing in the Command Bar smoother, so every second keystroke no longer stalls. It includes
-everything from 0.1.86. The release manifest records the exact build, source and checksums.
+This update makes hiding and showing the sidebar lighter, so its tab and folder names no longer redraw on every
+frame. It includes everything from 0.1.87. The release manifest records the exact build, source and checksums.
 
 - **Mac:** Apple silicon only, macOS 14 or later. Tested on macOS 26.
 - **Installing:** open the signed, notarized DMG and drag Airc to Applications.
 - **Updates:** Stable checks automatically. Choose Nightly in Settings → General to try newer builds.
   Switching back never downgrades your data.
 
-## New since 0.1.86
+## New since 0.1.87
+
+- **The sidebar slides in and out as one piece.** When you hide or show the sidebar with ⌘S, or reveal a hidden
+  sidebar by moving the pointer to the window's edge, Airc now moves the sidebar as one piece instead of redrawing
+  every tab and folder name on each frame of the slide (on the build Mac, name redraws per frame fell from about 4.5
+  to 0.5 for ⌘S and from about 11 to 0.5 for the edge reveal, with both Chromium and the Safari engine).
+
+## Included from 0.1.87
 
 - **Typing in the Command Bar stays smooth.** Every second keystroke in the Command Bar used to stall for a frame or
   two, because macOS made each result row wait while it redrew its text. Airc now lets the rows catch up while you

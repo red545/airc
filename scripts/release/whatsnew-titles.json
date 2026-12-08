@@ -1168,5 +1168,11 @@
     "detail": "Swiping between Spaces with two fingers now moves the sidebar as one piece instead of redrawing every tab name on each frame, so the swipe drops fewer frames.",
     "action": "none",
     "image": null
+  },
+  "The sidebar slides in and out as one piece": {
+    "title": "Smoother sidebar hide/show",
+    "detail": "Hiding or showing the sidebar with ⌘S, or revealing it at the window's edge, now slides it as one piece instead of redrawing every tab name on each frame.",
+    "action": "none",
+    "image": null
   }
 }
