@@ -170,11 +170,44 @@ final class AgentPanelCheck {
             fallback()
             return done("posted")
         }
+        let trail = ClickTrail(what)
         UIDriverClient.run(["--click", "\(p.x)", "\(p.y)"]) { ok, out in
             DispatchQueue.main.async {
+                self.after(0.3) { self.note("agentpanel \(self.engine): click trail \(what): \(trail.finish())") }
                 if !ok { self.note("FAIL-ENV agentpanel \(self.engine): the driver refused \(what) (\(out)); posted"); fallback(); return done("posted") }
                 done("real")
             }
+        }
+    }
+
+    /// handoffclick: what happened around a real click (mouse events and their windows, key-window changes), noted.
+    final class ClickTrail {
+        private var lines: [String] = []
+        private var monitor: Any?
+        private var observers: [NSObjectProtocol] = []
+        private let t0 = ProcessInfo.processInfo.systemUptime
+        private func ms() -> Int { Int((ProcessInfo.processInfo.systemUptime - t0) * 1000) }
+        private static func name(_ w: NSWindow?) -> String { w.map { NSStringFromClass(type(of: $0)) } ?? "nil" }
+        init(_ what: String) {
+            lines.append("key \(Self.name(NSApp.keyWindow)) main \(Self.name(NSApp.mainWindow))")
+            monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp]) { [weak self] e in
+                guard let self else { return e }
+                self.lines.append("+\(self.ms()) \(e.type == .leftMouseDown ? "down" : "up") in \(Self.name(e.window)) key \(Self.name(NSApp.keyWindow))")
+                return e
+            }
+            for n in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification, NSWindow.willCloseNotification] {
+                observers.append(NotificationCenter.default.addObserver(forName: n, object: nil, queue: nil) { [weak self] note in
+                    guard let self else { return }
+                    self.lines.append("+\(self.ms()) \(note.name.rawValue.replacingOccurrences(of: "NSWindow", with: "")) \(Self.name(note.object as? NSWindow))")
+                })
+            }
+        }
+        func finish() -> String {
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = nil
+            observers.forEach { NotificationCenter.default.removeObserver($0) }
+            observers = []
+            return lines.joined(separator: "; ")
         }
     }
 
@@ -448,10 +481,12 @@ final class AgentPanelCheck {
                 if let w { shotView(w, "agentpanel-watch-approval") }
                 press("agentwatch-deny", "Deny in Watch", in: w, fallback: { w?.answerApproval(allow: false) ?? self.run.answerApproval(allow: false) }) { [self] how in
                     untilIdle { [self] in
+                        // Watch mirrors the run's approval a main-queue turn later (AgentTaskCenter.changed, received on main).
+                        runner.waitUntil({ self.run.approval == nil && w?.approvalShown != true }, timeout: 2) { [self] in
                         if case .stopped = run.state { check(true, "(watch) Deny in Watch stops the run [\(how) click]") }
                         else { check(false, "(watch) Deny in Watch stops the run [\(how) click] (state \(run.state))") }
                         check(!fake.targets.contains("/paid"), "(watch) nothing was paid")
-                        check(run.approval == nil && w?.approvalShown != true, "(watch) answering in Watch clears both cards")
+                        check(run.approval == nil && w?.approvalShown != true, "(watch) answering in Watch clears both cards (panel \(run.approval == nil ? "clear" : "up"), Watch \(w?.approvalShown == true ? "up" : "clear"))")
                         check(run.steps.contains { $0.kind == .decision && $0.text.hasPrefix("Declined: Pay") }, "(watch) the panel logs the decision made in Watch")
                         // The other way: Allow in the panel clears Watch's card.
                         start("watchsend", [.tool("navigate", ["url": "\(base)/mail.html"]), .tool("left_click", ["coordinate": [80, 320]]),
@@ -471,6 +506,7 @@ final class AgentPanelCheck {
                                 }
                             }
                         }
+                    }
                     }
                 }
             }

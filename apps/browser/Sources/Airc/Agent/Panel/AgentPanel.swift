@@ -334,8 +334,17 @@ struct AgentPanelView: View {
                     .fixedSize(horizontal: false, vertical: true).testAnchor("agent.handoff.note")
             }
         }
-        .id(settingsRev)
+        // The buttons keep their identity when the configs are read again (every window that becomes key or closes
+        // bumps settingsRev): a new identity between a click's mouse-down and mouse-up drops the click (handoffclick).
+        .id(Self.rebuildsHandoff ? settingsRev : 0)
     }
+
+    #if AIRC_TESTING
+    /// `AIRC_HANDOFFCLICK_OFF=1` (test builds): the hand-off buttons are made anew on every re-read, as before.
+    static let rebuildsHandoff = ProcessInfo.processInfo.environment["AIRC_HANDOFFCLICK_OFF"] == "1"
+    #else
+    static let rebuildsHandoff = false
+    #endif
 
     private var footer: some View {
         VStack(alignment: .leading, spacing: 8) {
