@@ -22,6 +22,10 @@ final class SnapshotRunner {
     var uiAttempt: UICheckAttempt?
     var collectingUICase = false
     private var started = false
+    /// A check's own deadline already called finish(): steps that come after (a stuck callback that returned during
+    /// the teardown) don't run, so none touches the closing window (fsfollow: fullscreen-exit's trailing step trapped
+    /// on the nil controller).
+    var stepsHalted = false
 
     init(app: AppDelegate, directory: URL, script: String) {
         UICheckAttempt.observeWrites()
@@ -400,6 +404,7 @@ final class SnapshotRunner {
     }
 
     private func next() {
+        guard !stepsHalted else { return }
         guard !steps.isEmpty else { return finish() }
         let s = steps.removeFirst()
         stepCounter += 1

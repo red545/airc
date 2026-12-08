@@ -103,11 +103,25 @@ extension SnapshotRunner {
         }
         // webkit-switch: the hide contract, six WebKit enter/exit animations (~0.7 s each way) and a return check per
         // case took ~36 s of 44 already; every wait inside is bounded on its own.
-        let attemptBudget: Double = mode == "native-shortcut" || mode == "native-escape" ? 100 : mode == "webkit-switch" ? 60 : 44
+        // webkit (fsfollow, 2026-12-08): six element full screens of WebKit's own window, each a native Space enter
+        // (1.5-3.3 s to WebKit state 2) and exit (2.4-3.3 s to state 0) plus 0.8 s of fixed waits and 0.6-1.9 s of
+        // cleanup: 7-8 s a case, 45 s in all on buildmac (stage timings), so 44 s ran out in the last case's exit
+        // with nothing stuck. On a slow day exits took up to 5.3 s and enters 3.3 s (8-11 s a case): 75 s.
+        let attemptBudget: Double = mode == "native-shortcut" || mode == "native-escape" ? 100
+            : mode == "webkit" ? 75 : mode == "webkit-switch" ? 60 : 44
+        Self.fullscreenStages = []
+        Self.fullscreenStage = "start"
+        Self.fullscreenPending = [:]
         let deadline = DispatchWorkItem { [weak self] in
             guard let self else { return }
-            if c.window.styleMask.contains(.fullScreen) { c.window.toggleFullScreen(nil) }
+            // fsfollow: no step after this one runs; a stuck step whose callback returns during the teardown used to
+            // reach the trailing step below with the controller gone (EXC_BREAKPOINT on `c`).
+            stepsHalted = true
+            safety.stop()
+            if let w = app?.controller?.window, w.styleMask.contains(.fullScreen) { w.toggleFullScreen(nil) }
             note("FAIL [independent] fullscreen exit: exceeded the \(Int(attemptBudget)) s attempt budget")
+            note("fullscreen exit: stuck at \(Self.fullscreenStageDescription)")
+            note("fullscreen exit: stages (s from the start) \(Self.fullscreenStagesDescription)")
             DispatchQueue.main.asyncAfter(deadline: .now() + 3) { self.finish() }
         }
         // The shared outer watchdog remains independent of this main-queue deadline.
@@ -127,10 +141,35 @@ extension SnapshotRunner {
         run { [self] in
             deadline.cancel()
             safety.stop()
+            Self.fullscreenStage = "done"
+            note("fullscreen exit: stages (s from the start) \(Self.fullscreenStagesDescription)")
             // Never leave the display in full screen, whatever failed above.
-            if c.window.styleMask.contains(.fullScreen) { c.window.toggleFullScreen(nil) }
+            if let w = app?.controller?.window, w.styleMask.contains(.fullScreen) { w.toggleFullScreen(nil) }
         }
         wait(0.3)
+    }
+
+    /// fsfollow: where a page case is (the last stage it reached) and the WebKit scripts that haven't answered, for the
+    /// attempt-budget FAIL line.
+    static var fullscreenStage = "" {
+        didSet { fullscreenStages.append((CACurrentMediaTime(), fullscreenStage)) }
+    }
+    /// Every stage with its time: where the attempt's seconds went (the note at the end, and the budget FAIL line).
+    static var fullscreenStages: [(time: CFTimeInterval, stage: String)] = []
+    static var fullscreenStagesDescription: String {
+        guard let first = fullscreenStages.first?.time else { return "" }
+        return fullscreenStages.map { String(format: "%.1f %@", $0.time - first, $0.stage) }.joined(separator: " | ")
+    }
+    static var fullscreenPending: [Int: (expression: String, since: CFTimeInterval)] = [:]
+    static var fullscreenStageDescription: String {
+        let now = CACurrentMediaTime()
+        let pending = fullscreenPending.sorted { $0.key < $1.key }
+            .map { String(format: "“%@” %.1f s", String($0.value.expression.prefix(60)), now - $0.value.since) }.joined(separator: ", ")
+        let trail = WebKitTab.fullscreenTrail.suffix(12).map { String(format: "%+.0f %@", ($0.time - now) * 1000, $0.what) }.joined(separator: " | ")
+        let windows = NSApp.windows.filter(\.isVisible).map {
+            "\(type(of: $0))\($0.isKeyWindow ? " key" : "")\($0.styleMask.contains(.fullScreen) ? " fs" : "") a\(String(format: "%.2f", $0.alphaValue))"
+        }.joined(separator: ", ")
+        return "\(fullscreenStage); WebKit scripts unanswered [\(pending)]; windows [\(windows)]; active \(NSApp.isActive); trail (ms from now) [\(trail)]"
     }
 
     /// The last guard (WindowController.trafficLightsMoved): a titlebar move reported from deep in the stack, as in
@@ -496,6 +535,7 @@ extension SnapshotRunner {
         var webOtherTab = ""
         var otherTab = ""
         let littleJoined = LittleArcController.joinsActiveSpace
+        var evaluations = 0
         let html = """
         <title>Fullscreen fixture</title><div id="box"><button id="leave" onclick="document.exitFullscreen()">Exit</button></div>
         <canvas id="canvas" width="160" height="90"></canvas><video id="video" muted playsinline></video>
@@ -554,7 +594,13 @@ extension SnapshotRunner {
         func evaluate(_ expression: String, on target: EngineTab? = nil, _ completion: @escaping (Bool) -> Void) {
             guard let p = target ?? page else { return completion(false) }
             if ProtectedMedia.isWebKitPage(p) {
-                p.evaluate(expression) { completion(($0 as? Bool) ?? (($0 as? NSNumber)?.boolValue ?? false)) }
+                evaluations += 1
+                let id = evaluations
+                Self.fullscreenPending[id] = (expression, CACurrentMediaTime())
+                p.evaluate(expression) {
+                    Self.fullscreenPending[id] = nil
+                    completion(($0 as? Bool) ?? (($0 as? NSNumber)?.boolValue ?? false))
+                }
                 return
             }
             engine.devToolsCall("Runtime.evaluate", params: ["expression": expression, "userGesture": true,
@@ -796,25 +842,30 @@ extension SnapshotRunner {
             for exit in exits {
                 let name = "HTML5 \(mode)/\(target)/\(exit)"
                 step { [self] done in
+                    Self.fullscreenStage = "\(name): enter"
                     guard permitted() else { entered = false; return done() }
                     if ProtectedMedia.isWebKitPage(page) {
                         guard appIsActive(name) else { entered = false; return done() }
                         // The tab was shown again just before (the hide contract above, or the last case's switch
                         // back); WebKit makes its document visible a moment later, and refuses full screen in a
                         // hidden one. A page that stays hidden on its own tab fails here.
+                        Self.fullscreenStage = "\(name): page visible?"
                         poll("document.visibilityState==='visible'", timeout: 3) { visible in
                             guard visible else {
                                 entered = false
                                 self.check(false, "\(name): the page is visible again on its tab before entering (still hidden after 3 s)")
                                 return done()
                             }
+                            Self.fullscreenStage = "\(name): request"
                             evaluate("video.play();window.__fs='asked';\(target).requestFullscreen().then(()=>{__fs='in'},e=>{__fs='refused: '+e.message});true") { _ in
                                 poll("document.fullscreenElement===\(target)", timeout: 4) { ok in
                                     entered = ok
                                     page?.evaluate("window.__fs") { state in
                                         self.check(ok, "\(name): entered (\(state ?? "-"), WebKit full screen \(String(describing: webKitFullscreen().map { $0.rawValue })))")
                                         // WebKit's own window animates in; leave it once it is there.
+                                        Self.fullscreenStage = "\(name): entered, waiting for WebKit state 2"
                                         self.waitUntil({ webKitFullscreen() == .inFullscreen }, timeout: 3) {
+                                            Self.fullscreenStage = "\(name): entered, WebKit state \(webKitFullscreen().map { "\($0.rawValue)" } ?? "-")"
                                             presentationWindow = page?.view.window
                                             done()
                                         }
@@ -832,6 +883,7 @@ extension SnapshotRunner {
                 }
                 wait(0.4)
                 step { [self] done in
+                    Self.fullscreenStage = "\(name): leave (\(exit))"
                     guard entered, let page else { return done() }
                     trailFrom = WebKitTab.fullscreenTrail.count
                     switchAt = CACurrentMediaTime()
@@ -876,6 +928,7 @@ extension SnapshotRunner {
                 }
                 wait(0.4)
                 step { [self] done in
+                    Self.fullscreenStage = "\(name): waiting for the exit"
                     guard entered else { return done() }
                     let switched = exit == "tab" || exit == "space" || exit == "empty"
                     let webKitPage = ProtectedMedia.isWebKitPage(page)
@@ -911,6 +964,7 @@ extension SnapshotRunner {
                         // Cleanup even on failed exit; the next request must start windowed.
                         let leave = ProtectedMedia.isWebKitPage(page) ? "(document.fullscreenElement&&document.exitFullscreen(),true)"
                             : "(async()=>{if(document.fullscreenElement)await document.exitFullscreen();return true})()"
+                        Self.fullscreenStage = "\(name): cleanup"
                         evaluate(leave) { _ in
                             if switched {
                                 self.c.switchToSpace(originalSpace, animated: false)
@@ -947,8 +1001,12 @@ extension SnapshotRunner {
                         }
                     }
                     if webKitPage {
-                        poll(switched ? "!document.fullscreenElement && document.hidden" : "!document.fullscreenElement && !video.paused", timeout: 4) { ok in
+                        // AppKit's exit of WebKit's full-screen window took 3.0-5.3 s on buildmac (fsfollow, 2026-12-08); the page
+                        // was out and playing every time it took more than 4 s. This asserts the exit, not its speed.
+                        poll(switched ? "!document.fullscreenElement && document.hidden" : "!document.fullscreenElement && !video.paused", timeout: 6) { ok in
+                            Self.fullscreenStage = "\(name): page out (\(ok)), WebKit state \(webKitFullscreen().map { "\($0.rawValue)" } ?? "-")"
                             self.waitUntil({ webKitFullscreen() == .notInFullscreen }, timeout: 4) {
+                                Self.fullscreenStage = "\(name): WebKit state \(webKitFullscreen().map { "\($0.rawValue)" } ?? "-")"
                                 // WebKit orders its full-screen window out just after it reports notInFullscreen
                                 // (~20 ms). Wait for that, bounded: a window still up after 1 s is a stuck one.
                                 let zero = CACurrentMediaTime()
