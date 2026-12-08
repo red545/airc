@@ -384,6 +384,29 @@
    ]
   },
   {
+   "id": "frames-fg-cbkey",
+   "kind": "nf",
+   "script": "frames",
+   "mode": "fg",
+   "tag": "-cbkey",
+   "nf_env": [
+    "AIRC_FRAMES_ONLY=cbkey"
+   ],
+   "engines": {
+    "chromium": 1,
+    "webkit": 1
+   },
+   "limit": 300,
+   "seconds": {
+    "chromium": 60,
+    "webkit": 75
+   },
+   "paths": [
+    "S/Debug/FrameScenario.swift"
+   ],
+   "note": "keyblink's Command Bar keystroke frame probe (ac46b744). Measurement only: its one PASS line is the UI preflight (keyblink runs 1 PASS, 0 FAIL; 0.1.87 tail C+W 1/0). Was an --extra row in release099."
+  },
+  {
    "id": "devtools-real",
    "kind": "nf",
    "script": "devtools",
