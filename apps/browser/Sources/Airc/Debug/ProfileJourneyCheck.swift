@@ -43,6 +43,14 @@ extension SnapshotRunner {
                     note("FAIL-ENV profilejourney \(tag): our window isn't the active key window under \(anchor) (active \(NSApp.isActive))")
                     return done()
                 }
+                // profilehang: which view the press point hits in our window, and the card's rect, at the press.
+                var chain: [String] = []
+                var hv = w.contentView?.superview?.hitTest(p)
+                while let v = hv, chain.count < 4 { chain.append(String(describing: type(of: v)).prefix(40).description); hv = v.superview }
+                let cardRect = h.superview.map { $0.convert($0.bounds, to: nil) } ?? .zero
+                note("profilejourney \(tag) press: \(anchor) at \(p) card \(cardRect) inCard \(cardRect.contains(p)) hits \(chain.joined(separator: " < "))"
+                     + (c.createProfilePanel.map { " step \($0.model.step) name '\($0.model.name)' canContinue \($0.model.canContinue)" } ?? "")
+                     + ((w.firstResponder as? NSTextView).map { " editor '\($0.string)'" } ?? ""))
                 UIDriverClient.run(["--click", String(Double(s.x)), String(Double(top - s.y))]) { ok, out in
                     if !ok { self.note("FAIL-ENV profilejourney \(tag): the driver's click on \(anchor) (\(out.prefix(200)))") }
                     else { self.note("profilejourney \(tag): \(anchor) real click") }
@@ -231,6 +239,9 @@ extension SnapshotRunner {
                     spare = self.c.profiles.spareDirectory
                     self.c.createProfilePanel?.model.name = name
                     self.c.createProfilePanel?.model.colorIndex = warm
+                    let fr = self.c.window.firstResponder
+                    self.note("profilejourney \(tag): name set with first responder \(fr.map { String(describing: type(of: $0)) } ?? "none")"
+                              + ((fr as? NSTextView).map { " editing '\($0.string)'" } ?? ""))
                     done()
                 }
             }
@@ -240,11 +251,23 @@ extension SnapshotRunner {
                 check(c.createProfilePanel?.model.chosen == [spaces[i]] && c.createProfilePanel?.model.dotSteps.count == 4,
                       "profilejourney \(tag): step 2 has the Space ticked and four steps in its dots")
             }
-            journeyClick(tag, "profile.primary")
+            // profilehang: AIRC_PJ_NO_CREATE=1 leaves Create Profile unpressed (the 0.1.87 tail's state): the run must end
+            // with FAIL lines, not wait for the watchdog.
+            if ProcessInfo.processInfo.environment["AIRC_PJ_NO_CREATE"] != "1" { journeyClick(tag, "profile.primary") }
             step { [self] done in waitUntil({ self.c.profileJourney?.panel.model.step == .theme }, timeout: 3) { done() } }
             profileSignInMain { [self] in
                 let p = c.store.state.profiles.values.first { $0.name == name }
                 made[tag] = p?.id
+                // profilehang: when Create didn't make the profile, say what the card was doing.
+                if p == nil {
+                    let panel = c.createProfilePanel ?? c.profileJourney?.panel
+                    let card = panel?.hostingView.superview
+                    let pt = panel.flatMap { anchorPoint("profile.primary", in: $0.hostingView) }
+                    let cardRect = card.map { $0.convert($0.bounds, to: nil) }
+                    note("profilejourney \(tag) diag: no profile \(name); create panel \(c.createProfilePanel != nil), journey \(c.profileJourney != nil), "
+                         + "step \(String(describing: panel?.model.step)), name '\(panel?.model.name ?? "-")' canContinue \(panel?.model.canContinue ?? false), error \(panel?.model.error ?? "none"), card \(card?.frame.size ?? .zero), "
+                         + "content \(panel?.hostingView.fittingSize ?? .zero), primary at \(pt.map { "\($0)" } ?? "none") card in window \(cardRect.map { "\($0)" } ?? "none")")
+                }
                 check(p != nil && c.store.space(spaces[i])?.profileID == p?.id && p?.engineDirectory == spare,
                       "profilejourney \(tag): Create Profile made \(name) on the warm spare and moved the Space to it")
                 check(c.createProfilePanel == nil && c.profileJourney?.panel.superview === c.root && c.profileJourney?.panel.model.step == .theme
@@ -257,6 +280,11 @@ extension SnapshotRunner {
         // 1. The whole journey: colour (live) → Next → Sign in to Google → the account → closes by itself.
         let ocean = DesignTheme.preset("ocean")!.model
         create("journey", 0, "Journey")
+        // profilehang stress: AIRC_PJ_CREATE_ONLY=1 ends the run after the first Create (many short launches).
+        if ProcessInfo.processInfo.environment["AIRC_PJ_CREATE_ONLY"] == "1" {
+            profileSignInMain { [self] in note("profilejourney: create-only stress run ends here"); fixture.stop() }
+            return
+        }
         route { made["journey"] ?? "" }
         journeyClick("journey", "journey.theme.ocean")
         profileSignInMain { [self] in
@@ -294,7 +322,9 @@ extension SnapshotRunner {
             let page = { self.c.engineTab(for: tabID) }
             signInPage(page, until: "!!document.getElementById('alex@example.com')") { ok in
                 self.check(ok, "profilejourney journey: the fixture's sign-in page loads")
-                page()?.evaluate("document.getElementById('alex@example.com').click()") { _ in done() }
+                // profilehang: no page (an earlier step failed) must end the step, not leave it waiting for the watchdog.
+                guard let t = page() else { return done() }
+                t.evaluate("document.getElementById('alex@example.com').click()") { _ in done() }
             }
         }
         step { [self] done in
@@ -393,7 +423,8 @@ extension SnapshotRunner {
             let page = { self.c.engineTab(for: sideTab) }
             signInPage(page, until: "!!document.getElementById('blair@example.com')") { ok in
                 self.check(ok, "profilejourney sidebar: the fixture's sign-in page loads")
-                page()?.evaluate("document.getElementById('blair@example.com').click()") { _ in done() }
+                guard let t = page() else { return done() }
+                t.evaluate("document.getElementById('blair@example.com').click()") { _ in done() }
             }
         }
         step { [self] done in
