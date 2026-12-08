@@ -2,6 +2,30 @@
   "schema": 1,
   "releases": [
     {
+      "version": "0.1.87",
+      "highlights": [
+        {
+          "title": "Faster Command Bar typing",
+          "lead": "Typing in the Command Bar stays smooth",
+          "detail": "Typing in the Command Bar (⌘T or ⌘L) no longer stalls on every second key: the result rows now redraw while you pause, so each keystroke shows up without delay.",
+          "icon": "keyboard",
+          "action": "commandBar"
+        },
+        {
+          "title": "Hand to Claude clicks work",
+          "lead": "Hand to Claude buttons respond to every click",
+          "detail": "In the Agent panel, Connect Claude Desktop and the Hand to Claude Desktop or Claude Code buttons no longer ignore a click when another window closes or becomes active.",
+          "icon": "hand.point.up.left"
+        },
+        {
+          "title": "Smoother Space swipes",
+          "lead": "Swipes between Spaces stay smooth",
+          "detail": "Swiping between Spaces with two fingers now moves the sidebar as one piece instead of redrawing every tab name on each frame, so the swipe drops fewer frames.",
+          "icon": "hand.draw"
+        }
+      ]
+    },
+    {
       "version": "0.1.86",
       "highlights": [
         {

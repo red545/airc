@@ -1,15 +1,28 @@
-# Airc 0.1.86 public beta
+# Airc 0.1.87 public beta
 
 Airc is an Arc-style browser with a native macOS interface on Chromium 156.0.8078.129.
-This update makes full screen with the Safari engine close cleanly, so the page and your keys come straight back. It
-includes everything from 0.1.85. The release manifest records the exact build, source and checksums.
+This update makes typing in the Command Bar smoother, so every second keystroke no longer stalls. It includes
+everything from 0.1.86. The release manifest records the exact build, source and checksums.
 
 - **Mac:** Apple silicon only, macOS 14 or later. Tested on macOS 26.
 - **Installing:** open the signed, notarized DMG and drag Airc to Applications.
 - **Updates:** Stable checks automatically. Choose Nightly in Settings → General to try newer builds.
   Switching back never downgrades your data.
 
-## New since 0.1.85
+## New since 0.1.86
+
+- **Typing in the Command Bar stays smooth.** Every second keystroke in the Command Bar used to stall for a frame or
+  two, because macOS made each result row wait while it redrew its text. Airc now lets the rows catch up while you
+  pause, so keys keep pace with the screen (on the build Mac, keystrokes that took three frames or more to show fell
+  from 29 of 174 to 0 with Chromium, and from 38 of 174 to 0 with the Safari engine).
+- **Hand to Claude buttons respond to every click.** The Agent panel's Connect Claude Desktop, Hand to Claude Desktop
+  and Hand to Claude Code buttons could ignore a click when another window closed or became active at the same moment
+  (most often with Chromium, right after an agent's window closed). They now respond to every click.
+- **Swipes between Spaces stay smooth.** While you swipe between Spaces, Airc now moves the sidebar's Space strip as
+  one piece instead of redrawing every tab and folder name on each frame, so swipes drop fewer frames (on the build
+  Mac, late frames in swipe cases fell from about 10% to 4% with Chromium and to 2% with the Safari engine).
+
+## Included from 0.1.86
 
 - **Full screen closes cleanly with the Safari engine.** With the Safari engine, leaving a video or other page
   element's full screen (Esc, the page's own button, switching tabs or ⌘T) sometimes left an empty full-screen window
@@ -1243,3 +1256,5 @@ Source: `fe48b4fa952c59184286d5d665b50cd3487197f8`. Build: `202612062344`. Chann
 Source: `01cd042441800671899b5892750a2f0da2c50569`. Build: `202612071013`. Channel: stable. Engine: official.
 
 Source: `769e66b51f64d58b0ddd6e01e8aa0dffeca7778c`. Build: `202612071845`. Channel: stable. Engine: official.
+
+Source: `573565541a67bbacec5f315242af41f9429d88de`. Build: `202612080415`. Channel: stable. Engine: official.
