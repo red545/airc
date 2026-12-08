@@ -2,23 +2,23 @@ WEBVTT
 
 NOTE The recording has no sound; these captions say what happens on screen.
 
-00:00.000 --> 00:05.694
+00:00.000 --> 00:05.637
 Airc, on a made-up coffee shop. ⌘T opens the Command Bar; Ask hands what you type to the Airc Agent.
 
-00:05.694 --> 00:09.238
+00:05.637 --> 00:09.173
 The task: “Compare the Pour and Rapid kettles and buy the better one for pour over coffee. Ask me before you pay.”
 
-00:09.238 --> 00:19.087
+00:09.173 --> 00:19.471
 The task's page opens as a tab in Today, with a glow and the bar “Codex is using this tab” at the foot of the page. The agent searches the shop and puts both kettles side by side, while the pane beside it lists each step.
 
-00:19.087 --> 00:25.327
+00:19.471 --> 00:26.393
 Take over gives you the tab at once; Stop ends the task. Until then your clicks and typing don't reach the page.
 
-00:25.327 --> 00:29.958
+00:26.393 --> 00:31.180
 The agent says why the Pour suits pour-over, adds it to the bag and goes to payment.
 
-00:29.958 --> 00:37.118
+00:31.180 --> 00:38.923
 At Pay, Airc stops it and asks in the pane: Airc will press “Pay €79.00”, for the Pour gooseneck kettle, total €79.00. Allow once is clicked.
 
-00:37.118 --> 00:42.618
+00:38.923 --> 00:44.423
 The order is placed and the tab is yours again. The pane shows a receipt: Paid, the order number, Open page and Copy, and the agent says which kettle it bought and why.

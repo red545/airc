@@ -182,14 +182,33 @@ final class SignInCheck {
         }
         func go() {
             let s = w.convertPoint(toScreen: p), top = NSScreen.screens.first?.frame.maxY ?? 0
-            let under = NSWindow.windowNumber(at: s, belowWindowWithWindowNumber: 0)
-            if inactive || under != w.windowNumber {
-                note("\(what): at the click point: \(under == w.windowNumber ? "the target window" : "window \(under) (\(Self.windowOwner(under)))"), "
-                     + "target key \(w.isKeyWindow), app active \(NSApp.isActive)")
-            }
-            UIDriverClient.run(["--click", String(Double(s.x)), String(Double(top - s.y))]) { ok, out in
-                if !ok { self.note("FAIL-ENV \(what): the UI driver's click failed (\(out.prefix(160)))") }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: done)
+            func under() -> Int { NSWindow.windowNumber(at: s, belowWindowWithWindowNumber: 0) }
+            // popuptoast: a real click goes where the window server has the windows, which can trail AppKit's order: right
+            // after the browser window came forward (un-minimized by the case before), Little Airc was key and first in
+            // NSApp.orderedWindows but the browser window was still over it on screen, and the click landed there (the
+            // page never got it, no pop-up, no toast). A person clicks what they see, so the click waits (up to 3 s) until
+            // the target is the window at the point. AIRC_SIGNIN_CLICK_NOWAIT=1 clicks at once (the before arm).
+            let first = under(), t0 = Date()
+            let waits = !inactive && env["AIRC_SIGNIN_CLICK_NOWAIT"] != "1"
+            r.waitUntil({ !waits || under() == w.windowNumber }, timeout: 3) { [self] in
+                let now = under(), ms = Int(Date().timeIntervalSince(t0) * 1000)
+                if inactive || first != w.windowNumber || now != w.windowNumber {
+                    note("\(what): at the click point: \(now == w.windowNumber ? "the target window" : "window \(now) (\(Self.windowOwner(now)))"), "
+                         + "target key \(w.isKeyWindow), app active \(NSApp.isActive)"
+                         + (first != w.windowNumber && !inactive ? " (window \(first) (\(Self.windowOwner(first))) there first; waited \(ms) ms)" : ""))
+                }
+                if waits, now != w.windowNumber {
+                    note("FAIL-ENV \(what): window \(now) (\(Self.windowOwner(now))) still over the target at the click point after 3 s")
+                }
+                // The press's mouse events and key changes, where the window was late (which window took the press).
+                let trail = first != w.windowNumber && !inactive ? AgentPanelCheck.ClickTrail(what) : nil
+                UIDriverClient.run(["--click", String(Double(s.x)), String(Double(top - s.y))]) { ok, out in
+                    if !ok { self.note("FAIL-ENV \(what): the UI driver's click failed (\(out.prefix(160)))") }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                        if let trail { self.note("\(what): click trail: \(trail.finish())") }
+                        done()
+                    }
+                }
             }
         }
         if inactive { return deactivate(go) }
@@ -503,7 +522,10 @@ final class SignInCheck {
         if chromium {
             pressPage("Little Airc late pop-up \(mode)", { little?.page }, "late")
             expect("little arc: a blocked pop-up in Little Airc shows a toast with Open (before: nothing)", timeout: 12,
-                   { little?.toast.shownText == BlockedPopupNotice.text }, { "toast \(little?.toast.shownText ?? "none")" })
+                   { little?.toast.shownText == BlockedPopupNotice.text },
+                   { "toast \(little?.toast.shownText ?? "none"), last toast \(BlockedPopupNotice.shared.lastShown ?? "none"), "
+                     + "blocked \(little?.page.flatMap { p in SiteControlsCenter.shared.map { $0.activity(of: p).blockedPopups.count } } ?? -1), "
+                     + "Little Airc key \(little?.window.isKeyWindow ?? false)" })
         }
         // A first click on Little Airc's page with Airc in the background reaches the page (LA-1's first press). Little
         // Airc in front first (the pop-up case brought the browser window over it), as after a link from another app.

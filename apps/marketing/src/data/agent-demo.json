@@ -1,9 +1,9 @@
 {
- "rev": "48b57d625101db4aa46d6baee5d9e521224fb31c",
- "version": "0.1.76",
+ "rev": "006a614f6442bb2e019415fad6dd81c961c03847",
+ "version": "0.1.87",
  "width": 1600,
  "height": 1000,
- "seconds": 42.6,
+ "seconds": 44.4,
  "alt": "A recording of Airc on a made-up coffee shop: ⌘T opens the Command Bar, Ask is picked, and the task “Compare the Pour and Rapid kettles and buy the better one for pour over coffee. Ask me before you pay.” is typed. The task’s page opens as a tab in Today, with a glow and the bar “Codex is using this tab · Take over · Stop” at the foot of the page, while the pane beside it lists each step. The agent searches the shop and puts both kettles side by side; the pointer rests on Take over and Stop. It says why the Pour is better for pour-over, adds it to the bag and goes to payment. At Pay, Airc stops and asks in the pane, saying it will press “Pay €79.00” for the Pour gooseneck kettle, total €79.00. Allow once is clicked, the order is placed, the pane shows a receipt (Paid, the order number, Open page, Copy), and the agent says what it bought and why.",
  "chapters": [
   {
@@ -11,7 +11,7 @@
    "label": "Ask from ⌘T"
   },
   {
-   "at": 5.4,
+   "at": 5.3,
    "label": "Say what you need"
   },
   {
@@ -19,15 +19,15 @@
    "label": "It works in your tab"
   },
   {
-   "at": 19.1,
+   "at": 19.5,
    "label": "Take over any time"
   },
   {
-   "at": 30.0,
+   "at": 31.2,
    "label": "It asks before it pays"
   },
   {
-   "at": 37.1,
+   "at": 38.9,
    "label": "Done"
   }
  ],
