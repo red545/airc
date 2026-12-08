@@ -408,6 +408,70 @@
    "note": "keyblink's Command Bar keystroke frame probe (ac46b744). Measurement only: its one PASS line is the UI preflight (keyblink runs 1 PASS, 0 FAIL; 0.1.87 tail C+W 1/0). Was an --extra row in release099."
   },
   {
+   "id": "arcimport2-tfg",
+   "kind": "nf",
+   "script": "arcimport2",
+   "mode": "tfg",
+   "engines": {
+    "chromium": 1,
+    "webkit": 1
+   },
+   "limit": 300,
+   "seconds": {
+    "chromium": 60,
+    "webkit": 60
+   },
+   "paths": [
+    "S/Debug/ArcImport2Check.swift"
+   ],
+   "note": "realclickwait 8df16205 moved its one-shot on-top sample before a real press onto PressGate; no catalog entry before. want 1 = ran with 0 FAIL until an owner records the real PASS count (release100, 0.1.88 tail). tfg: dedicated session + the driver's real keys, the only mode that runs the press code."
+  },
+  {
+   "id": "parityp02-tfg",
+   "kind": "nf",
+   "script": "parityp02",
+   "scripts": [
+    "parityp02-relaunch"
+   ],
+   "mode": "tfg",
+   "engines": {
+    "chromium": 1,
+    "webkit": 1
+   },
+   "limit": 300,
+   "seconds": {
+    "chromium": 60,
+    "webkit": 60
+   },
+   "paths": [
+    "S/Debug/ParityP02Check.swift"
+   ],
+   "note": "realclickwait 8df16205 moved its one-shot on-top sample before a real press onto PressGate; no catalog entry before. want 1 = ran with 0 FAIL until an owner records the real PASS count (release100, 0.1.88 tail). tfg: dedicated session + the driver's real keys, the only mode that runs the press code. parityp02-relaunch (needs parityp02's data) shares the changed press helper and is covered by this run."
+  },
+  {
+   "id": "parityp19b-tfg",
+   "kind": "nf",
+   "script": "parityp19b",
+   "scripts": [
+    "parityp19b-relaunch",
+    "parityp19b-ui"
+   ],
+   "mode": "tfg",
+   "engines": {
+    "chromium": 1,
+    "webkit": 1
+   },
+   "limit": 300,
+   "seconds": {
+    "chromium": 60,
+    "webkit": 60
+   },
+   "paths": [
+    "S/Debug/ParityP19bCheck.swift"
+   ],
+   "note": "realclickwait 8df16205 moved its one-shot on-top sample before a real press onto PressGate; no catalog entry before. want 1 = ran with 0 FAIL until an owner records the real PASS count (release100, 0.1.88 tail). tfg: dedicated session + the driver's real keys, the only mode that runs the press code. parityp19b-relaunch/-ui run the same parityP19bScenario and press helper; covered by this run."
+  },
+  {
    "id": "devtools-real",
    "kind": "nf",
    "script": "devtools",
