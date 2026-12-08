@@ -285,13 +285,23 @@ extension SnapshotRunner {
         capture("prefs-\(pass)-read")
     }
 
-    /// The app key and in front for real input; FAIL-ENV when it can't be.
-    private func prefsFront(_ w: NSWindow, tag: String, _ done: @escaping (Bool) -> Void) {
+    /// The app key and in front for real input, and `w` (or one of its child windows) the window on screen at `point`
+    /// (screen coordinates), where the real press will land; FAIL-ENV when it can't be.
+    /// hapticdrag: AppKit says `w` is key and front at once, but the window server applies the raise ~50–120 ms later
+    /// (measured on the build Mac). A real press sent before then lands on the window that was on top: the haptic-off
+    /// drag started on Settings, which the switch click had just put over the sidebar, so the tab never moved.
+    private func prefsFront(_ w: NSWindow, at point: NSPoint, tag: String, _ done: @escaping (Bool) -> Void) {
         NSApp.activate(ignoringOtherApps: true)
         w.makeKeyAndOrderFront(nil)
-        waitUntil({ NSApp.isActive && w.isKeyWindow && w.isOnActiveSpace }, timeout: 3) {
-            let ok = NSApp.isActive && w.isKeyWindow && w.isOnActiveSpace
-            if !ok { self.note("FAIL-ENV \(tag): window not key/active (active=\(NSApp.isActive), key=\(w.isKeyWindow), space=\(w.isOnActiveSpace))") }
+        func onTop() -> Int { NSWindow.windowNumber(at: point, belowWindowWithWindowNumber: 0) }
+        func ours(_ n: Int) -> Bool { n == w.windowNumber || (w.childWindows ?? []).contains { $0.windowNumber == n } }
+        let ready = { NSApp.isActive && w.isKeyWindow && w.isOnActiveSpace && ours(onTop()) }
+        waitUntil(ready, timeout: 3) {
+            let ok = ready()
+            if !ok {
+                let top = onTop(), name = NSApp.windows.first { $0.windowNumber == top }.map { "\(type(of: $0)) “\($0.title)”" } ?? "another app's"
+                self.note("FAIL-ENV \(tag): window not key/active/on top where the press goes (active=\(NSApp.isActive), key=\(w.isKeyWindow), space=\(w.isOnActiveSpace), on top at (\(Int(point.x)), \(Int(point.y))): \(top == w.windowNumber ? "it" : "\(name) window \(top)"))")
+            }
             done(ok)
         }
     }
@@ -303,10 +313,10 @@ extension SnapshotRunner {
             guard let page = c.pageView(for: c.currentSpaceID), let a = from(), let b = below() else { check(false, "\(tag): rows to drag"); return done() }
             page.layoutSubtreeIfNeeded()
             guard let ra = page.rows[a], let rb = page.rows[b] else { check(false, "\(tag): rows to drag"); return done() }
-            prefsFront(w, tag: tag) { ok in
+            let s = w.convertPoint(toScreen: ra.convert(NSPoint(x: min(90, ra.bounds.width / 2), y: ra.bounds.midY), to: nil))
+            prefsFront(w, at: s, tag: tag) { ok in
                 guard ok else { return done() }
                 let top = NSScreen.screens.first?.frame.maxY ?? 0
-                let s = w.convertPoint(toScreen: ra.convert(NSPoint(x: min(90, ra.bounds.width / 2), y: ra.bounds.midY), to: nil))
                 let e = w.convertPoint(toScreen: rb.convert(NSPoint(x: min(90, rb.bounds.width / 2), y: rb.bounds.midY), to: nil))
                 let endY = e.y - rb.bounds.height * 0.4
                 let f = { (v: CGFloat) in String(format: "%.1f", v) }
@@ -336,9 +346,10 @@ extension SnapshotRunner {
                 v.layoutSubtreeIfNeeded()
                 let r = a.convert(a.bounds, to: nil)
                 let p = NSPoint(x: r.minX + min(60, r.width / 2), y: r.midY)
-                self.prefsFront(w, tag: tag) { ok in
+                let g = w.convertPoint(toScreen: p)
+                self.prefsFront(w, at: g, tag: tag) { ok in
                     guard ok else { return done() }
-                    let g = w.convertPoint(toScreen: p), top = NSScreen.screens.first?.frame.maxY ?? 0
+                    let top = NSScreen.screens.first?.frame.maxY ?? 0
                     UIDriverClient.run(["--click", String(Double(g.x)), String(Double(top - g.y))]) { ok, out in
                         if !ok { self.note("FAIL-ENV \(tag): the driver refused the click on \(anchor) (\(out))") }
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: done)
