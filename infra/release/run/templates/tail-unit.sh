@@ -10,7 +10,7 @@ exec < /dev/null
 out=@@OUT@@; cd $out; s=@@STATUS@@
 W=@@TREE@@
 log(){ echo "$(date -u +%FT%TZ) tail: $*" >> $out/pipeline.log; }
-until grep -q 'post-live done' pipeline.log; do sleep 30; done
+until grep -qE '^[0-9T:.-]+Z post-live done$' pipeline.log; do sleep 30; done
 while [[ -e $s/release-staging ]] && grep -q '^@@AGENT@@ ' $s/release-staging; do sleep 30; done
 ALLOW=(); [[ -f $out/allows.txt ]] && while IFS= read -r l; do [[ -z $l || $l == \#* ]] || ALLOW+=(--allow "$l"); done < $out/allows.txt
 log "start ($(python3 -c "import json;print(len(json.load(open('$out/plan.json'))['tail']))") launches)"

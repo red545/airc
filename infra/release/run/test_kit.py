@@ -412,3 +412,28 @@ class EngineCommand(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 self.run_engine(out)
             self.assertEqual(json.loads((out / 'kit.json').read_text())['engine_mode'], 'unchanged')
+
+
+class MarkerGreps(unittest.TestCase):
+    """release102: the after-gate unit took its own "no release001 GO, stop" line for a GO; the chain's STOP text quotes
+    'ui checks done'. Marker checks match whole timestamped lines only."""
+    def pattern(self, name, marker):
+        import re as _re
+        src = (HERE / 'templates' / name).read_text()
+        m = _re.search(r"grep -qE '(\^[^']*" + _re.escape(marker) + r"\$)'", src)
+        self.assertIsNotNone(m, f'{name}: no anchored check for {marker!r}')
+        return m.group(1)
+
+    def test_stop_lines_are_not_markers(self):
+        stops = ("2026-12-09T20:59:36Z after-gate: no release001 GO, stop\n"
+                 "2026-12-09T20:59:40Z chain: STOP: after-gate ended without 'ui checks done' (gate, stage or signed checks red)\n"
+                 "2026-12-09T20:59:41Z chain stopped before post-live done\n")
+        for name, marker in (('pipeline-after-gate.sh', 'release001 GO'), ('release-chain.sh', 'ui checks done'),
+                             ('tail-unit.sh', 'post-live done')):
+            pat = self.pattern(name, marker)
+            with tempfile.TemporaryDirectory() as d:
+                log = Path(d) / 'pipeline.log'
+                log.write_text(stops)
+                self.assertEqual(subprocess.run(['grep', '-qE', pat, str(log)]).returncode, 1, (name, 'stop line matched'))
+                log.write_text(stops + f'2026-12-09T21:30:00Z {marker}\n')
+                self.assertEqual(subprocess.run(['grep', '-qE', pat, str(log)]).returncode, 0, (name, 'marker missed'))

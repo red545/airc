@@ -15,7 +15,8 @@ post(){ printf '\n## @@AGENT@@ %s: %s\n' "$(date -u +%Y-%m-%dT%H:%MZ)" "$1" >> $
 stop(){ log "STOP: $1"; hist "chain STOP: $1"; post "ASK chain stopped before the next step: $1 (evidence artifacts/@@AGENT@@/pipeline.log). @lead"; exit 1; }
 
 while systemctl --user is-active -q @@AGENT@@-gate || systemctl --user is-active -q @@AGENT@@-after-gate; do sleep 30; done
-grep -q 'ui checks done' pipeline.log || stop "after-gate ended without 'ui checks done' (gate, stage or signed checks red)"
+grep -qE '^[0-9T:.-]+Z ui checks done$' pipeline.log ||   # release102: whole line; the STOP text quotes the phrase
+   stop "after-gate ended without 'ui checks done' (gate, stage or signed checks red)"
 # A red gate goes on only after a ruling: gate-ruling.txt's first line must be the exact "gate smokes red: …" text in
 # pipeline.log (reds and critical []); otherwise stop and ASK.
 if [[ $(cat gate-smokes.exit 2>/dev/null) != 0 ]]; then

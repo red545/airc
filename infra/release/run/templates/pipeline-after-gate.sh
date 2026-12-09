@@ -10,7 +10,8 @@ log(){ echo "$(date -u +%FT%TZ) $*" >> $out/pipeline.log; }
 # kitfix3: a STOP before the stage ends the release hold; run-stage.sh ends it on success (after stage + distribution).
 trap 'rc=$?; [[ $rc == 0 ]] || python3 @@PRIO@@ unhold @@AGENT@@ --reason "after-gate STOP (rc $rc)" >> $out/pipeline.log 2>&1 || true' EXIT
 while systemctl --user is-active -q @@AGENT@@-gate; do sleep 20; done
-grep -q 'release001 GO' pipeline.log || { log "after-gate: no release001 GO, stop"; exit 1; }
+grep -qE '^[0-9T:.-]+Z release001 GO$' pipeline.log ||   # release102: whole line; 'no release001 GO, stop' matched once
+   { log "after-gate: no release001 GO, stop"; exit 1; }
 ALLOW=(); [[ -f $out/allows.txt ]] && while IFS= read -r l; do [[ -z $l || $l == \#* ]] || ALLOW+=(--allow "$l"); done < $out/allows.txt
 python3 @@PRIO@@ hold @@AGENT@@ >> $out/pipeline.log 2>&1 || true   # kitfix3: renew the release hold
 log "gate smokes start ($(python3 -c "import json;print(len(json.load(open('$out/plan.json'))['gate']))") launches)"
