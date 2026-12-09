@@ -2,6 +2,17 @@
   "schema": 1,
   "releases": [
     {
+      "version": "0.1.89",
+      "highlights": [
+        {
+          "title": "Chromium security update",
+          "lead": "Chromium security update (156.0.8078.149)",
+          "detail": "Airc's Chromium engine is now 156.0.8078.149, with Chrome's latest security fixes. Nothing to do: this update installs it.",
+          "icon": "lock.shield"
+        }
+      ]
+    },
+    {
       "version": "0.1.88",
       "highlights": [
         {

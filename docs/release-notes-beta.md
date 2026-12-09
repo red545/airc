@@ -1,15 +1,20 @@
-# Airc 0.1.88 public beta
+# Airc 0.1.89 public beta
 
-Airc is an Arc-style browser with a native macOS interface on Chromium 156.0.8078.129.
-This update makes hiding and showing the sidebar lighter, so its tab and folder names no longer redraw on every
-frame. It includes everything from 0.1.87. The release manifest records the exact build, source and checksums.
+Airc is an Arc-style browser with a native macOS interface on Chromium 156.0.8078.149.
+This update brings Chromium 156.0.8078.149 with Google's latest security fixes. It includes everything from 0.1.88.
+The release manifest records the exact build, source and checksums.
 
 - **Mac:** Apple silicon only, macOS 14 or later. Tested on macOS 26.
 - **Installing:** open the signed, notarized DMG and drag Airc to Applications.
 - **Updates:** Stable checks automatically. Choose Nightly in Settings → General to try newer builds.
   Switching back never downgrades your data.
 
-## New since 0.1.87
+## New since 0.1.88
+
+- **Chromium security update (156.0.8078.149).** Airc's Chromium engine moves from 156.0.8078.129 to 156.0.8078.149,
+  Chrome's Extended Stable security update of 8 December 2026. Nothing to do: the update installs it.
+
+## Included from 0.1.88
 
 - **The sidebar slides in and out as one piece.** When you hide or show the sidebar with ⌘S, or reveal a hidden
   sidebar by moving the pointer to the window's edge, Airc now moves the sidebar as one piece instead of redrawing
@@ -1267,3 +1272,5 @@ Source: `769e66b51f64d58b0ddd6e01e8aa0dffeca7778c`. Build: `202612071845`. Chann
 Source: `573565541a67bbacec5f315242af41f9429d88de`. Build: `202612080415`. Channel: stable. Engine: official.
 
 Source: `f9f24253caa82248e3d33b21c995266ee026345f`. Build: `202612081653`. Channel: stable. Engine: official.
+
+Source: `a3351820ef1974b0a8208cc5844cd0ad6621d777`. Build: `202612090235`. Channel: stable. Engine: official.
