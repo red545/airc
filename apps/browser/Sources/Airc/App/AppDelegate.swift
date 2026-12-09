@@ -958,16 +958,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // WIN-7: every window is in the session as it is now; the quit closing them doesn't take them out.
             quitWillCloseWindows()
             flushForQuit()
+            startQuitMenuGuard()
             return .terminateNow
         }
         awaitingDownloadQuitAnswer = true
         confirm(downloads.runningCount) { [weak self] quit in
             self?.awaitingDownloadQuitAnswer = false
-            if quit { self?.quitWillCloseWindows(); self?.flushForQuit() }
-            else { BundleReplacementMonitor.shared.quitCancelled() }
+            if quit { self?.quitWillCloseWindows(); self?.flushForQuit(); self?.startQuitMenuGuard() }
+            else { QuitMenuGuard.quitCancelled(); BundleReplacementMonitor.shared.quitCancelled() }
             sender.reply(toApplicationShouldTerminate: quit)
         }
         return .terminateLater
+    }
+
+    /// quitmenu: the accepted quit doesn't wait on the green button's hover menu (QuitMenuGuard).
+    private func startQuitMenuGuard() {
+        #if AIRC_TESTING
+        if QuitMenuGuard.log == nil, let dir = options.snapshotDir {
+            let file = dir.appendingPathComponent("quitmenu-\(getpid()).txt")
+            QuitMenuGuard.log = { line in
+                let text = String(format: "%.3f ", Date().timeIntervalSince1970) + line + "\n"
+                if let h = try? FileHandle(forWritingTo: file) { h.seekToEndOfFile(); h.write(Data(text.utf8)); try? h.close() }
+                else { try? text.write(to: file, atomically: true, encoding: .utf8) }
+            }
+        }
+        QuitMenuGuard.log?("quitmenu: quit accepted, guard \(QuitMenuGuard.enabled ? "on" : "off (AIRC_QUITMENU_OFF=1)")")
+        #endif
+        QuitMenuGuard.quitAccepted()
     }
 
     /// Writes Airc's own state as soon as a quit is accepted, before Chromium's teardown starts. Under heavy disk load

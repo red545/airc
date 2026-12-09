@@ -400,6 +400,7 @@ extension AppDelegate {
     func quitCancelled() {
         windowSession.quitting = false
         store?.setLocalValue(Self.exitMarkKey, PreviousExit.running.rawValue)
+        QuitMenuGuard.quitCancelled()
         BundleReplacementMonitor.shared.quitCancelled()
     }
 
