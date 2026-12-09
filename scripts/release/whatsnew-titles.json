@@ -1174,5 +1174,11 @@
     "detail": "Hiding or showing the sidebar with ⌘S, or revealing it at the window's edge, now slides it as one piece instead of redrawing every tab name on each frame.",
     "action": "none",
     "image": null
+  },
+  "Chromium security update (156.0.8078.149)": {
+    "title": "Chromium security update",
+    "detail": "Airc's Chromium engine is now 156.0.8078.149, with Chrome's latest security fixes. Nothing to do: this update installs it.",
+    "action": "none",
+    "image": null
   }
 }
