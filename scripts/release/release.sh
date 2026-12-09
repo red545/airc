@@ -25,6 +25,7 @@ config=${AIRC_RELEASE_CONFIG:-$(dirname "$ROOT")/airc.env}
 [[ $dry == 1 || ( ${AIRC_PUBLISH_HOLD:-0} != 1 && ${AIRC_PREPARATION:-0} != 1 ) ]] || {
  echo 'Public release held; no staging or signing started' >&2; exit 2;
 }
+case ${AIRC_ENGINE_OUT:-official} in official) ;; release) echo '== AIRC_ENGINE_OUT=release: this release packages the NON-OFFICIAL out/AircRelease engine (docs/rebase.md)' ;; *) echo 'AIRC_ENGINE_OUT must be official or release' >&2; exit 2 ;; esac
 host=${AIRC_MAC_HOST:-buildmac}
 if [[ $host == buildmac ]]; then
  # Validate on the signing host; no credential values are fetched to Linux.
@@ -119,6 +120,9 @@ AIRC_MAC_HOST="$host" "$scratch/scripts/mac.sh" -w launchprep sync > "$stage/syn
  fi
  printf 'export AIRC_SOURCE_REV=%q AIRC_RELEASE_VERSION=%q AIRC_RELEASE_BUILD=%q AIRC_RELEASE_CHANNEL=%q AIRC_RELEASE_QUALIFIED=%q AIRC_KEEP_RELEASE_APP=1\n' "$rev" "$version" "$build" "$channel" "$qualified"
  if [[ -n $fast_gate ]]; then printf "%s\n" "export AIRC_RELEASE_FAST_GATE=1"; fi
+ # The engine package.sh links (official default; release = the logged non-official opt-in, docs/rebase.md). The release
+ # kit sets it from kit.json engine_variant in release.env; without this line it never reached the build Mac.
+ if [[ -n ${AIRC_ENGINE_OUT:-} ]]; then printf 'export AIRC_ENGINE_OUT=%q\n' "$AIRC_ENGINE_OUT"; fi
 ) > "$scratch/release.env"
 ssh "$host" 'mkdir -p arcfork/work/launchprep/build; chmod 700 arcfork/work/launchprep/build; rm -f arcfork/work/launchprep/build/release-exit; rm -rf arcfork/work/launchprep/build/stable-stage arcfork/work/launchprep/build/launchprep-delta arcfork/work/launchprep/build/launchprep-full'
 if [[ -n $fast_gate ]]; then

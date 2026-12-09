@@ -27,14 +27,20 @@ export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 export SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
 export AIRC_DSYMS=1
 export AIRC_SOURCE_REV=BUILDREV_TBD
-export CHROMIUM_OUT="$HOME/arcfork/chromium/src/out/AircOfficial"
+# kitvariant: kit.json engine_variant @@ENGINE_VARIANT@@ = out/@@ENGINE_OUT_DIR@@ (AircEngineBuild=@@ENGINE_BUILD@@). The non-official
+# variant (release) is set only by `kit.py engine --variant release` and logged here and everywhere.
+export AIRC_ENGINE_OUT=@@ENGINE_VARIANT@@
+export CHROMIUM_OUT="$HOME/arcfork/chromium/src/out/@@ENGINE_OUT_DIR@@"
+echo "engine variant @@ENGINE_VARIANT@@: CHROMIUM_OUT=$CHROMIUM_OUT"
+[[ @@ENGINE_VARIANT@@ != release ]] || echo "!!! ENGINE VARIANT @@ENGINE_VARIANT@@: test build on the NON-OFFICIAL out/@@ENGINE_OUT_DIR@@ (AIRC_ENGINE_OUT=@@ENGINE_VARIANT@@) !!!"
 export AIRC_TELEMETRY_ENABLED=0 AIRC_MEDIA_PROMPT_CHECKS=0 AIRC_MEDIALIB_DEVICES=0
 free=$(diskutil info /System/Volumes/Data | sed -n 's/.*Container Free Space:.*(\([0-9]*\) Bytes).*/\1/p')
 [[ $free -ge 15000000000 ]]
 caffeinate -i -s python3 scripts/build-lock.py bash scripts/build-app.sh --no-test
 dwarfdump --uuid build/Airc.app/Contents/MacOS/Airc build/Airc-Chromium.app/Contents/MacOS/Airc 'build/Airc-Chromium.app/Contents/Frameworks/Airc Framework.framework/Airc Framework'
-# release088: the first release on the official engine: the test build must say so.
-eb=$(/usr/libexec/PlistBuddy -c 'Print :AircEngineBuild' build/Airc-Chromium.app/Contents/Info.plist); echo "AircEngineBuild=$eb"; [[ $eb == official ]]
+# release088: the test build must say which engine it linked (kitvariant: the kit's variant, @@ENGINE_BUILD@@).
+eb=$(/usr/libexec/PlistBuddy -c 'Print :AircEngineBuild' build/Airc-Chromium.app/Contents/Info.plist); echo "AircEngineBuild=$eb (kit engine_variant @@ENGINE_VARIANT@@)"; [[ $eb == @@ENGINE_BUILD@@ ]]
 stat -f 'framework bytes %z' 'build/Airc-Chromium.app/Contents/Frameworks/Airc Framework.framework/Airc Framework'
 REMOTE
+echo "$(date -u +%FT%TZ) test build: engine variant @@ENGINE_VARIANT@@ (out/@@ENGINE_OUT_DIR@@, AircEngineBuild=@@ENGINE_BUILD@@)" >> @@OUT@@/pipeline.log
 scp @@OUT@@/incident-watch.py buildmac:arcfork/work/@@AGENT@@/incident-watch.py

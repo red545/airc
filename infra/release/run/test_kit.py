@@ -437,3 +437,174 @@ class MarkerGreps(unittest.TestCase):
                 self.assertEqual(subprocess.run(['grep', '-qE', pat, str(log)]).returncode, 1, (name, 'stop line matched'))
                 log.write_text(stops + f'2026-12-09T21:30:00Z {marker}\n')
                 self.assertEqual(subprocess.run(['grep', '-qE', pat, str(log)]).returncode, 0, (name, 'marker missed'))
+
+
+class EngineVariant(unittest.TestCase):
+    """kitvariant: kit.json engine_variant official (default) | release (out/AircRelease, non-official, only via
+    `kit.py engine --variant release`), carried into every script that names the engine, and never silent."""
+    UUID = '4C4C44BC-5555-3144-A154-3DDCDA0831C1'
+    VARIANT_FILES = ('build.sh', 'mic-first.sh', 'guard-remote.sh', 'identity-site.sh', 'distribution.py', 'release.env',
+                     'final-cleanup.sh', 'freeze.sh')
+
+    def setup_kit(self, d, **kw):
+        k = sample(Path(d))
+        k.update(kw)
+        out = Path(k['paths']['OUT']); out.mkdir(parents=True, exist_ok=True)
+        st = Path(k['paths']['STATUS']); st.mkdir(parents=True, exist_ok=True)
+        (st / 'buildmac-engine-ready').write_text(HEAD + ' test\n')
+        (out / 'kit.json').write_text(json.dumps(k))
+        return out
+
+    def engine(self, out, variant=None):
+        from types import SimpleNamespace
+        return kit.engine(SimpleNamespace(out=str(out), ready=None, chromium=None, uuid=self.UUID, variant=variant))
+
+    def rendered(self, out):
+        return {f: (out / f).read_text() for f in json.loads((out / 'kit-manifest.json').read_text())['files']}
+
+    def assert_variant(self, out, var):
+        ev = kit.ENGINE_VARIANTS[var]
+        other = kit.ENGINE_VARIANTS['release' if var == 'official' else 'official']['out']
+        files = self.rendered(out)
+        self.assertEqual(json.loads((out / 'kit-manifest.json').read_text())['engine_variant'], var)
+        # No rendered script links or asserts the other variant's engine output.
+        for f, t in files.items():
+            self.assertNotIn(f'out/{other}', t, f)
+        b = files['build.sh']
+        self.assertIn(f'export CHROMIUM_OUT="$HOME/arcfork/chromium/src/out/{ev["out"]}"', b)
+        self.assertIn(f'export AIRC_ENGINE_OUT={var}\n', b)
+        self.assertIn(f'[[ $eb == {ev["build"]} ]]', b)
+        self.assertNotIn('== official ]]' if var == 'release' else '== release ]]', b)
+        self.assertIn(f'test build: engine variant {var} (out/{ev["out"]}', b)
+        self.assertIn(f"Info.plist) == {ev['build']} ]] ||", files['mic-first.sh'])
+        self.assertIn(f'engine variant {var}):', files['mic-first.sh'])
+        self.assertIn(f'CHROMIUM_OUT=$HOME/arcfork/chromium/src/out/{ev["out"]} bash', files['guard-remote.sh'])
+        self.assertIn(f'Channel: stable. Engine: {ev["record"]}."', files['identity-site.sh'])
+        dist = files['distribution.py']
+        self.assertIn(f"variant='{var}'", dist)
+        self.assertIn(f"'Engine: {ev['record']}.' in notes", dist)
+        self.assertIn(f"{ev['fw_bytes'][0]} < size < {ev['fw_bytes'][1]}", dist)
+        self.assertIn(f"r.split()[-1]=='{ev['build']}'", dist)
+        compile(dist, 'distribution.py', 'exec')
+        self.assertIn(f'export AIRC_ENGINE_OUT={var}\n', files['release.env'])
+        self.assertIn(f'--engine-out {ev["out"]}', files['final-cleanup.sh'])
+        self.assertIn(f'engine variant {var};', files['freeze.sh'])
+        self.assertIn(ev['desc'], files['freeze.sh'])
+        self.assertIn(f'Engine: {ev["record"]}', files['release-chain.sh'])
+        # Every rendered shell script still parses.
+        for f, t in files.items():
+            if f.endswith('.sh'):
+                r = subprocess.run(['bash', '-n', str(out / f)], capture_output=True, text=True)
+                self.assertEqual(r.returncode, 0, (f, r.stderr))
+        return files
+
+    def test_default_is_official(self):
+        self.assertEqual(kit.DEFAULTS['engine_variant'], 'official')
+        with tempfile.TemporaryDirectory() as d:
+            k = sample(Path(d)); k.pop('engine_variant')    # a kit.json written before kitvariant
+            out = Path(k['paths']['OUT']); out.mkdir(parents=True, exist_ok=True)
+            (out / 'kit.json').write_text(json.dumps(k))
+            self.assertEqual(kit.render(out), 0)
+            files = self.assert_variant(out, 'official')
+            self.assertIn("if variant=='official': assert 'NON-OFFICIAL' not in pl", files['distribution.py'])
+            self.assertNotIn('!!! ENGINE VARIANT', kit.values(k)['ENGINE_DESC'])
+            self.assertIn('official PGO + ThinLTO', kit.values(k)['ENGINE_DESC'])
+
+    def test_release_variant_via_engine_command(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = self.setup_kit(d)
+            self.assertEqual(self.engine(out, 'release'), 0)
+            k = json.loads((out / 'kit.json').read_text())
+            self.assertEqual((k['engine_variant'], k['engine_mode'], k['expect_engine_uuid']), ('release', 'new', self.UUID))
+            files = self.assert_variant(out, 'release')
+            self.assertIn(f"assert '{kit.PACKAGE_NON_OFFICIAL}' in pl and 'out/AircRelease' in pl", files['distribution.py'])
+            self.assertIn('!!! ENGINE VARIANT release: freezing on the NON-OFFICIAL out/AircRelease', files['freeze.sh'])
+            self.assertIn('NON-OFFICIAL out/AircRelease (AIRC_ENGINE_OUT=release)', kit.values(k)['ENGINE_DESC'])
+            # Recorded: HISTORY.md line and REPORT.md section with the loud banner.
+            hist = (out / 'HISTORY.md').read_text()
+            self.assertRegex(hist, r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ engine variant release \(out/AircRelease, '
+                                   r'AircEngineBuild=release, notes "Engine: release \(non-official, AIRC_ENGINE_OUT=release\)\."\); '
+                                   r'engine [0-9a-f]{8} UUID 4C4C44BC; was official \(kit\.py engine\)$')
+            rep = (out / 'REPORT.md').read_text()
+            self.assertIn('## Engine variant: release', rep)
+            self.assertIn('!!! ENGINE VARIANT release', rep)
+            # The freeze line's anchor is unchanged (kitlib freeze-time still reads it).
+            import kitlib
+            line = f'2099-01-01T01:00:00Z freeze {HEAD[:8]}; build revision {HEAD[:8]}; engine {HEAD[:8]} new; ' \
+                   f'{kit.values(k)["ENGINE_DESC"]}; engine variant release; extras: none; release-staging written\n'
+            self.assertEqual(kitlib.freeze_time(hist + line).year, 2099)
+
+    def test_record_matches_manifest_py(self):
+        # The notes record identity-site.sh appends must equal what scripts/release/manifest.py writes into notes.md
+        # from the app's AircEngineBuild, or the cmp with the staged notes fails.
+        src = (kit.REPO / 'scripts/release/manifest.py').read_text()
+        for var, ev in kit.ENGINE_VARIANTS.items():
+            self.assertIn(f"'{ev['build']}': '{ev['record']}'", src, var)
+
+    def test_engine_keeps_or_switches_back_the_variant(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = self.setup_kit(d, engine_variant='release')
+            self.assertEqual(self.engine(out), 0)            # no --variant: keep kit.json's
+            self.assertEqual(json.loads((out / 'kit.json').read_text())['engine_variant'], 'release')
+            self.assertEqual(self.engine(out, 'official'), 0)
+            self.assertEqual(json.loads((out / 'kit.json').read_text())['engine_variant'], 'official')
+            self.assert_variant(out, 'official')
+            self.assertIn('engine variant official (out/AircOfficial', (out / 'HISTORY.md').read_text())
+            self.assertIn('; was release (kit.py engine)', (out / 'HISTORY.md').read_text())
+
+    def test_bad_variant_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = self.setup_kit(d, engine_variant='aircrelease')
+            with self.assertRaises(SystemExit):
+                kit.render(out)
+            out2 = self.setup_kit(Path(d) / 'b')
+            with self.assertRaises(SystemExit):
+                self.engine(out2, 'debug')
+            self.assertEqual(json.loads((out2 / 'kit.json').read_text())['engine_variant'], 'official')
+
+    def preflight_out(self, out):
+        import contextlib, io
+        from types import SimpleNamespace
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = kit.preflight(SimpleNamespace(out=str(out), no_mac=True, strict=False))
+        return rc, buf.getvalue()
+
+    def test_preflight_is_loud_and_checks_the_render(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = self.setup_kit(d)
+            self.assertEqual(kit.render(out), 0)
+            _, o = self.preflight_out(out)
+            self.assertNotIn('!!! ENGINE VARIANT', o)
+            self.assertIn('PASS rendered for engine variant official = kit.json engine_variant official', o)
+            self.assertIn('PASS build.sh links out/AircOfficial and asserts AircEngineBuild=official', o)
+            self.assertRegex(o, r'preflight: (OK|FAIL) .*engine variant official \(out/AircOfficial\)\n')
+            self.assertEqual(self.engine(out, 'release'), 0)
+            _, o = self.preflight_out(out)
+            self.assertTrue(o.startswith('!!! ENGINE VARIANT release: this release ships the NON-OFFICIAL out/AircRelease'), o[:200])
+            self.assertIn('PASS build.sh links out/AircRelease and asserts AircEngineBuild=release', o)
+            self.assertIn('PASS HISTORY.md and REPORT.md record engine variant release', o)
+            self.assertRegex(o, r'engine variant release \(out/AircRelease\) NON-OFFICIAL\n')
+            # kit.json hand-edited without a re-render, or a lost record: FAIL.
+            k = json.loads((out / 'kit.json').read_text()); k['engine_variant'] = 'official'
+            (out / 'kit.json').write_text(json.dumps(k))
+            rc, o = self.preflight_out(out)
+            self.assertEqual(rc, 1)
+            self.assertIn('FAIL rendered for engine variant release = kit.json engine_variant official', o)
+            self.assertIn('FAIL build.sh links out/AircOfficial', o)
+            k['engine_variant'] = 'release'; (out / 'kit.json').write_text(json.dumps(k))
+            (out / 'REPORT.md').unlink()
+            rc, o = self.preflight_out(out)
+            self.assertEqual(rc, 1)
+            self.assertIn('FAIL HISTORY.md and REPORT.md record engine variant release', o)
+
+    def test_previous_kit_variant_is_carried(self):
+        with tempfile.TemporaryDirectory() as d:
+            p, st = Path(d) / 'release899', Path(d) / 'stage'
+            p.mkdir(); st.mkdir()
+            prev = sample(p); prev.update(version='9.9.8', engine_variant='release')
+            (p / 'kit.json').write_text(json.dumps(prev))
+            (p / 'engine-uuid.txt').write_text('4C4C4445-0000-0000-0000-000000000000\n')
+            (st / 'release.json').write_text(json.dumps({'version': '9.9.8', 'build': '209901010000', 'revision': HEAD}))
+            (p / 'stage.txt').write_text(str(st) + '\n')
+            self.assertEqual(kit.previous(p)['engine_variant'], 'release')

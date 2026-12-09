@@ -48,6 +48,8 @@ python3 $out/plan-fix.py $out/plan.json >> $out/plan.txt || { echo "plan: new ch
 python3 -c "import json,sys;p=json.load(open('$out/plan.json'));g={l.split(chr(9))[0] for l in open('$out/groups.tsv') if not l.startswith('#')};m=[r['case'] for r in p['gate']+p['tail'] if r['kind']=='group' and r['case'] not in g];sys.exit('groups without a command: '+str(m) if m else 0)"
 python3 $out/kit/kit.py preflight --strict --out $out ${KIT_PREFLIGHT_ARGS:-} > $out/preflight-freeze.log 2>&1 || { tail -20 $out/preflight-freeze.log; echo "preflight FAIL (preflight-freeze.log)"; [[ $dry == 1 ]] || exit 1; }
 desc="@@ENGINE_DESC@@"
+# kitvariant: never ship the non-official engine silently (kit.json engine_variant; kit.py engine --variant).
+[[ @@ENGINE_VARIANT@@ != release ]] || echo "!!! ENGINE VARIANT @@ENGINE_VARIANT@@: freezing on the NON-OFFICIAL out/@@ENGINE_OUT_DIR@@ (AIRC_ENGINE_OUT=@@ENGINE_VARIANT@@); notes record Engine: @@ENGINE_RECORD@@. !!!"
 if [[ $dry == 1 ]]; then
   echo "DRY: no release/@@VERSION@@-cut branch; tooling worktree detached at ${rev:0:8}"
   st=$out/dry-status; mkdir -p $st
@@ -69,5 +71,5 @@ python3 kit/kit.py fill --out $out BUILDREV_TBD=$rev BUILDREV8_TBD=${rev:0:8} CU
 python3 -c "import json;json.dump({'cut':'$cut','buildrev':'$rev','engine':'$eng','dry':$dry==1},open('$out/frozen.json','w'))"
 echo "$rev" > notes-revision.txt
 # The anchored freeze line: kitlib freeze-time reads exactly this form ("<time>Z freeze <sha8>; ").
-echo "$(date -u +%FT%TZ) freeze ${cut:0:8}; build revision ${rev:0:8}; engine ${eng:0:8} @@ENGINE_MODE@@; $desc; extras: ${*:-none}; release-staging written$([[ $dry == 1 ]] && echo ' (DRY RUN)')" >> HISTORY.md
+echo "$(date -u +%FT%TZ) freeze ${cut:0:8}; build revision ${rev:0:8}; engine ${eng:0:8} @@ENGINE_MODE@@; $desc; engine variant @@ENGINE_VARIANT@@; extras: ${*:-none}; release-staging written$([[ $dry == 1 ]] && echo ' (DRY RUN)')" >> HISTORY.md
 echo "FROZEN cut $cut rev $rev engine $eng (@@ENGINE_MODE@@)$([[ $dry == 1 ]] && echo ' DRY RUN')"

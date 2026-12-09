@@ -32,7 +32,7 @@ mapfile -t dirs < <(ssh -n buildmac 'cd ~/arcfork/work && for d in @@AGENT@@ @@A
 (( ${#dirs[@]} > 0 )); fargs=$(printf " --folder '%s'" "${dirs[@]}")
 echo "folders: ${dirs[*]}"
 scp @@TREE@@/infra/release/tail-audit.py buildmac:arcfork/work/@@AGENT@@-tools/tail-audit.py
-ssh buildmac "python3 arcfork/work/@@AGENT@@-tools/tail-audit.py --release @@AGENT@@ --engine-uuid $u --signed-framework '$sf' --driver-sha @@DRIVER_SHA@@$fargs" > "$out/final-mac-audit.json"
+ssh buildmac "python3 arcfork/work/@@AGENT@@-tools/tail-audit.py --release @@AGENT@@ --engine-uuid $u --signed-framework '$sf' --driver-sha @@DRIVER_SHA@@ --engine-out @@ENGINE_OUT_DIR@@$fargs" > "$out/final-mac-audit.json"
 # kitfix5: unregister the test apps Launch Services knows from these folders before deleting them (release095: 29 stale
 # `airc-oauthtest:` registrations of deleted Fake Desktop Apps).
 ssh -n buildmac "for d in $(printf '%s ' "${dirs[@]}"); do find \"\$d\" -maxdepth 4 -name 'Fake Desktop App.app' -type d -prune -exec /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u {} \\; 2>/dev/null; done; true"

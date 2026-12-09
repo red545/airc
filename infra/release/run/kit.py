@@ -8,8 +8,10 @@
   kit.py render --out DIR [--force]   re-render from <out>/kit.json (after editing it, before the freeze)
   kit.py preflight --out DIR [--no-mac]   every dependency a freeze, stage, publish and tail need
   kit.py fill --out DIR NAME=VALUE ...   fill a freeze/test-build placeholder in every rendered file
-  kit.py engine --out DIR --uuid UUID [--ready SHA] [--chromium V]
-      after the engine agent's DONE: engine_mode new, expect_engine_uuid, chromium from the commit; re-render
+  kit.py engine --out DIR --uuid UUID [--ready SHA] [--chromium V] [--variant official|release]
+      after the engine agent's DONE: engine_mode new, expect_engine_uuid, chromium from the commit; re-render.
+      --variant release (kitvariant): ship the NON-OFFICIAL out/AircRelease engine (AIRC_ENGINE_OUT=release, a lead-approved
+      security release while out/AircOfficial rebuilds); recorded in HISTORY.md, REPORT.md, pipeline.log and the notes.
 
 The release folder holds the rendered scripts (what actually ran), kit.json, kit-manifest.json and the
 release's own inputs (msg/, notes/lines.json, extras.env, allows.txt, extra-smokes.txt, hooks/). See README.md.
@@ -54,7 +56,38 @@ DEFAULTS = {
     'aidemo': '--if-changed',
     # engine_mode new: the new framework's UUID when known (the engine agent's REPORT); mic-first and run-gate assert it.
     'expect_engine_uuid': '',
+    # kitvariant: which engine output the release ships. official (default) = out/AircOfficial (PGO + ThinLTO); release =
+    # out/AircRelease (non-official), only by `kit.py engine --variant release`, never silent (ENGINE_VARIANTS).
+    'engine_variant': 'official',
 }
+
+# kitvariant: everything the rendered scripts need per engine variant. out = the buildmac engine output folder (build.sh,
+# guard-remote.sh, preflight, tail-audit); build = Info.plist AircEngineBuild (scripts/build-app.sh, from args.gn);
+# record = the release notes' "Engine: <record>." (scripts/release/manifest.py writes it from AircEngineBuild); fw_bytes =
+# the signed framework's plausible size (official ~252 MB; the non-official framework is far larger and unmeasured as a
+# signed build, so its window is wide: the UUID is the identity check); package = the package.sh line that must (release)
+# or must not (official) be in package.log.
+ENGINE_VARIANTS = {
+    'official': dict(out='AircOfficial', build='official', record='official', desc='official PGO + ThinLTO',
+                     fw_bytes=(240_000_000, 270_000_000)),
+    'release': dict(out='AircRelease', build='release', record='release (non-official, AIRC_ENGINE_OUT=release)',
+                    desc='NON-OFFICIAL out/AircRelease (AIRC_ENGINE_OUT=release)', fw_bytes=(200_000_000, 800_000_000)),
+}
+PACKAGE_NON_OFFICIAL = 'RELEASE ON THE NON-OFFICIAL ENGINE (AIRC_ENGINE_OUT=release)'
+
+
+def engine_variant(kit: dict) -> str:
+    var = kit.get('engine_variant', 'official')
+    if var not in ENGINE_VARIANTS:
+        raise SystemExit(f'kit.json engine_variant {var!r} must be one of {", ".join(ENGINE_VARIANTS)}')
+    return var
+
+
+def variant_banner(var: str) -> str:
+    """The loud line preflight, `kit.py engine` and the HISTORY/REPORT records use for the release variant."""
+    return ('!!! ENGINE VARIANT release: this release ships the NON-OFFICIAL out/AircRelease engine (AIRC_ENGINE_OUT=release), '
+            'not out/AircOfficial (PGO + ThinLTO). Lead-approved security path only; rebuild out/AircOfficial and switch back '
+            'next release (kit.py engine --variant official). !!!') if var == 'release' else ''
 
 
 def git(*args: str, cwd: Path = REPO) -> str:
@@ -85,7 +118,8 @@ def previous(prev_out: Path) -> dict:
         k = json.loads(kj.read_text())
         fz = json.loads((prev_out / 'frozen.json').read_text()) if (prev_out / 'frozen.json').is_file() else {}
         p = dict(version=k['version'], engine_ready=k['engine_ready'], engine_uuid=k['engine_uuid'],
-                 driver_sha=k.get('driver_sha', ''), cut=fz.get('cut', ''), revision=fz.get('buildrev', ''))
+                 driver_sha=k.get('driver_sha', ''), cut=fz.get('cut', ''), revision=fz.get('buildrev', ''),
+                 engine_variant=k.get('engine_variant', 'official'))
         for key in ('gate_basis', 'prepare_fast_gate_sha256', 'fast_gate_runner_sha256'):
             if k.get(key):
                 p[key] = k[key]
@@ -141,8 +175,13 @@ def init(a) -> int:
         sys.exit(f'{out}/kit.json exists: edit it and run render, or pass --force')
     out.mkdir(parents=True, exist_ok=True)
     (out / 'kit.json').write_text(json.dumps(kit, indent=2) + '\n')
+    kit['prev_engine_variant'] = p.get('engine_variant', 'official')
     print(f'kit.json: {a.agent} {a.version} after {p["version"]} (build {p["build"]} at {p["revision"][:8]}); '
-          f'engine {engine_ready[:8]} {kit["engine_mode"]}')
+          f'engine {engine_ready[:8]} {kit["engine_mode"]}, variant {kit["engine_variant"]}')
+    if kit['prev_engine_variant'] != 'official':
+        print(f'NOTE: {p["version"]} shipped engine_variant {kit["prev_engine_variant"]}; this kit defaults to official again. '
+              f'Once out/AircOfficial is rebuilt, run kit.py engine --variant official --uuid <its UUID> (or --variant '
+              f'{kit["prev_engine_variant"]} with the lead\'s OK).')
     return render(out, a.force)
 
 
@@ -157,10 +196,14 @@ def values(kit: dict) -> dict:
     for k in ('prev_revision', 'prev_cut', 'engine_ready', 'notes_basis'):
         v[k.upper() + '8'] = str(kit.get(k, ''))[:8]
     v['ENGINE_UUID8'] = kit['engine_uuid'][:8] if kit['engine_mode'] == 'unchanged' else 'NEW_UUID_TBD'
-    v['ENGINE_DESC'] = (f"engine {kit['engine_ready'][:8]} official PGO + ThinLTO, unchanged since {kit['prev_version']} "
+    var = engine_variant(kit)
+    ev = ENGINE_VARIANTS[var]
+    v['ENGINE_DESC'] = (f"engine {kit['engine_ready'][:8]} {ev['desc']}, unchanged since {kit['prev_version']} "
                         f"(UUID {kit['engine_uuid'][:8]})" if kit['engine_mode'] == 'unchanged' else
-                        f"engine {kit['engine_ready'][:8]} official PGO + ThinLTO, NEW since {kit['prev_version']} "
+                        f"engine {kit['engine_ready'][:8]} {ev['desc']}, NEW since {kit['prev_version']} "
                         f"(was UUID {kit['prev_engine_uuid'][:8]})")
+    v.update(ENGINE_VARIANT=var, ENGINE_OUT_DIR=ev['out'], ENGINE_BUILD=ev['build'], ENGINE_RECORD=ev['record'],
+             ENGINE_FW_MIN=str(ev['fw_bytes'][0]), ENGINE_FW_MAX=str(ev['fw_bytes'][1]), ENGINE_PACKAGE_LINE=PACKAGE_NON_OFFICIAL)
     v['DRY'] = '1' if kit.get('dry_run') else '0'
     v['KIT'] = str(Path(kit['paths']['OUT']) / 'kit')
     v['PNPM'] = str(Path(kit['paths']['TOOLS']) / f'pnpm-{PNPM_VERSION}/package/bin/pnpm.cjs')
@@ -219,10 +262,34 @@ def render(out: Path, force: bool = False) -> int:
             if real.exists():
                 shutil.copy2(real, ds / name)
         (ds / '.agent-build.lock').touch()
-    (out / 'kit-manifest.json').write_text(json.dumps({'kit_commit': kit['kit_commit'], 'files': rendered}, indent=1) + '\n')
-    print(f'rendered {len(rendered)} files into {out} (kit {kit["kit_commit"][:8] or "uncommitted"})'
+    (out / 'kit-manifest.json').write_text(json.dumps({'kit_commit': kit['kit_commit'], 'engine_variant': v['ENGINE_VARIANT'],
+                                                      'files': rendered}, indent=1) + '\n')
+    print(f'rendered {len(rendered)} files into {out} (kit {kit["kit_commit"][:8] or "uncommitted"}, engine variant '
+          f'{v["ENGINE_VARIANT"]} = out/{v["ENGINE_OUT_DIR"]})'
           + (' [DRY RUN: queue, status and priority-build redirected]' if kit.get('dry_run') else ''))
+    if v['ENGINE_VARIANT'] != 'official':
+        print(variant_banner(v['ENGINE_VARIANT']))
     return 0
+
+
+def record_variant(out: Path, kit: dict, old: str, uuid: str) -> None:
+    """kitvariant: HISTORY.md and REPORT.md say which engine variant the release ships whenever `kit.py engine` sets it
+    (and the freeze line repeats it via ENGINE_DESC). Appended, never rewritten."""
+    import datetime as _dt
+    var = kit['engine_variant']
+    now = _dt.datetime.now(_dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+    out_dir = ENGINE_VARIANTS[var]['out']
+    line = (f'{now} engine variant {var} (out/{out_dir}, AircEngineBuild={ENGINE_VARIANTS[var]["build"]}, '
+            f'notes "Engine: {ENGINE_VARIANTS[var]["record"]}."); engine {kit["engine_ready"][:8]} UUID {uuid[:8]}'
+            + (f'; was {old}' if old != var else '') + ' (kit.py engine)')
+    with open(out / 'HISTORY.md', 'a') as f:
+        f.write(line + '\n')
+    rep = out / 'REPORT.md'
+    text = rep.read_text() if rep.is_file() else f'# {kit["agent"]}: Airc {kit["version"]}\n'
+    body = f'\n## Engine variant: {var}\n\n{line}\n'
+    if var != 'official':
+        body += f'\n**{variant_banner(var)}**\n'
+    rep.write_text(text.rstrip('\n') + '\n' + body)
 
 
 UUID_RE = re.compile(r'^[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}$')
@@ -253,10 +320,16 @@ def engine(a) -> int:
         sys.exit(f'engine: bad UUID {a.uuid}')
     if uuid == kit['prev_engine_uuid'].upper():
         sys.exit(f'engine: {uuid[:8]} is the {kit["prev_version"]} engine (engine_mode would be unchanged)')
-    kit.update(engine_ready=ready, engine_mode='new', engine_uuid='NEW_UUID_TBD', expect_engine_uuid=uuid, chromium=chromium)
+    old_var = engine_variant(kit)
+    var = getattr(a, 'variant', None) or old_var
+    if var not in ENGINE_VARIANTS:
+        sys.exit(f'engine: --variant must be one of {", ".join(ENGINE_VARIANTS)}')
+    kit.update(engine_ready=ready, engine_mode='new', engine_uuid='NEW_UUID_TBD', expect_engine_uuid=uuid, chromium=chromium,
+               engine_variant=var)
     tmp = kj.with_name('kit.json.tmp'); tmp.write_text(json.dumps(kit, indent=2) + '\n'); tmp.replace(kj)
-    print(f'kit.json: engine {ready[:8]} new, expect UUID {uuid[:8]}, Chromium {chromium} (was UUID {kit["prev_engine_uuid"][:8]})'
-          + ('' if on_main else ' [dry run: not on origin/main]'))
+    print(f'kit.json: engine {ready[:8]} new, expect UUID {uuid[:8]}, Chromium {chromium} (was UUID {kit["prev_engine_uuid"][:8]}), '
+          f'variant {var} = out/{ENGINE_VARIANTS[var]["out"]}' + ('' if on_main else ' [dry run: not on origin/main]'))
+    record_variant(out, kit, old_var, uuid)
     rc = render(out)
     print(f'next: python3 {out}/kit/kit.py preflight --out {out}')
     return rc
@@ -310,6 +383,20 @@ def preflight(a) -> int:
     P = Pre()
     man = json.loads((out / 'kit-manifest.json').read_text())
     frozen = (out / 'frozen.json').exists()
+    # 0. kitvariant: the engine variant, loudly when it is not the official engine, and the rendered scripts agree with it.
+    evar, eo = v['ENGINE_VARIANT'], v['ENGINE_OUT_DIR']
+    if evar != 'official':
+        print(variant_banner(evar))
+    P.check(man.get('engine_variant', 'official') == evar,
+            f'rendered for engine variant {man.get("engine_variant", "official")} = kit.json engine_variant {evar} (re-render)')
+    bs = (out / 'build.sh').read_text() if (out / 'build.sh').is_file() else ''
+    P.check(f'chromium/src/out/{eo}"' in bs and f'[[ $eb == {v["ENGINE_BUILD"]} ]]' in bs,
+            f'build.sh links out/{eo} and asserts AircEngineBuild={v["ENGINE_BUILD"]}')
+    if evar != 'official':
+        hist = (out / 'HISTORY.md').read_text() if (out / 'HISTORY.md').is_file() else ''
+        rep = (out / 'REPORT.md').read_text() if (out / 'REPORT.md').is_file() else ''
+        P.check(f' engine variant {evar} ' in hist and f'## Engine variant: {evar}' in rep,
+                f'HISTORY.md and REPORT.md record engine variant {evar} (kit.py engine --variant {evar})')
     # 1. The rendered folder: complete, no unknown placeholders, freeze fills only where expected.
     missing = [f for f in man['files'] if not (out / f).is_file()]
     P.check(not missing, f'rendered files present ({len(man["files"])}){": missing " + str(missing[:5]) if missing else ""}')
@@ -413,8 +500,10 @@ def preflight(a) -> int:
         cmd = ('set -e; cd ~/arcfork; shasum -a 256 tools/airc-ui-driver/airc-ui-driver | cut -c1-64; '
                f'test -x tools/sparkle/bin/BinaryDelta && echo sparkle; '
                f'test -d updates-cache/public/{kit["prev_build"]}/Airc.app && echo prev-build; '
-               "test -f 'chromium/src/out/AircOfficial/Airc Framework.framework/Airc Framework' && echo engine; "
-               "dwarfdump --uuid 'chromium/src/out/AircOfficial/Airc Framework.framework/Airc Framework' | awk '{print \"uuid \" $2}'; "
+               f"test -f 'chromium/src/out/{eo}/Airc Framework.framework/Airc Framework' && echo engine; "
+               f"dwarfdump --uuid 'chromium/src/out/{eo}/Airc Framework.framework/Airc Framework' | awk '{{print \"uuid \" $2}}'; "
+               f"grep -Eq '^[[:space:]]*is_official_build[[:space:]]*=[[:space:]]*true' chromium/src/out/{eo}/args.gn "
+               "&& echo argsgn-official || echo argsgn-release; "
                "df -g /System/Volumes/Data | tail -1 | awk '{print \"free \" $4}'")
         r = subprocess.run(['ssh', '-n', '-o', 'ConnectTimeout=20', 'buildmac', cmd], capture_output=True, text=True)
         o = r.stdout.split()
@@ -423,7 +512,9 @@ def preflight(a) -> int:
             P.check(bool(drv) and o[0] == drv, 'UI driver sha = kit.json driver_sha')
             P.check('sparkle' in o, 'buildmac tools/sparkle BinaryDelta')
             P.check('prev-build' in o, f'buildmac updates-cache/public/{kit["prev_build"]} (delta base, timing baseline)')
-            P.check('engine' in o, 'buildmac out/AircOfficial framework')
+            P.check('engine' in o, f'buildmac out/{eo} framework (engine variant {evar})')
+            P.check(f'argsgn-{v["ENGINE_BUILD"]}' in o, f'buildmac out/{eo}/args.gn is a {v["ENGINE_BUILD"]} build '
+                    f'(build-app.sh stamps AircEngineBuild from it)')
             uuid = o[o.index('uuid') + 1] if 'uuid' in o else ''
             if kit['engine_mode'] == 'unchanged':
                 P.check(uuid == kit['engine_uuid'], f'buildmac engine UUID {uuid[:8]} = the unchanged {kit["engine_uuid"][:8]}')
@@ -434,7 +525,8 @@ def preflight(a) -> int:
                         warn=not exp)
             free = int(o[o.index('free') + 1]) if 'free' in o else 0
             P.check(free >= 18, f'buildmac free disk {free} GiB (>= 18 to start a build)', warn=True)
-    print(f'preflight: {"OK" if not P.fails else "FAIL"} ({len(P.fails)} fail, {len(P.warns)} warn)')
+    print(f'preflight: {"OK" if not P.fails else "FAIL"} ({len(P.fails)} fail, {len(P.warns)} warn); engine variant {evar} '
+          f'(out/{eo})' + (' NON-OFFICIAL' if evar != 'official' else ''))
     return 0 if not P.fails else 1
 
 
@@ -467,6 +559,9 @@ def main() -> int:
     e.add_argument('--uuid', required=True, help='the promoted framework UUID (engine agent DONE)')
     e.add_argument('--ready', help='engine commit (default: status/buildmac-engine-ready)')
     e.add_argument('--chromium', help='expected CHROMIUM_VERSION at that commit (checked)')
+    e.add_argument('--variant', choices=sorted(ENGINE_VARIANTS),
+                   help='engine output to ship: official (out/AircOfficial, default) or release (out/AircRelease, '
+                        'non-official; lead-approved security path, recorded loudly). Default: keep kit.json engine_variant')
     a = ap.parse_args()
     if a.cmd == 'engine':
         return engine(a)

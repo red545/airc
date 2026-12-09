@@ -7,7 +7,7 @@ exec < /dev/null
 out=@@OUT@@; N=@@NOTES_TREE@@
 S=$(cat $out/stage.txt); build=$(basename $S | sed 's/.*-//')
 cd $N
-line="Source: \`BUILDREV_TBD\`. Build: \`$build\`. Channel: stable. Engine: official."
+line="Source: \`BUILDREV_TBD\`. Build: \`$build\`. Channel: stable. Engine: @@ENGINE_RECORD@@."  # kitvariant: = manifest.py's record
 grep -qF "$line" docs/release-notes-beta.md || for f in docs/release-notes-beta.md apps/marketing/src/content/changelog/@@VERSION@@.md; do printf '\n%s\n' "$line" >> $f; done
 cmp docs/release-notes-beta.md $S/notes.md
 cmp apps/marketing/src/content/changelog/@@VERSION@@.md $S/notes.md

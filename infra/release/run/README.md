@@ -34,6 +34,18 @@ derived value in `kit.json` (previous build and revision, engine mode, notes bas
    `python3 infra/release/run/kit.py engine --out artifacts/<agent> --uuid <promoted UUID> [--ready <sha>] [--chromium <v>]`.
    It checks the commit against status/buildmac-engine-ready (same engine sources), origin/main and CHROMIUM_VERSION,
    sets `engine_mode new`, `expect_engine_uuid` and `chromium`, and re-renders; then preflight.
+   **Engine variant** (`kit.json engine_variant`, default `official` = out/AircOfficial, PGO + ThinLTO). Only for a
+   lead-approved Chromium security release while out/AircOfficial rebuilds (~21 h cold), add `--variant release` to that
+   `kit.py engine` call: the release ships the NON-OFFICIAL out/AircRelease. build.sh then links out/AircRelease with
+   `AIRC_ENGINE_OUT=release` and asserts `AircEngineBuild=release`; mic-first, guard-remote (host-new), release.env
+   (scripts/release/release.sh forwards `AIRC_ENGINE_OUT` to package.sh on the build Mac), distribution (package.log's
+   NON-OFFICIAL line, published `AircEngineBuild`, framework size window), identity-site
+   (`Engine: release (non-official, AIRC_ENGINE_OUT=release).`, as manifest.py writes it) and final-cleanup's tail-audit
+   (`--engine-out AircRelease`) follow it. It is never silent: `kit.py engine` appends the variant to HISTORY.md and an
+   `## Engine variant: release` section to REPORT.md; render, preflight and freeze.sh print a `!!! ENGINE VARIANT release`
+   line; the freeze line, pipeline.log (test build, mic-first, distribution) and the LIVE/DONE posts name it. Preflight
+   FAILs when the rendered scripts or those records disagree with kit.json. `kit.py engine --variant official` switches
+   back; `init` always starts official and notes when the previous release shipped the release variant.
 3. `python3 artifacts/<agent>/kit/kit.py preflight --out artifacts/<agent>`: every dependency of the freeze,
    stage, publish and tail (paths the scripts name, worktrees, pinned pnpm, vercel CLI, the upload config's variable
    names, private patterns, fixtures, arcbench pages, the public sync cron line, nf-check modes of the cut's catalog,

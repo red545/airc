@@ -81,7 +81,7 @@ new=$(git rev-parse HEAD); cd $out
 cp notes-revision.txt notes-revision.pre-push.txt; echo "$new" > notes-revision.txt
 log "site check waits for the pushed identity $new (was $(cat notes-revision.pre-push.txt))"
 log "notes pushed ${old:0:8}..${new:0:8}"
-hist "LIVE: feeds $live, public proof PASS; notes pushed ${old:0:8}..${new:0:8} (ff); LIVE posted; post-live started"
+hist "LIVE: feeds $live, public proof PASS; @@ENGINE_DESC@@; notes pushed ${old:0:8}..${new:0:8} (ff); LIVE posted; post-live started"
 timing=$(grep -E ' prelive [a-z]+ [a-z]+ rc [0-9]+: ' pipeline.log | sed -E 's/^[^ ]+ prelive //' | cut -c1-260 | tr '\n' ';')
 post "LIVE Airc @@VERSION@@ (stable feeds $live, public proof PASS). Build $build at BUILDREV8_TBD; DMG $dmg B sha256 $sha…; delta from @@PREV_VERSION@@ $delta B. Notes pushed ${old:0:8}..${new:0:8} (fast-forward; site deploy follows). Gate: fast gate dev/release GO, gate smokes $(tail -1 gate-smokes/smokes.log 2>/dev/null | sed 's/.*complete: //'); signed before LIVE: ${timing:-none}; @@ENGINE_DESC@@; signed checks all rc 0; no new crash report. $(tr '\n' ' ' < msg/headlines.txt) Post-live (Vercel, site, public tag, updater @@PREV_VERSION@@→@@VERSION@@) running in unit @@AGENT@@-chain."
 
@@ -117,6 +117,6 @@ elif [[ -n "@@AIDEMO@@" ]]; then
     --agent @@AGENT@@ --rev CUT8_TBD --version @@VERSION@@ @@AIDEMO@@ >> pipeline.log 2>&1
   log "agent demo re-take unit started (@@AGENT@@-aidemo)"
 fi
-post "DONE Airc @@VERSION@@ LIVE $live (build $build at BUILDREV8_TBD, cut CUT8_TBD). Gate + signed checks green, post-live all PASS, public tag v@@VERSION@@, updater @@PREV_VERSION@@→@@VERSION@@ PASS. $(tr '\n' ' ' < msg/headlines.txt) Tail unit @@AGENT@@-tail running. REPORT: artifacts/@@AGENT@@/REPORT.md"
+post "DONE Airc @@VERSION@@ LIVE $live (build $build at BUILDREV8_TBD, cut CUT8_TBD). Gate + signed checks green, post-live all PASS, public tag v@@VERSION@@, updater @@PREV_VERSION@@→@@VERSION@@ PASS. $(tr '\n' ' ' < msg/headlines.txt) Engine: @@ENGINE_RECORD@@ (@@ENGINE_DESC@@). Tail unit @@AGENT@@-tail running. REPORT: artifacts/@@AGENT@@/REPORT.md"
 hist "UI done + social studio FYI + DONE posted by @@AGENT@@-chain"
 log "chain done"

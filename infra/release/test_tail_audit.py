@@ -116,5 +116,26 @@ class ExactFolderTests(unittest.TestCase):
             self.assertFalse(self.go({}, [f])['safe'], f)
 
 
+
+class EngineOutTests(unittest.TestCase):
+    """kitvariant: a release on the non-official engine reports out/AircRelease as its promoted engine (informational)."""
+    def test_release_engine_out_reads_aircrelease(self):
+        seen = []
+        def uuid_of(path):
+            seen.append(path)
+            return NEW if path.endswith('out/AircRelease/Airc Framework.framework/Airc Framework') else OLD
+        r = ta.audit('release085', NEW, SIGNED, None, home=HOME, procs=dict(BASE), uuid_of=uuid_of, sha_of=lambda p: 'abc',
+                     self_pid=SELF, engine_out='AircRelease')
+        self.assertEqual((r['engineOut'], r['promotedEngineUUID'], r['engineIsPromoted']), ('AircRelease', NEW, True))
+        self.assertTrue(any('out/AircRelease/' in s for s in seen))
+        self.assertEqual(run()['engineOut'], 'AircOfficial')
+
+    def test_unknown_engine_out_refused(self):
+        with self.assertRaises(ValueError):
+            ta.audit('release085', OLD, SIGNED, None, home=HOME, procs=dict(BASE), uuid_of=uuids(OLD, OLD),
+                     sha_of=lambda p: 'abc', self_pid=SELF, engine_out='Airc')
+        with self.assertRaises(SystemExit):
+            ta.main(['--release', 'release085', '--engine-uuid', OLD, '--engine-out', 'Airc'])
+
 if __name__ == '__main__':
     unittest.main()

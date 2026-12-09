@@ -13,13 +13,14 @@ Fatal (exit 1, JSON with "safe": false):
   - the recorded engine UUID is not a UUID;
   - the release's signed framework (--signed-framework, from the release's signed-engine.txt) still exists but
     has a different UUID than the release's recorded engine (--engine-uuid, from its engine-uuid.txt).
-Informational only: the promoted engine's UUID (out/AircOfficial) and whether it is still the release's engine,
+Informational only: the promoted engine's UUID (out/AircOfficial, or --engine-out AircRelease for a release on the
+non-official engine) and whether it is still the release's engine,
 the stable UI driver's SHA-256 and whether it matches --driver-sha, and whether the signed framework is still there.
 
 Usage:
   tail-audit.py --release release086 --engine-uuid 4C4C4445-... \
       [--signed-framework 'arcfork/updates-cache/public/<build>/Airc.app/.../Airc Framework'] [--driver-sha <sha256>]
-      [--folder '~/arcfork/work/release086' --folder '~/arcfork/work/release086-tools' ...]
+      [--folder '~/arcfork/work/release086' --folder '~/arcfork/work/release086-tools' ...] [--engine-out AircOfficial|AircRelease]
 Paths that aren't absolute are relative to the home folder (a leading ~/ is accepted). A --folder must lie in
 ~/arcfork/work and be named after the release.
 """
@@ -33,7 +34,8 @@ import sys
 from pathlib import Path
 
 UUID_RE = re.compile(r'\b([0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12})\b', re.I)
-PROMOTED = 'arcfork/chromium/src/out/AircOfficial/Airc Framework.framework/Airc Framework'
+PROMOTED = 'arcfork/chromium/src/out/{}/Airc Framework.framework/Airc Framework'
+ENGINE_OUTS = ('AircOfficial', 'AircRelease')   # kitvariant: the kit's engine_variant official / release
 DRIVER = 'arcfork/tools/airc-ui-driver/airc-ui-driver'
 RELEASE_RE = re.compile(r'^release\d{3,}$')
 
@@ -115,8 +117,10 @@ def sha256(path):
 
 
 def audit(release, engine_uuid, signed_framework=None, driver_sha=None, home=None,
-          procs=None, uuid_of=binary_uuid, sha_of=sha256, self_pid=None, folders=None):
+          procs=None, uuid_of=binary_uuid, sha_of=sha256, self_pid=None, folders=None, engine_out='AircOfficial'):
     home = str(home or Path.home())
+    if engine_out not in ENGINE_OUTS:
+        raise ValueError(f'engine_out must be one of {ENGINE_OUTS}')
     problems = []
     if not RELEASE_RE.match(release):
         problems.append(f'release name {release!r} is not releaseNNN')
@@ -138,7 +142,7 @@ def audit(release, engine_uuid, signed_framework=None, driver_sha=None, home=Non
         signed = uuid_of(signed_path)
         if signed is not None and recorded and signed != recorded:
             problems.append(f'signed framework UUID {signed} != recorded engine UUID {recorded}')
-    promoted = uuid_of(str(resolve(home, PROMOTED)))
+    promoted = uuid_of(str(resolve(home, PROMOTED.format(engine_out))))
     driver = sha_of(str(resolve(home, DRIVER)))
     return {
         'release': release,
@@ -150,6 +154,7 @@ def audit(release, engine_uuid, signed_framework=None, driver_sha=None, home=Non
         'signedFramework': signed_path,
         'signedFrameworkPresent': signed is not None if signed_framework else None,
         'signedFrameworkUUID': signed,
+        'engineOut': engine_out,
         'promotedEngineUUID': promoted,
         'engineIsPromoted': bool(recorded and promoted == recorded),
         'stableDriverSHA256': driver,
@@ -164,8 +169,9 @@ def main(argv=None):
     ap.add_argument('--signed-framework', help="the framework path from the release's signed-engine.txt")
     ap.add_argument('--driver-sha', help='expected stable UI driver SHA-256 (informational)')
     ap.add_argument('--folder', action='append', help='a folder the cleanup deletes (repeatable)')
+    ap.add_argument('--engine-out', choices=ENGINE_OUTS, default='AircOfficial', help='engine output the release shipped (informational)')
     a = ap.parse_args(argv)
-    result = audit(a.release, a.engine_uuid, a.signed_framework, a.driver_sha, folders=a.folder)
+    result = audit(a.release, a.engine_uuid, a.signed_framework, a.driver_sha, folders=a.folder, engine_out=a.engine_out)
     print(json.dumps(result, indent=2))
     return 0 if result['safe'] else 1
 
