@@ -8,6 +8,8 @@
   kit.py render --out DIR [--force]   re-render from <out>/kit.json (after editing it, before the freeze)
   kit.py preflight --out DIR [--no-mac]   every dependency a freeze, stage, publish and tail need
   kit.py fill --out DIR NAME=VALUE ...   fill a freeze/test-build placeholder in every rendered file
+  kit.py engine --out DIR --uuid UUID [--ready SHA] [--chromium V]
+      after the engine agent's DONE: engine_mode new, expect_engine_uuid, chromium from the commit; re-render
 
 The release folder holds the rendered scripts (what actually ran), kit.json, kit-manifest.json and the
 release's own inputs (msg/, notes/lines.json, extras.env, allows.txt, extra-smokes.txt, hooks/). See README.md.
@@ -223,6 +225,43 @@ def render(out: Path, force: bool = False) -> int:
     return 0
 
 
+UUID_RE = re.compile(r'^[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}$')
+ENGINE_SOURCES = ('engine/core', 'engine/patches', 'CHROMIUM_VERSION')
+
+
+def engine(a) -> int:
+    """release102 (release101's finalize-engine.sh): point an initialised, unfrozen kit at a NEW engine once the engine
+    agent posts DONE: engine_ready, engine_mode new, expect_engine_uuid, chromium; then re-render. Run preflight next."""
+    out = Path(a.out)
+    kj = out / 'kit.json'
+    kit = json.loads(kj.read_text())
+    if (out / 'frozen.json').exists():
+        sys.exit(f'{out} is frozen: the engine is fixed at the freeze')
+    marker = (Path(kit['paths']['STATUS']) / 'buildmac-engine-ready').read_text().split()[0]
+    ready = full_sha(a.ready or marker)
+    marker = full_sha(marker)
+    if marker != ready and subprocess.run(['git', '-C', str(REPO), 'diff', '--quiet', marker, ready, '--', *ENGINE_SOURCES]).returncode:
+        sys.exit(f'engine: buildmac-engine-ready {marker[:8]} and --ready {ready[:8]} differ in {", ".join(ENGINE_SOURCES)}')
+    on_main = subprocess.run(['git', '-C', str(REPO), 'merge-base', '--is-ancestor', ready, 'origin/main']).returncode == 0
+    if not on_main and not kit.get('dry_run'):
+        sys.exit(f'engine: {ready[:8]} is not on origin/main (fetch, or wait for the engine push)')
+    chromium = git('show', f'{ready}:CHROMIUM_VERSION').strip()
+    if a.chromium and a.chromium != chromium:
+        sys.exit(f'engine: CHROMIUM_VERSION at {ready[:8]} is {chromium}, not {a.chromium}')
+    uuid = a.uuid.upper()
+    if not UUID_RE.match(uuid):
+        sys.exit(f'engine: bad UUID {a.uuid}')
+    if uuid == kit['prev_engine_uuid'].upper():
+        sys.exit(f'engine: {uuid[:8]} is the {kit["prev_version"]} engine (engine_mode would be unchanged)')
+    kit.update(engine_ready=ready, engine_mode='new', engine_uuid='NEW_UUID_TBD', expect_engine_uuid=uuid, chromium=chromium)
+    tmp = kj.with_name('kit.json.tmp'); tmp.write_text(json.dumps(kit, indent=2) + '\n'); tmp.replace(kj)
+    print(f'kit.json: engine {ready[:8]} new, expect UUID {uuid[:8]}, Chromium {chromium} (was UUID {kit["prev_engine_uuid"][:8]})'
+          + ('' if on_main else ' [dry run: not on origin/main]'))
+    rc = render(out)
+    print(f'next: python3 {out}/kit/kit.py preflight --out {out}')
+    return rc
+
+
 def fill(out: Path, pairs: list[str]) -> int:
     man = json.loads((out / 'kit-manifest.json').read_text())
     subs = dict(p.split('=', 1) for p in pairs)
@@ -423,7 +462,14 @@ def main() -> int:
     f = sp.add_parser('fill')
     f.add_argument('--out', required=True)
     f.add_argument('pairs', nargs='+')
+    e = sp.add_parser('engine', help="switch an unfrozen kit to a NEW engine after the engine agent's DONE")
+    e.add_argument('--out', required=True)
+    e.add_argument('--uuid', required=True, help='the promoted framework UUID (engine agent DONE)')
+    e.add_argument('--ready', help='engine commit (default: status/buildmac-engine-ready)')
+    e.add_argument('--chromium', help='expected CHROMIUM_VERSION at that commit (checked)')
     a = ap.parse_args()
+    if a.cmd == 'engine':
+        return engine(a)
     if a.cmd == 'init':
         return init(a)
     if a.cmd == 'render':

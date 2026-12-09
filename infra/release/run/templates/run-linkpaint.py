@@ -19,6 +19,20 @@ def load_wait(ssh_fn, say_fn, limit=900, below=8.0):
         if _t.time()-t0 >= limit: say_fn(f'load gate: 1-min load {l} still >= {below} after {limit} s: not a quiet measurement (load)'); return False
         _t.sleep(30)
 
+def arm_order(counter, new, old, force=None):
+    """release102 (release101 lesson, lead 04:24Z): linkpaint.py times its --app arms in order, and the first arm ran
+    the new build in every pre-LIVE attempt (0.1.89: +0.26/+0.18 s, then -0.018). Alternate per run of this script and
+    engine (ABBA over two runs: new-first, old-first, ...). `counter` keeps one line per run; it is not one of the
+    attempt files a retry moves aside, so the order keeps alternating across retries. LINKPAINT_ORDER=new-first|
+    old-first forces one order (still counted)."""
+    n = len(counter.read_text().splitlines()) if counter.exists() else 0
+    first = force or ('new-first' if n % 2 == 0 else 'old-first')
+    assert first in ('new-first', 'old-first'), first
+    with counter.open('a') as f:
+        f.write(f"{time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())} run {n + 1} {first}\n")
+    return first, ([new, old] if first == 'new-first' else [old, new])
+
+
 out = Path('@@OUT@@'); status = Path('@@STATUS@@'); mark = status / 'timing-run'
 wt = Path('@@TREE@@')
 build, engine = sys.argv[1], sys.argv[2]
@@ -51,7 +65,9 @@ for v, b in [('@@VERSION@@', build), ('@@PREV_VERSION@@', '@@PREV_BUILD@@')]:
             f'defaults read ~/{R}/clones/{stamp}/apps/{v}/Airc.app/Contents/Info CFBundleVersion')
     assert r.stdout.strip() == b, (v, r.stdout, r.stderr)
 say(f'fresh clones: ~/{R}/clones/{stamp}/apps/{{@@VERSION@@,@@PREV_VERSION@@}} (cp -cRp of never-launched ditto copies)')
-args = (f'--app ~/{R}/clones/{stamp}/apps/@@VERSION@@/Airc.app --app ~/{R}/clones/{stamp}/apps/@@PREV_VERSION@@/Airc.app --engine {engine} --pages ~/{R}/pages '
+first, arms = arm_order(out / f'{tag}.order', '@@VERSION@@', '@@PREV_VERSION@@', os.environ.get('LINKPAINT_ORDER'))
+say(f'arm order: {first}: ' + ' then '.join(arms) + f' ({tag}.order)')
+args = (''.join(f'--app ~/{R}/clones/{stamp}/apps/{v}/Airc.app ' for v in arms) + f'--engine {engine} --pages ~/{R}/pages '
         f'--runs 5 --budget 1.5 --out ~/{R}/out/{engine}')
 remote = (f'cd ~/{R}/tree && rm -rf ~/{R}/out/{engine} && {{ test ! -e /tmp/owner-ui-hold.state || test "$(cat /tmp/owner-ui-hold.state)" = released; }} && '
           f'AIRC_UI_COORDINATOR=1 AIRC_UI_DEDICATED_SESSION=1 AIRC_UI_LOCK_STRICT=1 ARCBENCH_DIR=$PWD/infra/perf '

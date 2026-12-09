@@ -341,3 +341,74 @@ class TailTimingLoadGate(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             out = rendered(d)
             self.assertIn('if [[ $tier == tail ]]; then', (out / 'timing-step.sh').read_text())
+
+
+class LinkpaintArmOrder(unittest.TestCase):
+    """release102: run-linkpaint.py alternates which arm linkpaint.py times first (ABBA over two runs)."""
+    def arm_order(self):
+        import ast, time as _time
+        src = (HERE / 'templates' / 'run-linkpaint.py').read_text()
+        fn = next(n for n in ast.parse(src).body if isinstance(n, ast.FunctionDef) and n.name == 'arm_order')
+        ns = {'time': _time}
+        exec(compile(ast.Module(body=[fn], type_ignores=[]), 'run-linkpaint.py', 'exec'), ns)
+        return ns['arm_order']
+
+    def test_alternates_and_survives_moved_attempt_files(self):
+        f = self.arm_order()
+        with tempfile.TemporaryDirectory() as d:
+            c = Path(d) / 'linkpaint-chromium.order'
+            got = [f(c, '9.9.9', '9.9.8') for _ in range(4)]
+            self.assertEqual([g[0] for g in got], ['new-first', 'old-first', 'new-first', 'old-first'])
+            self.assertEqual(got[1][1], ['9.9.8', '9.9.9'])
+            self.assertEqual(len(c.read_text().splitlines()), 4)
+
+    def test_forced_order_is_counted(self):
+        f = self.arm_order()
+        with tempfile.TemporaryDirectory() as d:
+            c = Path(d) / 'o'
+            self.assertEqual(f(c, 'n', 'o', 'old-first'), ('old-first', ['o', 'n']))
+            self.assertEqual(f(c, 'n', 'o')[0], 'old-first')   # run 2 of the alternation
+            with self.assertRaises(AssertionError):
+                f(c, 'n', 'o', 'sideways')
+
+
+class EngineCommand(unittest.TestCase):
+    """release102: `kit.py engine` replaces release101's hand-written finalize-engine.sh."""
+    def setup_kit(self, d):
+        k = sample(Path(d))
+        out = Path(k['paths']['OUT']); out.mkdir(parents=True, exist_ok=True)
+        st = Path(k['paths']['STATUS']); st.mkdir(parents=True, exist_ok=True)
+        (st / 'buildmac-engine-ready').write_text(HEAD + ' test\n')
+        (out / 'kit.json').write_text(json.dumps(k))
+        return out
+
+    def run_engine(self, out, *extra):
+        from types import SimpleNamespace
+        a = SimpleNamespace(out=str(out), ready=None, chromium=None, uuid='4c4c44bc-5555-3144-a154-3ddcda0831c1')
+        for kv in extra:
+            setattr(a, *kv)
+        return kit.engine(a)
+
+    def test_switches_to_new_engine_and_renders(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = self.setup_kit(d)
+            chromium = kit.git('show', f'{HEAD}:CHROMIUM_VERSION').strip()
+            self.assertEqual(self.run_engine(out, ('chromium', chromium)), 0)
+            k = json.loads((out / 'kit.json').read_text())
+            self.assertEqual((k['engine_mode'], k['engine_uuid'], k['expect_engine_uuid'], k['chromium'], k['engine_ready']),
+                             ('new', 'NEW_UUID_TBD', '4C4C44BC-5555-3144-A154-3DDCDA0831C1', chromium, HEAD))
+            self.assertIn("exp='4C4C44BC-5555-3144-A154-3DDCDA0831C1'", (out / 'mic-first.sh').read_text())
+
+    def test_refuses_wrong_chromium_old_uuid_and_frozen(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = self.setup_kit(d)
+            with self.assertRaises(SystemExit):
+                self.run_engine(out, ('chromium', '0.0.0.0'))
+            with self.assertRaises(SystemExit):
+                self.run_engine(out, ('uuid', '4C4C4445-0000-0000-0000-000000000000'))   # the previous engine
+            with self.assertRaises(SystemExit):
+                self.run_engine(out, ('uuid', 'not-a-uuid'))
+            (out / 'frozen.json').write_text('{}')
+            with self.assertRaises(SystemExit):
+                self.run_engine(out)
+            self.assertEqual(json.loads((out / 'kit.json').read_text())['engine_mode'], 'unchanged')

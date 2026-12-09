@@ -30,6 +30,10 @@ derived value in `kit.json` (previous build and revision, engine mode, notes bas
    gate, see `plan-fix.py`), `prelive_timing` and `tail_timing` (signed timing checks before LIVE and in the tail,
    e.g. `"launchab webkit"`, `"timeline-late chromium 3"`), `notes_basis`, `aidemo`. Re-render after editing:
    `python3 infra/release/run/kit.py render --out artifacts/<agent>`.
+   A release on a NEW engine (a Chromium update in flight at `init`): after the engine agent's DONE, run
+   `python3 infra/release/run/kit.py engine --out artifacts/<agent> --uuid <promoted UUID> [--ready <sha>] [--chromium <v>]`.
+   It checks the commit against status/buildmac-engine-ready (same engine sources), origin/main and CHROMIUM_VERSION,
+   sets `engine_mode new`, `expect_engine_uuid` and `chromium`, and re-renders; then preflight.
 3. `python3 artifacts/<agent>/kit/kit.py preflight --out artifacts/<agent>`: every dependency of the freeze,
    stage, publish and tail (paths the scripts name, worktrees, pinned pnpm, vercel CLI, the upload config's variable
    names, private patterns, fixtures, arcbench pages, the public sync cron line, nf-check modes of the cut's catalog,
@@ -101,8 +105,10 @@ listing, live site, relproxy). The meaningful dry run is a replay of a published
 
 ## Files
 
-- `kit.py`: init / render / preflight / fill. `fill` writes the freeze's cut and build revision (and a new engine's
+- `kit.py`: init / render / preflight / fill / engine. `fill` writes the freeze's cut and build revision (and a new engine's
   UUID after the test build) into every rendered file except the running `freeze.sh`.
+- `run-linkpaint.py` alternates which arm linkpaint.py times first on every run per engine (new-first, old-first, …;
+  `linkpaint-<engine>.order` counts runs and survives moved attempt files; `LINKPAINT_ORDER` forces one).
 - `kitlib.py` (+ `test_kitlib.py`): the parsers the scripts call: freeze time (anchored line only), crash window
   (range-checked, never empty), blockers ruling (exact BLOCKED line), gate ruling, red scan after the gate, the
   Vercel deployment for the pushed identity commit, the changelog lines a notes file must show, and queue.md
