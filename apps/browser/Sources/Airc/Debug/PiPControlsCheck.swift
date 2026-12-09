@@ -129,6 +129,10 @@ final class PiPCheckContext {
     var safetyTimer: Timer?
     var keyObserver: NSObjectProtocol?
     var backgroundKeyEvents = 0
+    /// pfgflakes: how long Chromium's own title/scrim/controls showed after the last PiP window appeared (ms; nil:
+    /// still shown when the 0.5 s settle ended). Chromium queues the app's forced-hidden state while its window moves
+    /// (placement), so they show until 100 ms after the last placement move; queued engine fix pipChromeHideNow.
+    static var chromeShownMs: Double?
     static var geometryOnly: Bool { ProcessInfo.processInfo.environment["AIRC_PIPMEET_GEOMETRY"] == "1" }
     /// How long the owner has left the HID alone. The check's own UI-driver input (a real click on Play) is HID input
     /// too: when the last HID event came no later than the driver's command ended, it was ours, and the owner's idle
@@ -155,6 +159,14 @@ extension SnapshotRunner {
     private func pipWindow(_ id: String, _ chromium: ChromiumEngine) -> NSWindow? { pipState(id, chromium)?["window"] as? NSWindow }
 
     private func controls(_ id: String) -> PiPControlsView? { page(id).flatMap { PiPOverlays.shared.controls(for: $0) } }
+
+    /// pfgflakes: "visible true, opacity 0.42, HID idle 3.1 s, pointer over the PiP false".
+    private func fadeState(_ id: String) -> String {
+        let v = controls(id)
+        let over = v?.window.map { $0.frame.contains(NSEvent.mouseLocation) } ?? false
+        return String(format: "visible %@, opacity %.2f, HID idle %.1f s, pointer over the PiP %@", (v?.controlsVisible == true) ? "true" : "false",
+                      Double(v?.content.layer?.presentation()?.opacity ?? v?.content.layer?.opacity ?? -1), PiPCheckContext.ownerIdle, over ? "true" : "false")
+    }
 
     /// The page's log and state (`state()` in both fixtures).
     private func pageState(_ id: String, _ then: @escaping ([String: Any]) -> Void) {
@@ -281,8 +293,27 @@ extension SnapshotRunner {
                     self.note("pipcontrols: host entry \(kind): \(route) \(opened)")
                 }
             }
+            let asked = CACurrentMediaTime()
             waitUntil({ (self.pipState(id, chromium)?["kind"] as? String) == kind && self.pipWindow(id, chromium)?.isVisible == true }, timeout: 6) {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: done)
+                // pfgflakes: Chromium's own controls/title/scrim over the 0.5 s settle, sampled every 10 ms.
+                let seen = CACurrentMediaTime()
+                var timeline: [String] = []
+                var last: String?
+                PiPCheckContext.chromeShownMs = nil
+                var hiddenAt: Double?
+                func sample() {
+                    let st = self.pipState(id, chromium)
+                    let v = "chrome \((st?["chromeControls"] as? Bool).map { $0 ? "shown" : "hidden" } ?? "-") overlay \(st?["appOverlay"] is NSView)"
+                    let ms = (CACurrentMediaTime() - seen) * 1000
+                    if (st?["chromeControls"] as? Bool) == false { if hiddenAt == nil { hiddenAt = ms } } else { hiddenAt = nil }
+                    PiPCheckContext.chromeShownMs = hiddenAt
+                    if v != last { timeline.append(String(format: "%.0f ms %@", ms, v)); last = v }
+                    if CACurrentMediaTime() - seen < 0.5 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.01, execute: sample) } else {
+                        self.note(String(format: "pipcontrols: %@ PiP visible %.0f ms after the ask; ", kind, (seen - asked) * 1000) + timeline.joined(separator: ", "))
+                        done()
+                    }
+                }
+                sample()
             }
         }
     }
@@ -396,10 +427,15 @@ extension SnapshotRunner {
                 note("FAIL-ENV pipcontrols background setup: agent Finder is unavailable")
                 return done()
             }
+            let wasActive = NSApp.isActive
             other.activate(options: [.activateIgnoringOtherApps])
             waitUntil({ !NSApp.isActive && NSWorkspace.shared.frontmostApplication?.processIdentifier == other.processIdentifier }, timeout: 3) {
                 let ready = !NSApp.isActive && NSWorkspace.shared.frontmostApplication?.processIdentifier == other.processIdentifier
                 note("\(ready ? "PASS" : "FAIL-ENV") pipcontrols background setup: Airc inactive \(!NSApp.isActive), agent Finder frontmost \(NSWorkspace.shared.frontmostApplication?.processIdentifier == other.processIdentifier)")
+                // pfgflakes: who is in front instead, and whether Airc was active when it asked (an inactive app's
+                // activate() is only a request macOS may decline).
+                let front = NSWorkspace.shared.frontmostApplication
+                note("pipcontrols background setup: frontmost \(front?.bundleIdentifier ?? front?.localizedName ?? "none") pid \(front?.processIdentifier ?? -1), Airc was active when it asked \(wasActive), dedicated \(dedicated)")
                 x.foregroundPID = other.processIdentifier
                 x.backgroundKeyEvents = 0
                 done()
@@ -442,7 +478,12 @@ extension SnapshotRunner {
             let v = controls(id())
             check(st?["appOverlay"] is PiPControlsView && (st?["appOverlay"] as AnyObject?) === v,
                   "pipcontrols: the video PiP hosts Airc's controls (\(st.map { String(describing: $0["appOverlay"] ?? "-") } ?? "no PiP"))")
-            check((st?["chromeControls"] as? Bool) == false, "pipcontrols: Chromium's own controls, title and scrim are hidden")
+            // pfgflakes: sampled every 10 ms from the moment the window showed (openPiP); the line says how long they showed.
+            let shown = PiPCheckContext.chromeShownMs.map { String(format: "%.0f ms", $0) } ?? "still shown at 500 ms"
+            check((st?["chromeControls"] as? Bool) == false, "pipcontrols: Chromium's own controls, title and scrim are hidden (shown for \(shown) after the PiP appeared)")
+            if let ms = PiPCheckContext.chromeShownMs, ms > 0 {
+                note(String(format: "pipcontrols: Chromium's title/scrim/controls showed for %.0f ms after the PiP appeared (Chromium queues the forced hide while the window moves; queued engine fix pipChromeHideNow)", ms))
+            }
             check(v?.controlsVisible == true, "pipcontrols: the controls show as the PiP arrives")
             check(v?.state.clock?.duration == 600 && v?.state.playing == true && v?.state.hasNext == true && v?.state.hasPrevious == true,
                   "pipcontrols: the controls follow the session (playing, 10:00, previous and next)")
@@ -474,14 +515,15 @@ extension SnapshotRunner {
         }
         // Shown on arrival, gone after about 2 s of no movement; back on hover; gone again.
         wait(PiPLayout.introHold + 0.8)
+        // pfgflakes: the state behind each line, and the person's HID idle (another hand on the Mac wakes the controls).
         run { [self] in check(controls(id())?.controlsVisible == false && (controls(id())?.content.layer?.opacity ?? 1) == 0,
-                              "pipcontrols: the controls fade out after a still moment") }
+                              "pipcontrols: the controls fade out after a still moment (\(fadeState(id())))") }
         run { [self] in controls(id())?.pointerMoved() }
         wait(0.4)
         run { [self] in check(controls(id())?.controlsVisible == true && (controls(id())?.content.layer?.opacity ?? 0) == 1,
                               "pipcontrols: moving over the PiP brings them back") }
         wait(PiPLayout.hideAfter + 0.6)
-        run { [self] in check(controls(id())?.controlsVisible == false, "pipcontrols: and they go again \(PiPLayout.hideAfter) s after the pointer stops") }
+        run { [self] in check(controls(id())?.controlsVisible == false, "pipcontrols: and they go again \(PiPLayout.hideAfter) s after the pointer stops (\(fadeState(id())))") }
 
         // Regular size: every control.
         resizePiP(id, chromium, to: NSSize(width: 480, height: 270))
