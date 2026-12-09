@@ -3,7 +3,7 @@
 # (Contents/Helpers/airc-mcp). Ported from release074's agents-run-script.sh (agentview's tools/mac/run-script.sh).
 #   infra/release/smokes/agents-run.sh <engine> <posted|real> <script> <out-name> [extra app args…]
 # real = FG=1: a dedicated foreground session (window key, app active) with the UI driver's real keys.
-# OPEN_ENV / OPEN_ENV2 add one --env each; DATA=<dir> keeps a data folder between runs (write/relaunch pairs).
+# OPEN_ENV / OPEN_ENV2 / OPEN_ENV3 add one --env each; DATA=<dir> keeps a data folder between runs (write/relaunch pairs).
 # Never launches on the lock's refusal (exit 75: retry later). Our app is stopped by its exact PID if it is still
 # running LIMIT s after launch (default 300).
 cd "$(dirname "$0")/../../.." || exit 1
@@ -33,7 +33,7 @@ watchdog() {
 watchdog & wd=$!
 env $LOCKENV AIRC_UI_LOCK_STRICT=1 python3 scripts/ui-check-lock.py /bin/sh -c \
   'case "$(cat "$HOME/arcfork/.ui-check.lock")" in "pid=$PPID "*) ;; *) echo "NOLOCK: lock not ours, not launching"; exit 75;; esac; exec "$@"' \
-  sh open $OPENFLAGS -n -W --env "CFFIXED_USER_HOME=$H" ${OPEN_ENV:+--env "$OPEN_ENV"} ${OPEN_ENV2:+--env "$OPEN_ENV2"} \
+  sh open $OPENFLAGS -n -W --env "CFFIXED_USER_HOME=$H" ${OPEN_ENV:+--env "$OPEN_ENV"} ${OPEN_ENV2:+--env "$OPEN_ENV2"} ${OPEN_ENV3:+--env "$OPEN_ENV3"} \
   "$app" --args --engine="$engine" --snapshot "$base/out" --script "$script" \
   $( [ -n "${DATA:-}" ] && echo "--data-dir $DATA" || echo "--ephemeral --data-dir $base/home/Data" ) "$@" </dev/null
 rc=$?

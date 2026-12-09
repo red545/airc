@@ -126,6 +126,9 @@ final class PiPCheckContext {
     var base = ""
     var video = "", call = "", meet = "", other = ""
     var foregroundPID: pid_t?
+    /// pfgflakes: the app macOS kept in front when it declined the hand-off to Finder (a system dialog such as
+    /// UserNotificationCenter, 9 Dec): the Document PiP lines can't judge "the foreground app is unchanged" then.
+    var handoffDeclined: String?
     var safetyTimer: Timer?
     var keyObserver: NSObjectProtocol?
     var backgroundKeyEvents = 0
@@ -159,6 +162,12 @@ extension SnapshotRunner {
     private func pipWindow(_ id: String, _ chromium: ChromiumEngine) -> NSWindow? { pipState(id, chromium)?["window"] as? NSWindow }
 
     private func controls(_ id: String) -> PiPControlsView? { page(id).flatMap { PiPOverlays.shared.controls(for: $0) } }
+
+    /// pfgflakes: the app in front is still the one the background setup handed to (Finder), or macOS declined that
+    /// hand-off (another app or a system dialog in front: not judged here, the setup's FAIL-ENV says so).
+    private func foregroundKept(_ x: PiPCheckContext) -> Bool {
+        x.handoffDeclined != nil || NSWorkspace.shared.frontmostApplication?.processIdentifier == x.foregroundPID
+    }
 
     /// pfgflakes: "visible true, opacity 0.42, HID idle 3.1 s, pointer over the PiP false".
     private func fadeState(_ id: String) -> String {
@@ -437,6 +446,10 @@ extension SnapshotRunner {
                 let front = NSWorkspace.shared.frontmostApplication
                 note("pipcontrols background setup: frontmost \(front?.bundleIdentifier ?? front?.localizedName ?? "none") pid \(front?.processIdentifier ?? -1), Airc was active when it asked \(wasActive), dedicated \(dedicated)")
                 x.foregroundPID = other.processIdentifier
+                x.handoffDeclined = ready ? nil : (front?.bundleIdentifier ?? front?.localizedName ?? "none")
+                if let d = x.handoffDeclined {
+                    note("FAIL-ENV pipcontrols background setup: macOS kept \(d) in front instead of Finder; until the next hand-off the PiP lines judge only that Airc stays inactive and never takes key, not which app is in front")
+                }
                 x.backgroundKeyEvents = 0
                 done()
             }
@@ -803,7 +816,7 @@ extension SnapshotRunner {
         run { [self] in
             let st = pipState(id(), chromium)
             if let w = pipWindow(id(), chromium) {
-                check(!NSApp.isActive && !w.isKeyWindow && x.backgroundKeyEvents == 0 && NSWorkspace.shared.frontmostApplication?.processIdentifier == x.foregroundPID,
+                check(!NSApp.isActive && !w.isKeyWindow && x.backgroundKeyEvents == 0 && foregroundKept(x),
                       "pipcontrols: opening Document PiP preserves inactive app and keyboard focus")
                 note("pipfocus: Document window class=\(w.classForCoder), active=\(NSApp.isActive), key=\(w.isKeyWindow), canKey=\(w.canBecomeKey), foregroundSelf=\(NSWorkspace.shared.frontmostApplication?.processIdentifier == ProcessInfo.processInfo.processIdentifier), independence=\(w.responds(to: NSSelectorFromString("activationIndependence")) ? String(describing: w.value(forKey: "activationIndependence") ?? "missing") : "unsupported")")
             }
@@ -830,7 +843,7 @@ extension SnapshotRunner {
             let before = w.frame
             self.press(w, p)
             check(!NSApp.isActive && !w.isKeyWindow && NSEqualRects(before, w.frame)
-                  && NSWorkspace.shared.frontmostApplication?.processIdentifier == x.foregroundPID,
+                  && foregroundKept(x),
                   "pipcontrols: top-bar background click leaves focus and frame unchanged")
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
                 let s0 = w.convertPoint(toScreen: p)
@@ -838,7 +851,7 @@ extension SnapshotRunner {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
                     self.pageState(id()) { s in
                         self.check(abs(w.frame.minX - (before.minX - 60)) < 2 && abs(w.frame.minY - (before.minY - 40)) < 2 && (s["doc"] as? Bool) == true
-                                   && !NSApp.isActive && !w.isKeyWindow && NSWorkspace.shared.frontmostApplication?.processIdentifier == x.foregroundPID,
+                                   && !NSApp.isActive && !w.isKeyWindow && foregroundKept(x),
                                    "pipcontrols: the top bar drags the Document PiP; its click closes nothing (\(NSStringFromRect(before)) → "
                                    + "\(NSStringFromRect(w.frame)), doc \(s["doc"] ?? "-"), active \(NSApp.isActive), log \(s["events"] ?? "-"))")
                         done()
@@ -863,7 +876,7 @@ extension SnapshotRunner {
         wait(0.4)
         run { [self] in
             check(pipWindow(id(), chromium)?.isKeyWindow == false && !NSApp.isActive && x.backgroundKeyEvents == 0
-                  && NSWorkspace.shared.frontmostApplication?.processIdentifier == x.foregroundPID,
+                  && foregroundKept(x),
                   "pipcontrols: later site focus requests preserve foreground and never acquire background key")
         }
         resizePiP(id, chromium, to: NSSize(width: 460, height: 320))

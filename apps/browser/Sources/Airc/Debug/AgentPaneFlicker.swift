@@ -27,7 +27,7 @@ final class AgentPaneFlickerProbe {
     <button id=b2 style="top:900px" onclick="this.textContent='Clicked '+(++window.n)">Click me too</button>
     <script>window.n=0;var bits=document.getElementById('bits'),mv=document.getElementById('mv');
     for(var i=0;i<10;i++)bits.appendChild(document.createElement('i'));var kids=bits.children,t0=performance.now();
-    function f(){var c=Math.floor(Date.now()*0.06)&1023;
+    window.__fr=[];window.__vis=[];document.addEventListener('visibilitychange',function(){window.__vis.push(Date.now()+':'+document.visibilityState)});function f(){var c=Math.floor(Date.now()*0.06)&1023;if(window.__fr.length<4000)window.__fr.push(performance.timeOrigin+performance.now());
     for(var i=0;i<10;i++)kids[i].style.background=((c>>(9-i))&1)?'#ff2000':'#0020ff';
     mv.style.transform='translateX('+((c*9)%1000)+'px)';requestAnimationFrame(f)}requestAnimationFrame(f)</script>
     """
@@ -42,6 +42,13 @@ final class AgentPaneFlickerProbe {
         var verdict = "ok"
         var mean: Double = 0
         var spread: Double = 0
+        /// pfgflakes: how old the shown content is (ms): the capture's wall clock against the counter the page drew
+        /// (counter = Date.now() * 0.06 mod 1024, so age is known to 1/60 s, mod 17 s). Includes the page's own
+        /// pipeline (rAF to present) and the window server's composite: a constant in a live card, growing while the
+        /// card shows a frozen picture.
+        var age: Double?
+        /// pfgflakes: the window-server call's own time (ms).
+        var capMs: Double = 0
     }
 
     struct Sample {
@@ -64,6 +71,8 @@ final class AgentPaneFlickerProbe {
     private var timer: DispatchSourceTimer?
     private var mainTimer: Timer?
     fileprivate(set) var started = 0.0
+    /// pfgflakes: the wall clock (s since 1970) at `started`, to line pictures up with the page's own frame times.
+    private(set) var startedWall = 0.0
     private var captureIndex = 0
     /// Seconds since the record started.
     var elapsed: Double { CACurrentMediaTime() - started }
@@ -96,6 +105,7 @@ final class AgentPaneFlickerProbe {
 
     func start(seconds: Double, _ done: @escaping () -> Void) {
         started = CACurrentMediaTime()
+        startedWall = Date().timeIntervalSince1970
         let wid = UInt32(window.windowNumber)
         let t = DispatchSource.makeTimerSource(queue: queue)
         t.schedule(deadline: .now(), repeating: 1 / hz, leeway: .milliseconds(2))
@@ -127,8 +137,19 @@ final class AgentPaneFlickerProbe {
     /// One window-server picture, decoded and logged (the timer's queue).
     private func captureOne(_ wid: UInt32) {
         let now = CACurrentMediaTime() - started
+        let wall = Date().timeIntervalSince1970
         let img = Self.capture(wid, rect)
+        let capMs = (CACurrentMediaTime() - started - now) * 1000
         var f = img.map { analyse($0, t: now) } ?? Frame(t: now, verdict: "nocapture")
+        f.capMs = capMs
+        if let c = f.counter {
+            // The newest counter value that could be on screen when the picture was taken (the capture's end).
+            let nowC = Int(floor((wall + capMs / 1000) * 1000 * 0.06)) & 1023
+            // More than half the range behind is the page's counter a tick ahead of this clock reading (rounding), not 17 s old.
+            var d = (nowC - c + 1024) % 1024
+            if d >= 512 { d -= 1024 }
+            f.age = Double(max(0, d)) * 1000 / 60
+        }
         let i = captureIndex
         if let img { keep(i, img, bad: f.verdict != "ok") }
         if f.verdict == "ok", i == 150 { keepAfter = max(keepAfter, 12) }
@@ -242,6 +263,48 @@ final class AgentPaneFlickerProbe {
         return f
     }
 
+    /// pfgflakes control: a small window of ours drawing the fixture's marker and counter natively, every display frame
+    /// (layers' colours in one transaction), so the same decoder reads it. Captured in the same tick as the card: if
+    /// it freezes too, the stall is the window server's or our main thread's, not the engine's hosted output.
+    final class NativeCounter: NSView {
+        private var link: CADisplayLink?
+        private var bits: [CALayer] = []
+        static func window(near anchor: NSWindow) -> NSWindow {
+            let f = NSRect(x: anchor.frame.minX + 20, y: anchor.frame.minY + 20, width: 540, height: 110)
+            let w = NSWindow(contentRect: f, styleMask: [.borderless], backing: .buffered, defer: false)
+            w.isReleasedWhenClosed = false
+            w.backgroundColor = NSColor(calibratedRed: 0.96, green: 0.94, blue: 0.92, alpha: 1)
+            let v = NativeCounter(frame: NSRect(origin: .zero, size: f.size))
+            w.contentView = v
+            w.orderFront(nil)
+            v.start()
+            return w
+        }
+        override var isFlipped: Bool { true }
+        func start() {
+            wantsLayer = true
+            let mk = CALayer(); mk.frame = CGRect(x: 0, y: 0, width: 96, height: 96)
+            mk.backgroundColor = CGColor(red: 0, green: 0.784, blue: 0.784, alpha: 1)
+            layer?.addSublayer(mk)
+            for i in 0..<10 {
+                let b = CALayer(); b.frame = CGRect(x: 120 + 40 * CGFloat(i), y: 0, width: 40, height: 96)
+                layer?.addSublayer(b); bits.append(b)
+            }
+            let l = displayLink(target: self, selector: #selector(tick(_:)))
+            l.add(to: .main, forMode: .common)
+            link = l
+        }
+        @objc private func tick(_ l: CADisplayLink) {
+            let c = Int(floor(Date().timeIntervalSince1970 * 1000 * 0.06)) & 1023
+            CATransaction.begin(); CATransaction.setDisableActions(true)
+            for (i, b) in bits.enumerated() {
+                b.backgroundColor = ((c >> (9 - i)) & 1) == 1 ? CGColor(red: 1, green: 0.125, blue: 0, alpha: 1) : CGColor(red: 0, green: 0.125, blue: 1, alpha: 1)
+            }
+            CATransaction.commit()
+        }
+        func stop() { link?.invalidate(); link = nil; window?.orderOut(nil) }
+    }
+
     // MARK: Results
 
     struct Summary {
@@ -251,6 +314,14 @@ final class AgentPaneFlickerProbe {
         var updates = 0.0
         /// Median and largest gap between content changes, ms.
         var medianGap = 0.0, maxGap = 0.0
+        /// pfgflakes: content age (ms) percentiles and the window-server call's time (ms).
+        var ageP10 = 0.0, ageP50 = 0.0, ageP90 = 0.0, ageP95 = 0.0, ageMax = 0.0, aged = 0, capP50 = 0.0, capP95 = 0.0, capMax = 0.0
+        /// pfgflakes: the longest gap between two pictures (ms): a picture can only show what was captured.
+        var maxPictureGap = 0.0
+        var ageLine: String {
+            String(format: "content age ms p10 %.0f p50 %.0f p90 %.0f p95 %.0f max %.0f (%d pictures); capture call ms p50 %.1f p95 %.1f max %.1f; picture gap max %.0f ms",
+                   ageP10, ageP50, ageP90, ageP95, ageMax, aged, capP50, capP95, capMax, maxPictureGap)
+        }
         var bad: Int { blank + black + other + stale + jump }
         var line: String {
             "\(frames) pictures at \(String(format: "%.1f", hz)) Hz: \(ok) ok, \(blank) blank, \(black) black, \(other) other, \(stale) stale, \(jump) jumps"
@@ -282,7 +353,15 @@ final class AgentPaneFlickerProbe {
             s.updates = Double(changes.count) / (b - a)
             let gaps = zip(changes.dropFirst(), changes).map { ($0 - $1) * 1000 }.sorted()
             if !gaps.isEmpty { s.medianGap = gaps[gaps.count / 2]; s.maxGap = gaps.last ?? 0 }
+            s.maxPictureGap = (zip(fs.dropFirst(), fs).map { ($0.t - $1.t) * 1000 }.max() ?? 0)
         }
+        let ages = fs.compactMap(\.age).sorted()
+        if !ages.isEmpty {
+            func q(_ p: Double) -> Double { ages[min(ages.count - 1, Int(p * Double(ages.count)))] }
+            s.ageP10 = q(0.1); s.ageP50 = q(0.5); s.ageP90 = q(0.9); s.ageP95 = q(0.95); s.ageMax = ages.last ?? 0; s.aged = ages.count
+        }
+        let caps = fs.map(\.capMs).sorted()
+        if !caps.isEmpty { s.capP50 = caps[caps.count / 2]; s.capP95 = caps[min(caps.count - 1, caps.count * 95 / 100)]; s.capMax = caps.last ?? 0 }
         return s
     }
 
@@ -298,6 +377,35 @@ final class AgentPaneFlickerProbe {
             if out.count >= limit { break }
         }
         return out
+    }
+
+    /// pfgflakes: runs of at least `minFrames` pictures whose content is older than `threshold` ms (start, end in s).
+    func staleStretches(threshold: Double = 67, minFrames: Int = 3) -> [(start: Double, end: Double)] {
+        lock.lock(); let fs = frames; lock.unlock()
+        var out: [(Double, Double)] = []
+        var start: Double?, n = 0
+        for f in fs {
+            if let a = f.age, a > threshold { if start == nil { start = f.t; n = 0 }; n += 1; continue }
+            if let s0 = start, f.age != nil { if n >= minFrames { out.append((s0, f.t)) }; start = nil }
+        }
+        if let s0 = start, n >= minFrames { out.append((s0, fs.last?.t ?? s0)) }
+        return out
+    }
+
+    /// pfgflakes: whether this probe saw content older than `threshold` ms in [from, to] (probe seconds).
+    func wasStale(from: Double, to: Double, threshold: Double = 67) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return frames.contains { $0.t >= from && $0.t <= to && ($0.age ?? 0) > threshold }
+    }
+
+    /// pfgflakes: the main thread's own gaps (the sampler is a main run-loop timer at the probe's rate): a main-thread
+    /// stall shows as a gap here; the card's hosted picture doesn't need the main thread.
+    func mainGaps() -> String {
+        lock.lock(); let ts = samples.map(\.t); lock.unlock()
+        let gaps = zip(ts.dropFirst(), ts).map { ($0.0 - $0.1, $0.1) }
+        let long = gaps.filter { $0.0 > 0.05 }
+        return String(format: "main-thread sampler: %d samples, gap max %.0f ms, >50 ms %d", ts.count, (gaps.map(\.0).max() ?? 0) * 1000, long.count)
+            + (long.isEmpty ? "" : " at " + long.prefix(12).map { String(format: "%.2f s (%.0f ms)", $0.1, $0.0 * 1000) }.joined(separator: ", "))
     }
 
     /// The app-side changes seen by the sampler (state strings that differ from the one before), for the report.
@@ -316,10 +424,10 @@ final class AgentPaneFlickerProbe {
     /// Writes the per-frame log (TSV) and a strip of kept consecutive pictures (PNG) into `dir`.
     func write(to dir: URL, name: String) {
         lock.lock(); let fs = frames; let ss = samples; let ev = events; let keptNow = kept; lock.unlock()
-        var tsv = "i\tt\tverdict\tcounter\tmarker\tmean\tspread\tapp\n"
+        var tsv = "i\tt\tverdict\tcounter\tmarker\tmean\tspread\tapp\tage\tcapms\n"
         for (i, f) in fs.enumerated() {
             let s = ss.last { $0.t <= f.t }?.state ?? ""
-            tsv += "\(i)\t\(String(format: "%.4f", f.t))\t\(f.verdict)\t\(f.counter.map(String.init) ?? "")\t\(f.marker.map { "\(Int($0.minX)),\(Int($0.minY)),\(Int($0.width))" } ?? "")\t\(Int(f.mean))\t\(Int(f.spread))\t\(s)\n"
+            tsv += "\(i)\t\(String(format: "%.4f", f.t))\t\(f.verdict)\t\(f.counter.map(String.init) ?? "")\t\(f.marker.map { "\(Int($0.minX)),\(Int($0.minY)),\(Int($0.width))" } ?? "")\t\(Int(f.mean))\t\(Int(f.spread))\t\(s)\t\(f.age.map { String(format: "%.0f", $0) } ?? "")\t\(String(format: "%.1f", f.capMs))\n"
         }
         tsv += "\n# events\n" + ev.map { String(format: "%.4f\t%@", $0.t, $0.what) }.joined(separator: "\n") + "\n"
         try? tsv.write(to: dir.appendingPathComponent("\(name).tsv"), atomically: true, encoding: .utf8)
