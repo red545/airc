@@ -122,7 +122,7 @@ extension SnapshotRunner {
             note("FAIL [independent] fullscreen exit: exceeded the \(Int(attemptBudget)) s attempt budget")
             note("fullscreen exit: stuck at \(Self.fullscreenStageDescription)")
             note("fullscreen exit: stages (s from the start) \(Self.fullscreenStagesDescription)")
-            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { self.finish() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { self.parkPointerOffTrafficLights { self.finish() } }
         }
         // The shared outer watchdog remains independent of this main-queue deadline.
         DispatchQueue.main.asyncAfter(deadline: .now() + attemptBudget, execute: deadline)
@@ -147,6 +147,46 @@ extension SnapshotRunner {
             if let w = app?.controller?.window, w.styleMask.contains(.fullScreen) { w.toggleFullScreen(nil) }
         }
         wait(0.3)
+        step { [self] done in parkPointerOffTrafficLights(then: done) }
+    }
+
+    /// release102 (0.1.89 tail, fxwebkit "termination did not finish within 15 s"): the real pointer had rested for
+    /// 16 min where this window's green button appears (an earlier check left it there; the page cases never move it),
+    /// so AppKit's hover timer opened the button's tile menu, and the quit then waited in that menu's tracking loop
+    /// (_NSThemeZoomWidgetCell _hoverTriggeredShowMenuForView). Same 0.1.89 app on the .129 and .149 engines: 4/4 green
+    /// each with the pointer elsewhere; reproduced at will with the pointer parked on the button). After the attempt (its
+    /// HID-activity safety is stopped by then): if the pointer is on the traffic lights, say so and, with the UI driver,
+    /// move it to the page and press Esc (moving away alone left the open menu, and the quit, waiting).
+    func parkPointerOffTrafficLights(then done: @escaping () -> Void) {
+        guard let w = app?.controller?.window, w.isVisible else { return done() }
+        let lights = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton]
+            .compactMap { w.standardWindowButton($0) }
+            .compactMap { b in b.window.map { $0.convertToScreen(b.convert(b.bounds, to: nil)) } }
+        guard let first = lights.first else { return done() }
+        let area = lights.dropFirst().reduce(first) { $0.union($1) }.insetBy(dx: -12, dy: -12)
+        let p = NSEvent.mouseLocation
+        guard area.contains(p) else { return done() }
+        let menus = NSApp.windows.filter { $0.isVisible && String(describing: type(of: $0)).contains("Menu") }.count
+        guard UIDriverClient.available else {
+            note("fullscreen exit: the pointer rests on the traffic lights at \(Int(p.x)),\(Int(p.y)) before the quit (menu windows \(menus)); no UI driver to move it")
+            return done()
+        }
+        let middle = NSPoint(x: w.frame.width / 2, y: w.frame.height / 2)
+        UIDriverClient.move(middle, in: w, steps: 10, duration: 120) { good, out in
+            // Leaving doesn't close a tile menu that is already open (release102 repro: moved, and the quit still
+            // waited in it); a real Esc ends its tracking. Only while we are the active app: HID keys go to the front app.
+            guard NSApp.isActive else {
+                self.note("fullscreen exit: the pointer rested on the traffic lights at \(Int(p.x)),\(Int(p.y)) (menu windows \(menus)); "
+                          + (good ? "moved to the page" : "move not delivered: \(out.prefix(120))") + "; not active, no Esc")
+                return DispatchQueue.main.asyncAfter(deadline: .now() + 0.8, execute: done)
+            }
+            UIDriverClient.run(["--key", "esc"]) { escOK, escOut in
+                self.note("fullscreen exit: the pointer rested on the traffic lights at \(Int(p.x)),\(Int(p.y)) (menu windows \(menus)); "
+                          + (good ? "moved to the page" : "move not delivered: \(out.prefix(120))")
+                          + (escOK ? ", Esc sent" : ", Esc not delivered: \(escOut.prefix(120))") + " before the quit")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8, execute: done)
+            }
+        }
     }
 
     /// fsfollow: where a page case is (the last stage it reached) and the WebKit scripts that haven't answered, for the
