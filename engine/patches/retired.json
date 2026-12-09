@@ -1,7 +1,7 @@
 {
   "chrome/browser/chrome_content_browser_client.cc": {
-    "before": "039a2536501967c0cfb77d43860897b5716f25ec6d7dcf9890a22a5320b0d528",
-    "after": "fc6b508524ab36e8a4e5c795bf9e899ce04819610beaa5b2e72704fbd9dffb65",
+    "before": "69a3d323852267bfee4dd606e68bb8f933d248a9adcd48a7ab21d193032c4814",
+    "after": "7cc08dae86252f9076b54acfd18653204c3c68b4224c11af5db4fb5cd74520d9",
     "patch": "retired/browser-client.patch"
   },
   "chrome/browser/chrome_browser_main.cc": {

@@ -120,3 +120,65 @@ detection or a pending update brief and is not a security certification.
 
 Offline regression checks: `python3 -m unittest discover -s infra/chromium -v`.
 Refresh live state with `python3 infra/chromium/watch.py`; historical logs are kept.
+
+## Review 2026-12-09
+
+**Update the pin from 156.0.8078.129 to 156.0.8078.149.** The
+[December 8 Extended Stable post](https://chromereleases.googleblog.com/2026/12/extended-stable-update-for-desktop_01679392821.html)
+now lists 25 security fixes: **3 Critical, 21 High and 1 Medium**. This list covers
+Windows and Mac together; it is not a count of 25 independently confirmed Mac
+vulnerabilities. The USB fix below is in the Windows implementation. The post
+contains no exploitation-in-the-wild notice at review time.
+
+All 25 listed bug IDs match fixes between the old and new pins: 21 in Chromium's
+forward commits and four in the dependency rolls. Descriptions are joined by CVE
+and bug ID to Google's [December 1 Stable post](https://chromereleases.googleblog.com/2026/12/stable-channel-update-for-desktop.html)
+and [December 8 Stable post](https://chromereleases.googleblog.com/2026/12/stable-channel-update-for-desktop_01009249016.html);
+this does not assume equal security coverage between Stable and Extended.
+
+| CVE | Severity | Published description | Backport |
+| --- | --- | --- | --- |
+| CVE-2026-141683 | Critical | Use after free in Canvas | [Chromium 6acbabef17](https://chromium.googlesource.com/chromium/src/+/6acbabef170f43618920fcc4a0ef4c3574f1ea1d) |
+| CVE-2026-141692 | Critical | Out of bounds write in ANGLE | [angle 0e47c3f287](https://chromium.googlesource.com/angle/angle/+/0e47c3f287c58e815397e141ceaaa2531080c61b) |
+| CVE-2026-147989 | Critical | Use of uninitialized variable in Dawn | [dawn e6115f5d27](https://dawn.googlesource.com/dawn/+/e6115f5d278304e3345def4a76eb2ce82b63684f) |
+| CVE-2026-141685 | High | Use after free in Input | [Chromium ef19fe940a](https://chromium.googlesource.com/chromium/src/+/ef19fe940a466b9986b1b6fa6853b92083e73f7a) |
+| CVE-2026-141717 | High | Use after free in Forms | [Chromium 2f54ac0592](https://chromium.googlesource.com/chromium/src/+/2f54ac059205a4343e252e14605078188ac4bb4c) |
+| CVE-2026-141724 | High | Use after free in DOM | [Chromium fe2586efd2](https://chromium.googlesource.com/chromium/src/+/fe2586efd210b2ba3760afac374715c436047832) |
+| CVE-2026-141752 | High | Use after free in Forms | [Chromium 2f54ac0592](https://chromium.googlesource.com/chromium/src/+/2f54ac059205a4343e252e14605078188ac4bb4c) |
+| CVE-2026-141765 | High | Use after free in Forms | [Chromium 8efd98db9a](https://chromium.googlesource.com/chromium/src/+/8efd98db9a86e0fc8487e35a9269fc913b82dea1), [Chromium b0dfd87201](https://chromium.googlesource.com/chromium/src/+/b0dfd87201ba39c677948b44b27dc4308c91e348) |
+| CVE-2026-141830 | High | Use after free in Payments | [Chromium 3f90ac8570](https://chromium.googlesource.com/chromium/src/+/3f90ac8570d70bc683e94d71101304fb32a0cf0f) |
+| CVE-2026-141875 | High | Use after free in Layout | [Chromium 1014047ffa](https://chromium.googlesource.com/chromium/src/+/1014047ffad4af645b56d0bc82743272250ce555) |
+| CVE-2026-147890 | High | Use after free in USB | [Chromium fe71858aad](https://chromium.googlesource.com/chromium/src/+/fe71858aadd9bc546c9261a882cb3c4a01c75f2c) |
+| CVE-2026-147903 | High | Use of released resource in Skia | [skia cb12317334](https://skia.googlesource.com/skia/+/cb12317334da12602f8c5eea76514e500f08c426) |
+| CVE-2026-147911 | High | Use after free in DNS | [Chromium febcf6bda6](https://chromium.googlesource.com/chromium/src/+/febcf6bda6d7ced1d82c933563ba86dc3465ac3b) |
+| CVE-2026-147930 | High | Missing authorization in ReaderMode | [Chromium 3a9a3c447b](https://chromium.googlesource.com/chromium/src/+/3a9a3c447bf2b5dcf8d54bf9781bdcf225df1240), [Chromium a26a319cf0](https://chromium.googlesource.com/chromium/src/+/a26a319cf03218f2bc55639d543dacc58c60d34c) |
+| CVE-2026-147931 | High | Buffer overflow in Fonts | [Chromium f8164d1c76](https://chromium.googlesource.com/chromium/src/+/f8164d1c76da379abc5f15971b841d036870bb9e) |
+| CVE-2026-147966 | High | Use after free in DOM | [Chromium ca4b7a95d5](https://chromium.googlesource.com/chromium/src/+/ca4b7a95d5b0e87c837de645f8f914cee5962d76) |
+| CVE-2026-147984 | High | Out of bounds read in CSS | [Chromium 9ac3aac771](https://chromium.googlesource.com/chromium/src/+/9ac3aac771bcaf7325f09f7eba783bbacd92f329) |
+| CVE-2026-147996 | High | Out of bounds write in GPU | [Chromium 53eef8bb25](https://chromium.googlesource.com/chromium/src/+/53eef8bb250c4dd80b5c61f37a4dbbf0e834aeb5) |
+| CVE-2026-148024 | High | Security issue in CacheStorage | [Chromium 5126cc44d1](https://chromium.googlesource.com/chromium/src/+/5126cc44d1b62b7f30dec0d04405595927288b3c) |
+| CVE-2026-148026 | High | Incorrect authorization in Cache | [Chromium 8b948b85fb](https://chromium.googlesource.com/chromium/src/+/8b948b85fbfaa650c65d2aec46379ab160d884e5) |
+| CVE-2026-148052 | High | Use after free in MediaStream | [Chromium 8444227c12](https://chromium.googlesource.com/chromium/src/+/8444227c1212b06ead1d1f2298bead29cb8309c0) |
+| CVE-2026-148062 | High | Missing authorization in Extensions | [Chromium c27ef66545](https://chromium.googlesource.com/chromium/src/+/c27ef66545f72168fe96d4a902aa4d95f1f028bc) |
+| CVE-2026-148066 | High | Buffer overflow in ANGLE | [Chromium 53eef8bb25](https://chromium.googlesource.com/chromium/src/+/53eef8bb250c4dd80b5c61f37a4dbbf0e834aeb5) |
+| CVE-2026-148088 | High | Improper output encoding in WebUI | [Chromium b5e22a13a1](https://chromium.googlesource.com/chromium/src/+/b5e22a13a1222a61d79443243caa86ca7648be75) |
+| CVE-2026-141770 | Medium | Concurrent execution using shared resource with improper synchronization in V8 | [v8 32277c89ab](https://chromium.googlesource.com/v8/v8/+/32277c89abe92a15e587b790101f27f0ca3b87a2) |
+
+The new Chromium revision is `9f3bdf990179fe1c34dbeb23fef51d8b854c6410`.
+The `.129` → `.149` comparison contains 136 forward commits and no reverse-only
+commits, retaining the previous source fixes. V8, Skia, ANGLE, Dawn and libvpx
+pins changed. The Mac arm64 PGO profile pin did not change.
+
+All 86 upstream files touched by the 44 active Airc patches are byte-identical
+between these tags. Strict application, repeat application and drift refusal
+checks passed. The retired browser-client hook remains context-exact; its
+before/after hashes changed because upstream tightened MIME-handler permission
+inheritance elsewhere in that file. No queued engine behavior change is included.
+
+The reviewed Extended post content SHA-256 is
+`d0120dadcc103ecc3c9dc8083ce0ea3f9ddc0a7be7d9d94f5bd98edebf8d4f69`
+(the feed's original `content.$t` bytes, refreshed on December 9). The corresponding
+`reviewed-posts.json` entry acknowledges this source review only. It is not a
+newer-release exception or certification of a published binary. Changed post
+content, new versions, fetch errors and exploitation notices continue to trigger
+the watcher's normal review and update handling.
