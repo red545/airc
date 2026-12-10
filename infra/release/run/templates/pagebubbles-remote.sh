@@ -5,6 +5,17 @@
 cd "$HOME/arcfork/work/@@AGENT@@" || exit 1
 data="$PWD/build/pb-data"
 rm -rf "$data" "$data-home"; mkdir -p "$data/Chromium"
-DATA="$data" FG=1 exec bash agents-run-script.sh chromium r1 paritypagebubbles "--airc-data-dir=$data" --deny-permission-prompts \
-  --airc-test=modalDialogs --enable-features=WebAuthenticationAmbientSignin "--host-resolver-rules=MAP goolge.com 127.0.0.1" \
+# M160 must exercise Airc's ambient guard through PermissionRequestManager.
+# --deny-permission-prompts rejects before the guard and invalidates that proof.
+version='@@CHROMIUM@@'
+major=${version%%.*}
+[[ $major =~ ^[0-9]+$ ]] || exit 2
+deny=--deny-permission-prompts
+features=WebAuthenticationAmbientSignin
+if (( major >= 160 )); then
+  deny=
+  features=WebAuthenticationAmbientSignin,FedCmAmbientUI,FedCmAmbientBubble,SegmentationPlatformFedCmUser
+fi
+DATA="$data" FG=1 exec bash agents-run-script.sh chromium r1 paritypagebubbles "--airc-data-dir=$data" ${deny:+$deny} \
+  --airc-test=modalDialogs --enable-features="$features" "--host-resolver-rules=MAP goolge.com 127.0.0.1" \
   --disable-features=HttpsUpgrades
