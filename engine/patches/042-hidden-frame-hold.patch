@@ -175,7 +175,7 @@
  void BrowserCompositorMac::TakeFallbackContentFrom(
 --- a/content/browser/renderer_host/render_widget_host_view_mac.mm
 +++ b/content/browser/renderer_host/render_widget_host_view_mac.mm
-@@ -620,13 +620,20 @@
+@@ -626,13 +626,20 @@
        ->CancelSuccessfulPresentationTimeRequest();
  }
  

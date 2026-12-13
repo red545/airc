@@ -29,8 +29,7 @@
 +  }
    return ExtensionKeybindingRegistry::NotifyEventTargets(accelerator);
  }
-# ArdiaCore integration adapted for upstream Chromium.
-# Copyright 2026 Mantra Patel; Apache-2.0. Modified by The Airc Authors.
+ 
 --- a/chrome/browser/extensions/extension_commands_global_registry.cc
 +++ b/chrome/browser/extensions/extension_commands_global_registry.cc
 @@ -3,6 +3,7 @@
@@ -39,9 +38,9 @@
  #include "chrome/browser/extensions/extension_commands_global_registry.h"
 +#include "airc/core/airc_hooks.h"  // nogncheck
  
- #include "base/functional/bind.h"
- #include "base/lazy_instance.h"
-@@ -16,6 +17,7 @@
+ #include <memory>
+ #include <utility>
+@@ -21,6 +22,7 @@
  #include "extensions/browser/pref_names.h"
  #include "extensions/buildflags/buildflags.h"
  #include "extensions/common/extension.h"
@@ -49,7 +48,7 @@
  #include "ui/base/accelerators/command.h"
  #include "ui/base/accelerators/global_accelerator_listener/global_accelerator_listener.h"
  
-@@ -30,6 +32,11 @@
+@@ -35,6 +37,11 @@
  #endif
  
  static_assert(BUILDFLAG(ENABLE_EXTENSIONS_CORE));
@@ -61,7 +60,7 @@
  
  namespace extensions {
  
-@@ -203,6 +210,10 @@
+@@ -288,6 +295,10 @@
    if (!instance) {
      return false;
    }
@@ -72,7 +71,7 @@
    return instance->RegisterAccelerator(accelerator, this);
  }
  
-@@ -224,6 +235,9 @@
+@@ -309,6 +320,9 @@
    instance->SetShortcutHandlingSuspended(suspended);
    if (registry_for_active_window()) {
      registry_for_active_window()->SetShortcutHandlingSuspended(suspended);
@@ -82,7 +81,7 @@
    }
  }
  
-@@ -238,4 +252,29 @@
+@@ -323,4 +337,29 @@
    CommandExecuted(extension_id, command_id, ui::Accelerator());
  }
  

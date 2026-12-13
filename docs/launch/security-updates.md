@@ -1,5 +1,49 @@
 # Chromium security reviews
 
+## Review 2026-12-13 — Chromium 160.0.8195.20
+
+Mac Extended Stable moved from 156.0.8078.149 to **160.0.8195.20**.
+The [December 9 early Stable post](https://chromereleases.googleblog.com/2026/12/early-stable-update-for-desktop_01645175185.html)
+spells its Windows/Mac versions `160.0.8195.19/.20`; an exact-version search can
+miss the second version. It supplies no M160 CVE list. At review time no separate
+M160 Extended post was found. Missing disclosure is not evidence that the update
+has no security fixes.
+
+The intervening M157–159 desktop posts disclose **1,009 distinct CVEs**:
+
+| Upstream versions | Disclosed CVEs | Primary source |
+| --- | ---: | --- |
+| 157.0.8103.38/.39 | 211 | [November 3](https://chromereleases.googleblog.com/2026/11/stable-channel-update-for-desktop.html) |
+| 157.0.8103.50/.51 | 8 | [November 9](https://chromereleases.googleblog.com/2026/11/stable-channel-update-for-desktop_018223192.html) |
+| 157.0.8103.78/.79 | 83 | [November 11](https://chromereleases.googleblog.com/2026/11/stable-channel-update-for-desktop_01744469280.html) |
+| 158.0.8127.36/.37 | 204 | [November 17](https://chromereleases.googleblog.com/2026/11/stable-channel-update-for-desktop_01699533288.html) |
+| 158.0.8127.88/.89 | 1 | [November 23](https://chromereleases.googleblog.com/2026/11/stable-channel-update-for-desktop_01734282054.html) |
+| 158.0.8127.107/.108 | 229 | [December 1](https://chromereleases.googleblog.com/2026/12/stable-channel-update-for-desktop.html) |
+| 159.0.8154.58/.59 | 273 | [December 8](https://chromereleases.googleblog.com/2026/12/stable-channel-update-for-desktop_01009249016.html) |
+
+These are disclosure counts, not 1,009 newly exposed vulnerabilities in Airc's
+previous pin. Extended Stable already received backports, platform applicability
+varies, and the complete backport mapping remains unresolved. The review retains
+the individual CVE index and original post content; all fourteen Stable/early
+Stable posts checked for these majors were unchanged on December 13.
+
+The November 9 post reports exploitation of **CVE-2026-125350**, an XML
+use-after-free. That issue is **already fixed in 156.0.8078.149**:
+the [M156 backport](https://chromium.googlesource.com/chromium/src/+/2ad9b7f5a86846e0b264090723a6a78964bb84c4)
+landed in 156.0.8078.96. The complete affected
+`third_party/libxslt/src/libxslt/pattern.c` in .149 matches that fixed revision,
+Git blob `019a5cebbb31e576a376aa3470b7811fadb62323`, SHA-256
+`2de1355e604497c37b923a61cab86b77b4636092d74e0d318b7fa72d62504ed4`.
+The other reviewed posts contain no exploitation notice. This does not establish
+that undisclosed exploitation is absent or that every M160 fix has been mapped.
+
+M160 also changes Safe Storage key selection for custom data roots. Airc keeps
+its own guarded v10 writer and registers v11 for reads during the rollback
+window; it does not disable upstream protection globally. See
+[the migration contracts](../rebase.md#m160-migration-contracts). Reverse
+ciphertext compatibility never permits opening an entire migrated profile with
+an older engine.
+
 ## Review 2026-11-07
 
 **Recommendation: no action on the engine pin for this alert.** The live Mac

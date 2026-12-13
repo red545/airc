@@ -2,6 +2,7 @@
 // Copyright 2026 The Airc Authors; SPDX-License-Identifier: Apache-2.0
 // Node 22+. A fresh scratch directory is required. No Google credentials involved.
 import { spawn } from 'node:child_process';
+import { createCipheriv, createDecipheriv, pbkdf2Sync } from 'node:crypto';
 import { createServer } from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -84,15 +85,19 @@ const url = scenario === "extension" ? "https://chromewebstore.google.com/detail
 // safestorage-*: no system prompt may be up before, during or after a keychain launch (lead 2026-11-19). AIRC_PROMPTWATCH
 // is promptwatch.swift built: on-screen SecurityAgent/UserNotificationCenter windows and their PIDs. A prompt stops the
 // case at once (our host is stopped by its PID) and the whole scenario ends with "PROMPT …"; never waited out.
-const promptwatch = scenario?.startsWith('safestorage-') ? process.env.AIRC_PROMPTWATCH : null;
-if (scenario?.startsWith('safestorage-') && !promptwatch) throw Error('AIRC_PROMPTWATCH is required for the keychain cases');
-async function prompts() { return JSON.parse((await exec(promptwatch, [])).out); }
+const promptwatch = scenario?.startsWith('safestorage') ? process.env.AIRC_PROMPTWATCH : null;
+if (scenario?.startsWith('safestorage') && !promptwatch) throw Error('AIRC_PROMPTWATCH is required for the keychain cases');
+async function prompts() {
+  const result = await exec(promptwatch, []);
+  if (result.code) throw Error(`PROMPTWATCH failed: ${result.code}`);
+  return JSON.parse(result.out);
+}
 const promptUp = p => p.windows.length > 0 || p.userNotificationCenter.length > 0;
-async function stopHost(host) {
+async function stopHost(host, phaseLabel) {
   // open -W is a launcher, not the app. Kill only the PID recorded by this fresh host instance, after checking its
   // executable; never kill by name.
   try {
-    const pid = (await fs.readFile(path.join(dir, `${currentPhase}.pid`), 'utf8')).trim();
+    const pid = (await fs.readFile(path.join(dir, `${phaseLabel}.pid`), 'utf8')).trim();
     if (/^[1-9][0-9]*$/.test(pid)) {
       const ps = spawn('/bin/ps', ['-p', pid, '-o', 'comm=']);
       let command = '';
@@ -105,12 +110,10 @@ async function stopHost(host) {
     }
   } catch { /* A host that never started has no PID file. */ }
 }
-let currentPhase = '';
-async function run(phase, host = app, testValues = '') {
-  currentPhase = phase;
+async function run(phase, host = app, testValues = '', options = {}) {
   const before = promptwatch ? await prompts() : null;
   if (before && promptUp(before)) throw Error(`PROMPT before ${phase}: ${JSON.stringify(before)}`);
-  const result = await runPhase(phase, host, testValues, before);
+  const result = await runPhase(phase, host, testValues, before, options);
   if (before) {
     const after = await prompts();
     const newAgents = after.securityAgent.filter(pid => !before.securityAgent.includes(pid));
@@ -118,13 +121,15 @@ async function run(phase, host = app, testValues = '') {
   }
   return result;
 }
-async function runPhase(phase, host, testValues, before) {
-  const report = path.join(dir, `${phase}.json`);
-  const log = await fs.open(path.join(dir, `${phase}.log`), 'w');
+async function runPhase(phase, host, testValues, before, options) {
+  const label = options.label || phase;
+  const dataRoot = options.dataRoot || dir;
+  const report = path.join(dir, `${label}.json`);
+  const log = await fs.open(path.join(dir, `${label}.log`), 'w');
   try {
-    const child = spawn('/usr/bin/open', ['-g', '-n', '-W', '--stdout', path.join(dir, `${phase}.app.log`), '--stderr', path.join(dir, `${phase}.app.log`), path.resolve(host), '--args',
-      `--user-data-dir=${dir}/Chromium`, `--airc-data-dir=${dir}`, process.env.AIRC_NATIVE_CASE === "context" ? "--airc-test=memoryPressure" : `--airc-test=memoryPressure,contextMenu,modalDialogs${['pass12','pass13'].includes(scenario) ? ',systemMediaPermission=granted' : ''}${testValues ? ',' + testValues : ''}`, `--airc-smoke=${phase}`, `--airc-test-url=${url}`,
-      `--airc-extension-fixture=${path.resolve("engine/host/extension-fixture")}`, `--airc-native-case=${process.env.AIRC_NATIVE_CASE || "all"}`, `--airc-report=${report}`, `--airc-pid=${dir}/${phase}.pid`, `--airc-screenshot=${dir}/${phase}.png`, '--use-mock-keychain', '--disable-backgrounding-occluded-windows', '--use-fake-device-for-media-stream',
+    const child = spawn('/usr/bin/open', ['-g', '-n', '-W', '--stdout', path.join(dir, `${label}.app.log`), '--stderr', path.join(dir, `${label}.app.log`), path.resolve(host), '--args',
+      `--user-data-dir=${dataRoot}/Chromium`, `--airc-data-dir=${dataRoot}`, `--airc-form-profile=${options.profile || 0}`, process.env.AIRC_NATIVE_CASE === "context" ? "--airc-test=memoryPressure" : `--airc-test=memoryPressure,contextMenu,modalDialogs${['pass12','pass13'].includes(scenario) ? ',systemMediaPermission=granted' : ''}${testValues ? ',' + testValues : ''}`, `--airc-smoke=${phase}`, `--airc-test-url=${url}`,
+      `--airc-extension-fixture=${path.resolve("engine/host/extension-fixture")}`, `--airc-native-case=${process.env.AIRC_NATIVE_CASE || "all"}`, `--airc-report=${report}`, `--airc-pid=${dir}/${label}.pid`, `--airc-screenshot=${dir}/${label}.png`, '--use-mock-keychain', '--disable-backgrounding-occluded-windows', '--use-fake-device-for-media-stream',
       ...(process.env.AIRC_NATIVE_CASE === 'media' || (scenario === 'pass13' && process.env.AIRC_CAPTURE_INDICATOR !== '1') ? ['--use-fake-ui-for-media-stream'] : []),
       ...(scenario === 'pass13' ? ['--autoplay-policy=no-user-gesture-required'] : []),
     ], { stdio: ['ignore', log.fd, log.fd] });
@@ -133,24 +138,31 @@ async function runPhase(phase, host, testValues, before) {
       const watch = before && setInterval(async () => {
         if (watching) return;
         watching = true;
-        const now = await prompts().catch(() => null);
+        let now;
+        try { now = await prompts(); }
+        catch (error) {
+          clearInterval(watch); clearTimeout(timer);
+          await stopHost(host, label); child.kill('SIGTERM');
+          reject(Error(`PROMPTWATCH during ${phase}: ${error.message}`));
+          return;
+        }
         watching = false;
-        if (!now || !promptUp(now)) return;
+        if (!promptUp(now)) return;
         clearInterval(watch); clearTimeout(timer);
-        await stopHost(host);
+        await stopHost(host, label);
         child.kill('SIGTERM');
         reject(Error(`PROMPT during ${phase}: ${JSON.stringify(now)}`));
       }, 2000);
       const timer = setTimeout(async () => {
         if (watch) clearInterval(watch);
-        await stopHost(host);
+        await stopHost(host, label);
         child.kill('SIGTERM');
         reject(Error(`${phase}: 120s timeout`));
       }, 120000);
       child.once('error', error => { clearTimeout(timer); if (watch) clearInterval(watch); reject(error); });
       child.once('exit', code => { clearTimeout(timer); if (watch) clearInterval(watch); code === 0 ? resolve() : reject(Error(`${phase}: exit ${code}`)); });
     });
-    const appLog = await fs.readFile(path.join(dir, `${phase}.app.log`), 'utf8');
+    const appLog = await fs.readFile(path.join(dir, `${label}.app.log`), 'utf8');
     if (/Received signal|FATAL:|Check failed:/.test(appLog)) throw Error(`${phase}: native crash in app log`);
     const result = JSON.parse(await fs.readFile(report, 'utf8'));
     if (!result.ok || (['write', 'read', 'keyblocked'].includes(phase) && Object.keys(result.profiles).length !== 2)) throw Error(JSON.stringify(result));
@@ -172,8 +184,9 @@ const scratchKeychain = path.join(dir, 'Scratch.keychain-db');
 const scratchHome = path.join(dir, 'keychain-home');
 const scratchPassword = 'made-up-scratch-keychain';
 const scratchKey = 'made-up-safe-storage-key-1';
-async function exec(file, args, env = {}) {
+async function exec(file, args, env = {}, input = null) {
   const child = spawn(file, args, { env: { ...process.env, ...env } });
+  if (input !== null) child.stdin.end(input);
   let out = '', err = '';
   child.stdout.on('data', d => { out += d; }); child.stderr.on('data', d => { err += d; });
   const code = await new Promise(resolve => child.once('close', resolve));
@@ -302,6 +315,83 @@ try {
     await fs.writeFile(path.join(dir, 'results.json'), JSON.stringify(steps, null, 2));
     const failed = steps.filter(s => !s.ok).length;
     console.log(`${failed ? 'FAIL' : 'PASS'} ${scenario}: ${steps.length - failed}/${failed}`);
+    if (failed) process.exitCode = 1;
+  } else if (scenario === 'safestorage-bidirectional') {
+    const old = process.env.AIRC_WRITE_APP;
+    if (!old || path.resolve(old) === path.resolve(app)) throw Error('A distinct old-engine host is required');
+    const kc = 'keychain=file';
+    const rollback = path.join(dir, 'rollback-only');
+    const fresh = path.join(dir, 'new-write');
+    async function mark(root) { await fs.writeFile(path.join(root, '.airc-cipher-fixture'), 'synthetic-only\n'); }
+    async function cipherTool(mode, root, records = null) {
+      const result = await exec('python3', [new URL('./storage-cipher-fixtures.py', import.meta.url).pathname, mode, root], {}, records && JSON.stringify(records));
+      if (result.code) throw Error(`cipher ${mode}: ${result.err}`);
+      return JSON.parse(result.out);
+    }
+    async function forms(host, root, label, reading) {
+      for (const profile of [0, 1]) {
+        const result = await run(reading ? 'forms-read' : 'forms', host, kc,
+          {dataRoot: root, profile, label: `${label}-password-${profile}`});
+        expect(result.profiles?.passwordFilled && result.profiles?.passwordProfile === profile,
+          `${label}: profile ${profile + 1} fills its own saved password`);
+      }
+    }
+    const allV10 = rows => rows.every(row => row.cipher.startsWith('763130'));
+    await mark(dir);
+    await run('write', old, kc, {label: 'old-write'});
+    await forms(old, dir, 'old-write', false);
+    const oldRows = await cipherTool('export', dir);
+    expect(allV10(oldRows), 'M156 writes only v10 cookie/login ciphertexts in both profiles');
+    await fs.mkdir(rollback); await mark(rollback);
+    await fs.cp(chromium, path.join(rollback, 'Chromium'), {recursive: true, errorOnExist: true, force: false});
+    // The host stores its session inside Chromium, already included in the clone.
+    const session = await fs.readFile(path.join(chromium, 'spike-tabs.plist'));
+    if (!session.equals(await fs.readFile(path.join(rollback, 'Chromium', 'spike-tabs.plist'))))
+      throw Error('Rollback fixture session differs from the old host');
+    // Only the forward root is migrated. The rollback copy is NEVER opened by M160.
+    await run('read', app, kc, {label: 'forward-read'});
+    await forms(app, dir, 'forward-read', true);
+    // One successful guarded read serves both providers. If a second Keychain
+    // lookup occurs, the fixture fails it; it must never prompt or split keys.
+    const pairOffset = await logSize();
+    await run('read', app, `${kc},keychainFailAfter=1`, {label: 'provider-pair-read'});
+    const pairLog = await logSince(pairOffset);
+    expect((pairLog.match(/find found/g) || []).length === 1 &&
+      /read provider pair snapshot/.test(pairLog) && !/find failed|alert /.test(pairLog),
+      'v10/v11 derive from one guarded Keychain read, with no second prompt or key decision');
+    await fs.mkdir(fresh); await fs.mkdir(path.join(fresh, 'Chromium')); await mark(fresh);
+    await fs.copyFile(keyFile, path.join(fresh, 'Chromium', 'Test Safe Storage Key'));
+    await run('write', app, kc, {dataRoot: fresh, label: 'new-write'});
+    await forms(app, fresh, 'new-write', false);
+    const newRows = await cipherTool('export', fresh);
+    expect(allV10(newRows), 'M160 writes only v10 cookie/login ciphertexts in both profiles');
+    // Update encrypted_value/password_value only. Preserve every M156 schema,
+    // preference and metadata field in the independently retained old root.
+    await cipherTool('import', rollback, newRows);
+    await run('read', old, kc, {dataRoot: rollback, label: 'rollback-read'});
+    await forms(old, rollback, 'rollback-read', true);
+    // Derive v11 with upstream's salt from the same disposable file-keychain
+    // key. No key or plaintext is written to evidence or printed.
+    const secret = await fs.readFile(path.join(fresh, 'Chromium', 'Test Safe Storage Key'));
+    const oldKey = pbkdf2Sync(secret, 'saltysalt', 1003, 16, 'sha1');
+    const newKey = pbkdf2Sync(secret, 'pepper', 1003, 16, 'sha1');
+    const iv = Buffer.alloc(16, 0x20);
+    const v11 = newRows.map(row => {
+      const decrypt = createDecipheriv('aes-128-cbc', oldKey, iv);
+      const plain = Buffer.concat([decrypt.update(Buffer.from(row.cipher, 'hex').subarray(3)), decrypt.final()]);
+      const encrypt = createCipheriv('aes-128-cbc', newKey, iv);
+      const cipher = Buffer.concat([Buffer.from('v11'), encrypt.update(plain), encrypt.final()]);
+      plain.fill(0);
+      return {...row, cipher: cipher.toString('hex')};
+    });
+    secret.fill(0); oldKey.fill(0); newKey.fill(0);
+    await cipherTool('import', fresh, v11);
+    await run('read', app, kc, {dataRoot: fresh, label: 'v11-read'});
+    await forms(app, fresh, 'v11-read', true);
+    expect(true, 'M160 reads upstream-salt v11 cookies and passwords in both profiles');
+    await fs.writeFile(path.join(dir, 'results.json'), JSON.stringify(steps, null, 2));
+    const failed = steps.filter(s => !s.ok).length;
+    console.log(`${failed ? 'FAIL' : 'PASS'} safestorage-bidirectional: ${steps.length - failed}/${failed}`);
     if (failed) process.exitCode = 1;
   } else if (scenario === 'safestorage') {
     // Safe Storage across an engine update (mock keychain): AIRC_WRITE_APP (the older framework's host) writes

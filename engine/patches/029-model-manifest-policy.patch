@@ -1,7 +1,7 @@
 # Copyright 2026 The Airc Authors; Apache-2.0.
 --- a/chrome/browser/optimization_guide/model_execution/optimization_guide_global_state.cc
 +++ b/chrome/browser/optimization_guide/model_execution/optimization_guide_global_state.cc
-@@ -108,6 +108,10 @@
+@@ -175,6 +175,10 @@
  #if BUILDFLAG(USE_ON_DEVICE_MODEL_SERVICE)
  OptimizationGuideGlobalState::OptimizationGuideGlobalState(
      LaunchServiceCallback launch_service_callback) {

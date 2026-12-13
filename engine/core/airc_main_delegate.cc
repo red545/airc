@@ -273,8 +273,9 @@ class AircContentBrowserClient : public ChromeContentBrowserClient {
         std::move(navigation_runner),for_network_service);
     AppendBlockingFactory(context,frame,type,initiator,isolation,builder);
   }
-  bool WillInterceptWebSocket(content::RenderFrameHost* frame) override {
-    return frame || ChromeContentBrowserClient::WillInterceptWebSocket(frame);
+  bool WillInterceptWebSocket(content::RenderFrameHost* frame,
+                             content::BrowserContext* context) override {
+    return frame || ChromeContentBrowserClient::WillInterceptWebSocket(frame, context);
   }
   void CreateWebSocket(content::RenderFrameHost* frame, WebSocketFactory factory,
       const GURL& url, const net::SiteForCookies& cookies,
@@ -480,12 +481,9 @@ void ConfigureBackgroundServices(base::CommandLine* command_line) {
   }
 }
 
-constexpr int kDiskSpaceCheckSeconds = 60;
-
 void QuietIdleTimers(base::CommandLine* command_line) {
   MergeFeatures(command_line, switches::kEnableFeatures, "PartitionAllocAdaptiveMemoryReclaimInterval");
   g_airc_skip_cpu_health_sampling = true;
-  g_airc_disk_space_check_seconds = kDiskSpaceCheckSeconds;
   g_airc_lazy_storage_usage = true;
   g_airc_script_loader_ready_at_once = true;
   g_airc_scripts_wait_at_response = true;
@@ -512,6 +510,7 @@ std::optional<int> AircMainDelegate::BasicStartupComplete() {
     DecideTestGateAtStartup();
     KeepRealProfileClosed(command_line, "at startup");
     GuardSafeStorageKey(*command_line);
+    ConfigureCredentialUI(command_line);
     command_line->AppendSwitch(switches::kNoStartupWindow);
     command_line->AppendSwitch(switches::kNoFirstRun);
     command_line->AppendSwitch(switches::kNoDefaultBrowserCheck);
@@ -533,12 +532,8 @@ std::optional<int> AircMainDelegate::BasicStartupComplete() {
     MergeFeatures(command_line, switches::kEnableFeatures,
         "LazyKeyedServiceInstantiation:LazyKeyedServiceInstantiationSafeBrowsing/false/"
         "LazyKeyedServiceInstantiationSafetyHub/false");
-    // MEM-4: helpers that link the framework at launch ("Aperitif") instead of dlopen()ing it. dyld only page-in
-    // links launch-time images; a dlopen()ed framework has its pointer fixups written into private pages, 12.9 MB of
-    // dirty __DATA_CONST in every renderer, GPU and utility process. Chrome 157 runs these helpers; the framework
-    // already builds and embeds them. Off switch: --airc-switches=aperitifHelpers=off.
-    if (SwitchOn("aperitifHelpers"))
-      MergeFeatures(command_line, switches::kEnableFeatures, "AperitifHelpers");
+    // M160 uses upstream's directly linked Apéritif helpers unconditionally;
+    // the old feature flag and separate helper names no longer exist.
     QuietIdleTimers(command_line);
     ConfigureBackgroundServices(command_line);
   }
@@ -581,6 +576,9 @@ void AircMainDelegate::PreSandboxStartup() {
     dir = base::MakeAbsoluteFilePath(dir);
     CHECK(base::PathService::OverrideAndCreateIfNeeded(
         chrome::DIR_USER_DATA, dir, true, false));
+    if (process_type.empty()) {
+      BindSafeStorageDataDir(dir);
+    }
     base::PathService::Override(chrome::DIR_CRASH_DUMPS,
                                 dir.Append(FILE_PATH_LITERAL("Crashpad")));
     component_updater::RegisterPathProvider(chrome::DIR_COMPONENTS,

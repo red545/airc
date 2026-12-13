@@ -10,7 +10,7 @@
  
  #include <algorithm>
  #include <optional>
-@@ -293,6 +294,11 @@
+@@ -250,6 +251,11 @@
  
  AutofillPopupControllerImpl::~AutofillPopupControllerImpl() = default;
  
@@ -22,7 +22,7 @@
  void AutofillPopupControllerImpl::Show(
      UiSessionId ui_session_id,
      std::vector<Suggestion> suggestions,
-@@ -403,7 +409,15 @@
+@@ -355,7 +361,15 @@
        Hide(SuggestionHidingReason::kViewDestroyed);
        return;
      }
@@ -38,7 +38,7 @@
        return;
      }
  
-@@ -434,6 +448,11 @@
+@@ -386,6 +400,11 @@
            base::BindOnce(&AutofillSuggestionController::Hide, GetWeakPtr(),
                           SuggestionHidingReason::kFadeTimerExpired));
      }
@@ -49,10 +49,10 @@
 +                                           non_filtered_suggestions_);
    }
    delegate_->OnSuggestionsShown(non_filtered_suggestions_, GetPopupMetadata());
-# Copyright 2026 The Airc Authors; Apache-2.0.
+ 
 --- a/chrome/browser/ui/autofill/address_bubbles_controller.cc
 +++ b/chrome/browser/ui/autofill/address_bubbles_controller.cc
-@@ -312,6 +312,11 @@
+@@ -322,6 +322,11 @@
  }
  
  void AddressBubblesController::MaybeShowIOSDektopAddressPromo() {

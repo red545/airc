@@ -17,6 +17,8 @@ import AppKit
 extension SnapshotRunner {
     func dialogsScenario() {
         guard let engine = app?.engine as? ChromiumEngine else { return note("dialogs: Chromium only") }
+        credentialProfileFixture()
+        let isolated = ProcessInfo.processInfo.environment["AIRC_CREDENTIAL_PROFILE"] != nil
         var base = ""
         var server: LocalPageServer?
         var tabID = ""
@@ -28,9 +30,10 @@ extension SnapshotRunner {
 
         step { [self] done in
             func webauthn(_ transports: String) -> String {
-                "<title>webauthn</title><p>Passkey request</p><script>navigator.credentials.get({publicKey:{challenge:new Uint8Array(32).fill(7),"
+                "<title>webauthn</title><p>Passkey request</p><script>window.__aircStartDialogPasskey=function(){navigator.credentials.get({publicKey:{challenge:new Uint8Array(32).fill(7),"
                 + "rpId:'localhost',timeout:60000,allowCredentials:[{type:'public-key',id:new Uint8Array(32).fill(9),transports:\(transports)}]}})"
-                + ".then(function(){document.title='resolved'},function(e){document.title='rejected '+e.name});</script>"
+                + ".then(function(){document.title='resolved'},function(e){document.title='rejected '+e.name});};"
+                + "if(!new URLSearchParams(location.search).has('defer'))window.__aircStartDialogPasskey();</script>"
             }
             server = LocalPageServer(responses: [
                 "/platform": .init(body: webauthn("['internal']")),
@@ -144,7 +147,20 @@ extension SnapshotRunner {
             run { [self] in skip("dialogs: passkey (platform + hybrid): asks for Bluetooth with a system prompt; AIRC_DIALOGS_HYBRID=1 runs it") }
         }
         for (path, name) in [("/platform", "passkey (platform)"), ("/hybrid", "passkey (platform + hybrid)")] where path != "/hybrid" || hybrid {
-            openPage(path)
+            openPage(path + (isolated ? "?defer=1" : ""))
+            if isolated {
+                step { [self] done in
+                    waitUntil({ page()?.title == "webauthn" && page()?.isLoading == false }, timeout: 15) {
+                        self.credentialVirtualHardware(in: page(), credentialID: Data(repeating: 9, count: 32)) { ready in
+                            guard ready else {
+                                self.note("BLOCKED dialogs: no isolated credential hardware; no request was made")
+                                return done()
+                            }
+                            page()?.evaluate("window.__aircStartDialogPasskey(); true") { _ in done() }
+                        }
+                    }
+                }
+            }
             expectDialog(name)
             if path == "/hybrid" { expectFollowsTab(name) }
             cancel(name)

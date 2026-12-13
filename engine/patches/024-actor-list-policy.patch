@@ -10,11 +10,11 @@
  #include "base/feature_list.h"
  #include "base/files/file_path.h"
 @@ -160,7 +161,7 @@
+   RegisterOptimizationHintsComponent(cus);
+   RegisterTrustTokenKeyCommitmentsComponentIfTrustTokensEnabled(cus);
    RegisterPrivateVerificationTokensComponentIfEnabled(cus);
-   RegisterFirstPartySetsComponent(cus);
-   RegisterPrivacySandboxAttestationsComponent(cus);
 -  RegisterActorSafetyListsComponent(cus, base::OnceClosure());
 +  if (!g_airc_skip_actor_safety_lists) RegisterActorSafetyListsComponent(cus, base::OnceClosure());
-   if (history_embeddings::IsHistoryEmbeddingsFeatureEnabled()) {
-     RegisterHistorySearchStringsComponent(cus);
-   }
+   RegisterSSLErrorAssistantComponent(cus);
+ 
+   RegisterIndigoComponent(cus);

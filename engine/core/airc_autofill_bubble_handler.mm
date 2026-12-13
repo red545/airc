@@ -55,8 +55,8 @@ autofill::AutofillBubbleBase* AircAutofillBubbleHandler::
 #if BUILDFLAG(ENABLE_DICE_SUPPORT)
 autofill::AutofillBubbleBase* AircAutofillBubbleHandler::ShowAddressSignInPromo(
     content::WebContents* web_contents,
-    const autofill::AutofillProfile&) {
-  return SkipAddressSignInPromo(web_contents);
+    const autofill::AutofillProfile&, base::OnceClosure on_bubble_closed_callback) {
+  return SkipAddressSignInPromo(web_contents, std::move(on_bubble_closed_callback));
 }
 #endif
 autofill::AutofillBubbleBase* AircAutofillBubbleHandler::

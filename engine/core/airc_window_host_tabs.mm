@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Modified by The Airc Authors
 
+#include "ui/base/mojom/window_open_disposition.mojom-shared.h"
 #include "airc/core/airc_browser.h"
 
 #import <AppKit/AppKit.h>
@@ -81,7 +82,7 @@ void WindowHost::OnTabStripModelChanged(
       bridge->EnsureFaviconObserved();
       bridge->EnsurePopupsObserved();
       bridge->EnsureZoomObserved();
-      std::optional<WindowOpenDisposition> disposition =
+      std::optional<ui::mojom::WindowOpenDisposition> disposition =
           bridge->TakeOpenDisposition();
       content::WebContents* source = bridge->open_source();
       if (!disposition && pending_open_.disposition) {
@@ -98,8 +99,8 @@ void WindowHost::OnTabStripModelChanged(
           source ? TabBridge::GetOrCreate(source)->tab() : nil;
       if (!disposition) {
         disposition = tab_strip_model->active_index() == inserted.index
-                          ? WindowOpenDisposition::NEW_FOREGROUND_TAB
-                          : WindowOpenDisposition::NEW_BACKGROUND_TAB;
+                          ? ui::mojom::WindowOpenDisposition::kNewForegroundTab
+                          : ui::mojom::WindowOpenDisposition::kNewBackgroundTab;
       }
       if (!host_open_ && [delegate respondsToSelector:@selector
                     (window:didInsertTab:opener:disposition:)]) {

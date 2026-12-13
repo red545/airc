@@ -93,10 +93,6 @@ CGImageRef CreatePicture(const SkBitmap& bitmap) {
   return image;
 }
 
-TabSharingInfoBarDelegate* TabSharingDelegateFor(content::WebContents* contents,
-                                                 content::WebContents* capturer) {
-  return airc::CallShareDelegate(contents, capturer);
-}
 
 }
 
@@ -194,21 +190,11 @@ TabSharingInfoBarDelegate* TabSharingDelegateFor(content::WebContents* contents,
 }
 
 - (BOOL)canShareThisTabInsteadFor:(AircTab*)capturer {
-  TabSharingInfoBarDelegate* sharing =
-      TabSharingDelegateFor(_contents, capturer.contents);
-  return sharing &&
-         (sharing->GetButtons() & TabSharingInfoBarDelegate::kShareThisTabInstead) &&
-         sharing->IsButtonEnabled(TabSharingInfoBarDelegate::kShareThisTabInstead);
+  return airc::CanSwitchCallShare(_contents, capturer.contents);
 }
 
 - (BOOL)shareThisTabInsteadFor:(AircTab*)capturer {
-  if (![self canShareThisTabInsteadFor:capturer]) {
-    return NO;
-  }
-  auto* sharing = TabSharingDelegateFor(_contents, capturer.contents);
-  airc::CallShareSwitchRequested(capturer.contents);
-  sharing->ShareThisTabInstead();
-  return YES;
+  return airc::SwitchCallShare(_contents, capturer.contents);
 }
 
 - (void)enterPictureInPictureForClickAt:(NSTimeInterval)clickTime

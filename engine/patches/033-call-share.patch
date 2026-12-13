@@ -8,7 +8,7 @@
  #include <optional>
  #include <string>
  #include <utility>
-@@ -250,6 +251,7 @@
+@@ -269,6 +270,7 @@
    CreateInfobarsForAllTabs();
    UpdateTabCaptureData(shared_tab_, TabCaptureUpdate::kCaptureAdded);
    CreateTabCaptureIndicator();
@@ -16,29 +16,35 @@
    return 0;
  }
  
-@@ -293,6 +295,7 @@
+@@ -321,6 +323,7 @@
  }
  
  void TabSharingUIViews::StopSharing(std::string_view reason) {
 +  if (g_airc_call_share) g_airc_call_share(this, nullptr, nullptr, false);
-   DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+   CHECK_CURRENTLY_ON(content::BrowserThread::UI, base::NotFatalUntil::M162);
    if (!stop_callback_.is_null()) {
      if (log_message_callback_) {
-@@ -681,6 +684,7 @@
+@@ -921,6 +924,7 @@
  bool TabSharingUIViews::IsCapturableByCapturer(const Profile* profile) const {
-   DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+   CHECK_CURRENTLY_ON(content::BrowserThread::UI, base::NotFatalUntil::M162);
    CHECK(profile);
 +  if (g_airc_embedder) return WebContentsFromId(capturer_) && WebContentsFromId(capturer_)->GetBrowserContext() == profile;
  
    // Guest profiles may have an arbitrary non-guest profile as their original,
    // so direct comparison would not work. Instead, we rely on the assumption
---- a/chrome/browser/ui/tab_sharing/tab_sharing_infobar_delegate.h
-+++ b/chrome/browser/ui/tab_sharing/tab_sharing_infobar_delegate.h
-@@ -119,6 +119,7 @@
-   std::u16string GetButtonTooltip(TabSharingInfoBarButton button) const;
-   int GetButtons() const;
+--- a/chrome/browser/ui/views/tab_sharing/tab_sharing_ui_views.h
++++ b/chrome/browser/ui/views/tab_sharing/tab_sharing_ui_views.h
+@@ -93,6 +93,13 @@
+   ScreensharingControlsHistogramLogger& GetUmaLogger() override;
+   bool IsSharedTabBlocked() const override;
  
-+  TabSharingUI* airc_ui() const { return ui_; }
-   bool IsSharedTabBlocked() const;
++  // Airc uses the session-owned infobar, whose delegate may be migrated.
++  infobars::InfoBar* airc_infobar(content::WebContents* contents) const {
++    auto it = infobars_.find(contents);
++    return it == infobars_.end() ? nullptr : it->second.get();
++  }
++
++
+   // BrowserCollectionObserver:
+   void OnBrowserCreated(BrowserWindowInterface* browser) override;
  
-   void Stop();

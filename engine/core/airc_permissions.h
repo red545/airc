@@ -16,6 +16,9 @@ class WebContents;
 namespace airc {
 
 void InstallPermissionPrompts();
+// Scratch/mock-keychain test gate only; exercises the real request manager.
+bool ProbeAmbientPromptGuard(content::WebContents* contents, bool starts_open,
+                             void (^completion)(BOOL));
 
 void ResolvePermission(const std::string& request_id,
                        const std::string& result,

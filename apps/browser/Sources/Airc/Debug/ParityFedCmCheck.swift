@@ -13,6 +13,7 @@ extension SnapshotRunner {
     /// in button and passive mode, choosing an account (the token reaches the page) and closing it (the page gets an
     /// error). WebKit has no FedCM; the page falls back to its popup there, as Google's library does.
     func parityFedCmScenario() {
+        credentialProfileFixture()
         var server: LocalPageServer?, tabID = "", origin = "", requests: [String] = []
         let page = { self.c.engineTab(for: tabID) }
         let rp = """

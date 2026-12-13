@@ -320,8 +320,10 @@ static NSString* Flag(NSString* key) {
 }
 // Real renderer form submission, only synthetic values, never owner credentials.
 - (void)formStep:(int)step attempt:(int)attempt {
-  AircTab* tab = self.tabs[0];
-  [self select:0];
+  const NSUInteger profileIndex = [Flag(@"--airc-form-profile") isEqual:@"1"] ? 1 : 0;
+  NSString* username = profileIndex == 1 ? @"airc-synthetic-two" : @"airc-synthetic";
+  AircTab* tab = self.tabs[profileIndex];
+  [self select:profileIndex];
   if (attempt > 40) { [self finish:[NSString stringWithFormat:@"forms step %d timed out", step]]; return; }
   if (step == 0 || step == 2) {
     NSString* field = step == 0 ? @"username" : @"password";
@@ -330,7 +332,7 @@ static NSString* Flag(NSString* key) {
     }]; return;
   }
   if (step == 1 || step == 3) {
-    [tab devToolsCall:@"Input.insertText" params:@{@"text": step == 1 ? @"airc-synthetic" : @"Only-A-Fixture-42!"} timeout:5 completion:^(NSDictionary* r, NSString* e) {
+    [tab devToolsCall:@"Input.insertText" params:@{@"text": step == 1 ? username : @"Only-A-Fixture-42!"} timeout:5 completion:^(NSDictionary* r, NSString* e) {
       if (e) { [self finish:e]; return; }
       [self formStep:step+1 attempt:0];
     }]; return;
@@ -354,9 +356,10 @@ static NSString* Flag(NSString* key) {
   if (step == 6 && !tab.loading && ![tab.url containsString:@"submitted"]) {
     // A trusted user gesture reveals password values to page script. Read only
     // boolean equality, never record the password in the report.
-    [tab devToolsCall:@"Runtime.evaluate" params:@{@"expression":@"document.body.click();document.getElementById('username').value==='airc-synthetic' && document.getElementById('password').value==='Only-A-Fixture-42!'", @"userGesture":@YES, @"returnByValue":@YES} timeout:5 completion:^(NSDictionary* r, NSString* e) {
+    [tab devToolsCall:@"Runtime.evaluate" params:@{@"expression":[NSString stringWithFormat:@"document.body.click();document.getElementById('username').value==='%@' && document.getElementById('password').value==='Only-A-Fixture-42!'", username], @"userGesture":@YES, @"returnByValue":@YES} timeout:5 completion:^(NSDictionary* r, NSString* e) {
       if ([r[@"result"][@"value"] boolValue]) {
         self.evidence[@"passwordFilled"] = @YES;
+        self.evidence[@"passwordProfile"] = @(profileIndex);
         [self formStep:7 attempt:0];
       } else {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 250*NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ [self formStep:6 attempt:attempt+1]; });

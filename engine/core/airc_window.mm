@@ -33,7 +33,7 @@
 #include "components/sessions/core/serialized_user_agent_override.h"
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/web_contents.h"
-#include "ui/base/window_open_disposition.h"
+#include "ui/base/mojom/window_open_disposition.mojom-shared.h"
 #include "ui/gfx/mac/coordinate_conversion.h"
 #include "url/gurl.h"
 #include "airc/core/airc_user_agent_overrides.h"
@@ -111,8 +111,8 @@
   const bool own_user_agent = !ahead && airc::UserAgentOverrideFor(profile.chromeProfile, target).has_value();
   NavigateParams params(browser, (ahead || own_user_agent) ? GURL("about:blank") : target,
                         ui::PAGE_TRANSITION_TYPED);
-  params.disposition = foreground ? WindowOpenDisposition::NEW_FOREGROUND_TAB
-                                  : WindowOpenDisposition::NEW_BACKGROUND_TAB;
+  params.disposition = foreground ? ui::mojom::WindowOpenDisposition::kNewForegroundTab
+                                  : ui::mojom::WindowOpenDisposition::kNewBackgroundTab;
   params.window_action = NavigateParams::WindowAction::kNoAction;
   auto pending = _host->ScopedPendingOpen({params.disposition, nullptr});
   auto host_open = _host->ScopedHostOpen();
@@ -356,8 +356,8 @@
   }
   selected = std::clamp(selected, 0, count - 1);
   auto pending = _host->ScopedPendingOpen(
-      {foreground ? WindowOpenDisposition::NEW_FOREGROUND_TAB
-                  : WindowOpenDisposition::NEW_BACKGROUND_TAB,
+      {foreground ? ui::mojom::WindowOpenDisposition::kNewForegroundTab
+                  : ui::mojom::WindowOpenDisposition::kNewBackgroundTab,
        nullptr});
   content::WebContents* contents = chrome::AddRestoredTab(
       browser, navigations, browser->GetTabStripModel()->count(), selected,
@@ -388,8 +388,8 @@
   std::unique_ptr<content::WebContents> copy = contents->Clone();
   content::WebContents* raw = copy.get();
   auto pending = _host->ScopedPendingOpen(
-      {foreground ? WindowOpenDisposition::NEW_FOREGROUND_TAB
-                  : WindowOpenDisposition::NEW_BACKGROUND_TAB,
+      {foreground ? ui::mojom::WindowOpenDisposition::kNewForegroundTab
+                  : ui::mojom::WindowOpenDisposition::kNewBackgroundTab,
        contents->GetWeakPtr()});
   TabStripModel* model = browser->GetTabStripModel();
   model->InsertWebContentsAt(model->count(), std::move(copy),

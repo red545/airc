@@ -238,11 +238,14 @@ source_set("core") {
     "//chrome/browser/profiles:profile",
     "//chrome/browser/printing",
     "//chrome/browser/task_manager",
-    "//chrome/browser/ui",
+    "//chrome/browser/ui:core",
     "//chrome/browser/ui/views/exclusive_access",
     "//chrome/browser/ui/views/eye_dropper",
     "//chrome/common",
     "//components/os_crypt/common:switches",
+    "//components/os_crypt/common:keychain_password_mac",
+    "//components/os_crypt/async/browser:keychain_key_provider",
+    "//chrome/browser/ui/webauthn",
     "//crypto",
     "//chrome/common/profiler",
     "//components/component_updater",
@@ -259,6 +262,7 @@ source_set("core") {
     "//components/web_modal",
     "//components/webdata/common",
     "//components/zoom",
+    "//components/application_locale_storage",
     "//components/autofill/content/browser",
     "//components/autofill/core/browser",
     "//components/autofill/core/common",
@@ -334,5 +338,18 @@ executable("developer_commands_test") {
   sources = [
     "airc_developer_commands.h",
     "airc_developer_commands_test.cc",
+  ]
+}
+
+# Major-rebase guard for lazy unlimited writes, limited quotas and recovery.
+executable("storage_quota_test") {
+  testonly = true
+  sources = [ "airc_storage_quota_test.cc" ]
+  deps = [
+    "//base",
+    "//base/test:test_support",
+    "//components/value_store",
+    "//components/value_store:test_support",
+    "//third_party/leveldatabase",
   ]
 }

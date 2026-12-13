@@ -113,7 +113,7 @@ void StartPipWindowPolicy() {
             bool document = false;
             if (widget->GetName() == "BrowserWidget") {
               auto* view = static_cast<BrowserView*>(widget->widget_delegate());
-              document = pip = view->browser()->GetType() == BrowserWindowInterface::TYPE_PICTURE_IN_PICTURE;
+              document = pip = DesktopBrowserWindowCapabilities::IsDocumentPictureInPicture(view->browser());
             }
             if (pip) ConfigurePipWindow(native->GetNativeWindow().GetNativeNSWindow(), document);
           })));

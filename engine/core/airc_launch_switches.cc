@@ -122,6 +122,18 @@ std::optional<std::string>& TestGateDecision() {
 
 }
 
+void ConfigureCredentialUI(base::CommandLine* command_line) {
+  // M160 ambient credentials require the upstream chip/cooldown/inactive-bubble
+  // contract. The generic Airc permission dialog cannot select credentials.
+  // A disable override wins over experiments and an explicit enable override.
+  std::string disabled = command_line->GetSwitchValueASCII("disable-features");
+  if (!disabled.empty()) disabled += ",";
+  disabled += "WebAuthenticationAmbientSignin,FedCmAmbientUI,FedCmAmbientBubble,"
+              "SegmentationPlatformFedCmUser";
+  command_line->RemoveSwitch("disable-features");
+  command_line->AppendSwitchASCII("disable-features", disabled);
+}
+
 bool BackgroundInstance() {
   return CommandLine().HasSwitch(kBackgroundSwitch);
 }

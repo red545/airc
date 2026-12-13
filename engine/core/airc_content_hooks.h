@@ -60,7 +60,6 @@ struct RequestAction;
 }
 }
 
-extern int g_airc_disk_space_check_seconds;
 
 extern bool g_airc_auto_picture_in_picture_off;
 extern bool (*g_airc_auto_pip_allowed)(content::WebContents*);

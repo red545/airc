@@ -12,8 +12,7 @@
 +
   private:
    void UpdateIsTabActivated(const TabStripModel* tab_strip_model);
-# ArdiaCore integration adapted for upstream Chromium.
-# Copyright 2026 Mantra Patel; Apache-2.0. Modified by The Airc Authors.
+ 
 --- a/chrome/browser/picture_in_picture/auto_picture_in_picture_tab_strip_observer_helper.cc
 +++ b/chrome/browser/picture_in_picture/auto_picture_in_picture_tab_strip_observer_helper.cc
 @@ -3,6 +3,11 @@
@@ -117,11 +116,19 @@
  bool AutoPictureInPictureTabStripObserverHelper::IsTabActivated() {
 --- a/chrome/browser/picture_in_picture/auto_picture_in_picture_tab_helper.cc
 +++ b/chrome/browser/picture_in_picture/auto_picture_in_picture_tab_helper.cc
-@@ -5,1 +5,2 @@
--#include "chrome/browser/picture_in_picture/auto_picture_in_picture_tab_helper.h"
-+#include "chrome/browser/picture_in_picture/auto_picture_in_picture_tab_helper.h"
+@@ -3,6 +3,7 @@
+ // found in the LICENSE file.
+ 
+ #include "chrome/browser/picture_in_picture/auto_picture_in_picture_tab_helper.h"
 +#include "airc/core/airc_content_hooks.h"  // nogncheck
-@@ -665,1 +666,2 @@
--  // Don't try to autopip if picture-in-picture is currently disabled.
+ 
+ #include "base/feature_list.h"
+ #include "base/metrics/histogram_functions.h"
+@@ -727,6 +728,7 @@
+ 
+ bool AutoPictureInPictureTabHelper::IsEligibleForAutoPictureInPicture(
+     bool should_record_blocking_metrics) {
 +  if (g_airc_auto_pip_allowed && !g_airc_auto_pip_allowed(web_contents())) return false;
-+  // Don't try to autopip if picture-in-picture is currently disabled.
+   // Don't try to autopip if picture-in-picture is currently disabled.
+   if (PictureInPictureWindowManager::GetInstance()
+           ->IsPictureInPictureDisabled()) {

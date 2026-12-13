@@ -10,9 +10,9 @@
  
  #include <memory>
  
-@@ -243,6 +244,18 @@
- #include "chrome/browser/ui/overscroll_pref_manager.h"
- #endif  // defined(USE_AURA)
+@@ -261,6 +262,18 @@
+ #include "chrome/browser/ai/ai_page_action_controller.h"
+ #endif
  
 +// Airc: Airc (engine/airc) makes the WebContentsDelegate of the Browsers it hosts.
 +std::unique_ptr<BrowserWebContentsDelegate> (
@@ -29,7 +29,14 @@
  BrowserWindowFeatures::BrowserWindowFeatures() = default;
  BrowserWindowFeatures::~BrowserWindowFeatures() = default;
  
-@@ -812,11 +825,21 @@
+@@ -825,16 +838,27 @@
+   }
+ 
+   exclusive_access_manager_ = std::make_unique<ExclusiveAccessManager>(
+-      browser, exclusive_access_context_.get(),
++      browser, airc::ExclusiveAccessContextForWindow(
++                   browser, exclusive_access_context_.get()),
+       browser_command_controller_.get(), bookmark_bar_controller_.get());
  
    // Must be after exclusive_access_manager_,
    // desktop_browser_window_capabilities_, and browser_ui_controller_.
@@ -56,8 +63,6 @@
  
    // Must be after exclusive_access_manager_.
  #if !BUILDFLAG(IS_CHROMEOS)
-# ArdiaCore integration adapted for upstream Chromium.
-# Copyright 2026 Mantra Patel; Apache-2.0. Modified by The Airc Authors.
 --- a/chrome/browser/ui/browser.cc
 +++ b/chrome/browser/ui/browser.cc
 @@ -3,6 +3,7 @@
@@ -68,7 +73,7 @@
  
  #include <stddef.h>
  
-@@ -264,6 +265,9 @@
+@@ -263,6 +264,9 @@
    return browser;
  }
  
@@ -78,7 +83,7 @@
  Browser::Browser(BrowserWindowCreateParams params)
      : type_(params.type),
        profile_(&*params.profile),
-@@ -306,12 +310,19 @@
+@@ -305,12 +309,19 @@
    features_ = std::make_unique<BrowserWindowFeatures>();
    features_->Init(this);
  
@@ -100,7 +105,7 @@
 +                custom_window ? custom_window : hosted_window)
            : BrowserWindow::CreateBrowserWindow(this, user_gesture,
                                                 in_tab_dragging);
-# Copyright 2026 The Airc Authors; Apache-2.0.
+ 
 --- a/chrome/browser/ui/browser.cc
 +++ b/chrome/browser/ui/browser.cc
 @@ -626,6 +626,8 @@
@@ -112,10 +117,9 @@
    // A touch tab drag session may still be delivering OS touch events to this
    // window's native widget. Destroying it mid-gesture would strand the drag, so
    // let TabDragController take ownership of closing this browser once the drag
-# Copyright 2026 The Airc Authors; Apache-2.0.
 --- a/chrome/browser/ui/views/frame/browser_view.cc
 +++ b/chrome/browser/ui/views/frame/browser_view.cc
-@@ -1172,6 +1172,12 @@
+@@ -956,6 +956,12 @@
  // static
  BrowserWindow* BrowserWindow::FindBrowserWindowWithWebContents(
      content::WebContents* web_contents) {
@@ -128,7 +132,7 @@
    // Check first to see if the we can find a top level widget for the
    // `web_contents`. This covers the case of searching for the browser window
    // associated with a non-tab contents and the active tab contents. Fall back
-@@ -1184,9 +1190,7 @@
+@@ -968,9 +974,7 @@
      return BrowserView::GetBrowserViewForNativeWindow(
          widget->GetNativeWindow());
    }

@@ -4,12 +4,14 @@
 
 #import "airc/core/public/Airc.h"
 
+#include "ui/base/mojom/window_open_disposition.mojom-shared.h"
 #include <optional>
 #include <sstream>
 #include <string>
 #include <utility>
 
 #include "base/functional/bind.h"
+#include "airc/core/airc_permissions.h"
 #include "base/json/json_reader.h"
 #include "base/json/json_writer.h"
 #include "base/metrics/user_metrics.h"
@@ -23,10 +25,7 @@
 #include "chrome/browser/devtools/devtools_contents_resizing_strategy.h"
 #include "chrome/browser/devtools/devtools_toggle_action.h"
 #include "chrome/browser/devtools/devtools_window.h"
-#include "chrome/browser/media/router/media_router_feature.h"
 #include "chrome/browser/profiles/profile.h"
-#include "chrome/browser/ui/media_router/media_router_ui_service.h"
-#include "chrome/browser/ui/views/media_router/media_remoting_dialog_view.h"
 #include "chrome/browser/ui/browser_commands.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/browser_window/public/global_browser_collection.h"
@@ -183,9 +182,9 @@ std::optional<bool> RunPageCommand(content::WebContents* contents, int command) 
   std::optional<base::AutoReset<airc::OpenOrigin>> pending;
   if (host) {
     pending.emplace(host->ScopedPendingOpen(
-        {WindowOpenDisposition::NEW_FOREGROUND_TAB, _contents->GetWeakPtr()}));
+        {ui::mojom::WindowOpenDisposition::kNewForegroundTab, _contents->GetWeakPtr()}));
   }
-  popups->ShowBlockedPopup(id_number, WindowOpenDisposition::NEW_FOREGROUND_TAB);
+  popups->ShowBlockedPopup(id_number, ui::mojom::WindowOpenDisposition::kNewForegroundTab);
 }
 
 - (BOOL)executeChromeCommand:(int)command {
@@ -229,7 +228,7 @@ std::optional<bool> RunPageCommand(content::WebContents* contents, int command) 
   auto* host = airc::WindowHost::ForContents(_contents);
   if (!host) return NO;
   auto* parent = views::NativeWidgetMacNSWindowHost::GetFromNativeView(host->GetHostView());
-  if (parent) for (auto* child : parent->children()) {
+  if (parent) for (const auto& child : parent->children()) {
     auto* widget = child->GetWidget();
     auto* delegate = widget ? widget->widget_delegate() : nullptr;
     if (delegate && delegate->GetModalType() == ui::mojom::ModalType::kChild &&
@@ -260,24 +259,9 @@ std::optional<bool> RunPageCommand(content::WebContents* contents, int command) 
   return NO;
 }
 
-- (BOOL)showMediaRemotingDialogForTesting:(void (^)(BOOL allowed))completion {
-  if (!airc::TestFlag("modalDialogs") || !_contents) return NO;
-  Profile* profile = Profile::FromBrowserContext(_contents->GetBrowserContext());
-  auto* ui_service = media_router::MediaRouterUIService::Get(profile);
-  if (!media_router::MediaRouterEnabled(profile) || !ui_service || !ui_service->action_controller()) return NO;
-  // Owned by the tab, like CastRemotingConnector's coordinator, so a closing tab takes the dialog with it.
-  struct Holder : base::SupportsUserData::Data {
-    explicit Holder(content::WebContents* contents) : coordinator(contents) {}
-    media_router::MediaRemotingDialogCoordinatorViews coordinator;
-  };
-  static const char kKey = 0;
-  auto holder = std::make_unique<Holder>(_contents);
-  Holder* raw = holder.get();
-  _contents->SetUserData(&kKey, std::move(holder));
-  void (^done)(BOOL) = [completion copy];
-  return raw->coordinator.Show(base::BindOnce([](void (^done)(BOOL), bool allowed) {
-    if (done) done(allowed);
-  }, done));
+- (BOOL)probeAmbientPromptGuardForTesting:(BOOL)startsOpen
+                                completion:(void (^)(BOOL))completion {
+  return airc::ProbeAmbientPromptGuard(_contents, startsOpen, completion);
 }
 
 - (BOOL)useEmptySafetyTipsConfigForTesting {
@@ -294,7 +278,7 @@ std::optional<bool> RunPageCommand(content::WebContents* contents, int command) 
   if (!host) return @{};
   auto* parent = views::NativeWidgetMacNSWindowHost::GetFromNativeView(host->GetHostView());
   NSMutableArray* dialogs = [NSMutableArray array];
-  if (parent) for (auto* child : parent->children()) {
+  if (parent) for (const auto& child : parent->children()) {
     auto* widget = child->GetWidget();
     if (!widget || !widget->widget_delegate() ||
         widget->widget_delegate()->GetModalType() != ui::mojom::ModalType::kChild) continue;

@@ -11,6 +11,7 @@
 #include "base/time/time.h"
 #include "chrome/browser/task_manager/providers/task.h"
 #include "chrome/browser/task_manager/task_manager_interface.h"
+#include "chrome/browser/task_manager/task_manager_prefs.h"
 #include "chrome/browser/task_manager/task_manager_observer.h"
 #include "content/public/browser/browser_context.h"
 #include "content/public/browser/render_process_host.h"
@@ -47,7 +48,7 @@ class Observer : public task_manager::TaskManagerObserver {
     if (!manager) return;
     NSMutableArray* tasks = [NSMutableArray arrayWithCapacity:ids.size()];
     // The TaskManagerEndProcessEnabled policy, as Chrome's window honours it.
-    const bool end_process_enabled = task_manager::TaskManagerInterface::IsEndProcessEnabled();
+    const bool end_process_enabled = task_manager::IsEndProcessEnabled();
     for (const auto id : ids) {
       NSMutableDictionary* task = [NSMutableDictionary dictionary];
       task[@"taskID"] = @(id);
@@ -98,7 +99,7 @@ std::unique_ptr<Observer>& Current() {
 
 + (BOOL)endTask:(int64_t)taskID {
   auto* manager = task_manager::TaskManagerInterface::GetTaskManager();
-  if (!task_manager::TaskManagerInterface::IsEndProcessEnabled() || !manager->IsTaskValid(taskID) ||
+  if (!task_manager::IsEndProcessEnabled() || !manager->IsTaskValid(taskID) ||
       !manager->IsTaskKillable(taskID)) {
     return NO;
   }

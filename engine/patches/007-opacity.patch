@@ -10,7 +10,7 @@
  
  #include <optional>
  
-@@ -401,6 +402,9 @@
+@@ -444,6 +445,9 @@
    return bg_color ? SkColorGetA(*bg_color) == SK_AlphaOPAQUE : true;
  }
  
@@ -20,7 +20,7 @@
  void RenderWidgetHostViewBase::CopyBackgroundColorIfPresentFrom(
      const RenderWidgetHostView& other) {
    const RenderWidgetHostViewBase& other_base =
-@@ -414,10 +418,19 @@
+@@ -457,10 +461,19 @@
      return;
    }
    bool was_opaque = IsBackgroundColorOpaque();

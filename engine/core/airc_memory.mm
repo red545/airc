@@ -24,8 +24,7 @@
 #include "third_party/blink/public/mojom/frame/sudden_termination_disabler_type.mojom.h"
 #include "base/feature_list.h"
 #include "content/public/common/content_features.h"
-#include "base/memory/memory_pressure_listener.h"
-#include "base/memory/memory_pressure_listener_registry.h"
+#include "base/memory_coordinator/memory_pressure_source.h"
 #include "base/no_destructor.h"
 #include "base/supports_user_data.h"
 #include "base/timer/timer.h"
@@ -312,10 +311,14 @@ class TabMemory : public content::WebContentsObserver,
   WEB_CONTENTS_USER_DATA_KEY_DECL();
 };
 WEB_CONTENTS_USER_DATA_KEY_IMPL(TabMemory);
-class Pressure : public base::MemoryPressureListener {
+class Pressure {
  public:
-  Pressure() : registration_(base::MemoryPressureListenerTag::kMemoryPressureListenerPolicy, this) {}
-  void OnMemoryPressure(base::MemoryPressureLevel level) override {
+  // Embedder plumbing forwards the process signal to the host's tab policy.
+  // The source preserves repeated critical votes; one eligible LRU tab is
+  // discarded per vote, with the same moderate-pressure protection as before.
+  Pressure() : registration_(base::MemoryPressureSource::Get().AddCallback(
+      base::BindRepeating(&Pressure::OnMemoryPressure, base::Unretained(this)))) {}
+  void OnMemoryPressure(base::MemoryPressureLevel level) {
     if ([g_delegate respondsToSelector:@selector(engine:memoryPressure:)])
       [g_delegate engine:g_engine memoryPressure:static_cast<NSInteger>(level)];
     // Only critical pressure discards. macOS reports "warn" (MODERATE) for long
@@ -332,7 +335,7 @@ class Pressure : public base::MemoryPressureListener {
     for (auto* tab : sorted) if (DiscardSafely(tab->contents())) break;
   }
  private:
-  base::MemoryPressureListenerRegistration registration_;
+  base::CallbackListSubscription registration_;
 };
 std::unique_ptr<Pressure> pressure;
 }
@@ -411,7 +414,7 @@ bool DiscardSafely(content::WebContents* contents) {
 @implementation AircEngine (MemoryTesting)
 + (BOOL)simulateMemoryPressureForTesting:(NSInteger)level {
   if (!airc::TestInstance() || level < 1 || level > 2) return NO;
-  base::MemoryPressureListener::SimulatePressureNotification(static_cast<base::MemoryPressureLevel>(level));
+  base::MemoryPressureSource::SimulatePressureNotification(static_cast<base::MemoryPressureLevel>(level));
   return YES;
 }
 @end

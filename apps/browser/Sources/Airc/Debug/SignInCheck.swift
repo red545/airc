@@ -30,6 +30,7 @@ final class SignInCheck {
     var server: LocalPageServer?
     var port: UInt16 = 0
     var openerTab = ""
+    var credentialSpace: String?
 
     init(runner: SnapshotRunner) {
         r = runner
@@ -129,7 +130,7 @@ final class SignInCheck {
     /// `onLocalhost`: the page on the second host (read when the step runs: the port is known only then).
     func loadOpener(_ tag: String, onLocalhost: Bool = false) {
         r.step { [self] done in
-            guard let c, let t = try? c.store.openTab(url: "\(onLocalhost ? other : base)/opener?c=\(tag)", inSpace: c.currentSpaceID) else {
+            guard let c, let t = try? c.store.openTab(url: "\(onLocalhost ? other : base)/opener?c=\(tag)", inSpace: credentialSpace ?? c.currentSpaceID) else {
                 check(false, "\(tag): the fixture page opens"); return done()
             }
             openerTab = t.id
@@ -215,8 +216,10 @@ final class SignInCheck {
     }
 
     /// A press on the page element `id` (in a frame `frame`: the frame's centre, its button fills it).
-    func pressPage(_ what: String, _ page: @escaping () -> EngineTab?, _ id: String, inactive: Bool = false) {
+    func pressPage(_ what: String, _ page: @escaping () -> EngineTab?, _ id: String, inactive: Bool = false,
+                   allowed: @escaping () -> Bool = { true }) {
         r.step { [self] done in
+            guard allowed() else { return done() }
             guard let p = page(), let w = p.view.window else { check(false, "\(what): the page is in a window"); return done() }
             let js = "(function(){var e=document.getElementById('\(id)');if(!e)return null;e.scrollIntoView({block:'center'});"
                 + "var r=e.getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2];})()"
@@ -296,6 +299,7 @@ final class SignInCheck {
         r.closeLittleArcs()
         sidebarCard()
         settings()
+        r.credentialProfileFixture { [self] in credentialSpace = $0 }
         sites()
         peekSplitLittlePrivate()
         passkey()
@@ -593,11 +597,19 @@ final class SignInCheck {
     /// A passkey button: a system or Airc sheet comes up (or the page hears why not at once); never silence.
     func passkey() {
         loadOpener("pk", onLocalhost: true)   // localhost: a secure context with a valid RP ID
+        var hardwareReady = false
+        r.step { [self] done in
+            r.credentialVirtualHardware(in: openerPage) { hardwareReady = $0; done() }
+        }
         var before: Set<Int> = []
         r.run { before = Set(Self.onScreenWindows()) }
-        pressPage("passkey \(mode)", { self.openerPage }, "passkey")
+        pressPage("passkey \(mode)", { self.openerPage }, "passkey", allowed: { hardwareReady })
         var answer = ""
         r.step { [self] done in
+            guard hardwareReady else {
+                note("BLOCKED passkey: no isolated credential hardware; no request was made")
+                return done()
+            }
             let deadline = Date().addingTimeInterval(6)
             func poll() {
                 openerPage?.evaluate("document.body.dataset.pk || ''") { v in
@@ -629,6 +641,10 @@ final class SignInCheck {
         }
         r.run { [self] in openerPage?.evaluate("window.__ac && __ac.abort()") { _ in } }
         r.wait(1)
+        r.run { [self] in
+            // Closing the dedicated fixture also ends its virtual environment.
+            if env["AIRC_CREDENTIAL_PROFILE"] != nil { c?.closeTab(openerTab) }
+        }
     }
 
     static func onScreenWindows() -> [Int] {
@@ -677,6 +693,12 @@ final class SignInCheck {
         + "return 'ready '+document.readyState+', inputs '+document.querySelectorAll('input').length+', scripts '+[...new Set(s)].join(' ')+', text: '+t;})()"
 
     func realAccountsPages() {
+        if env["AIRC_CREDENTIAL_PROFILE"] != nil && (chromium || WebKitPasskeyNotice.entitled) {
+            r.run { [self] in
+                note("BLOCKED external sign-in pages: they may start native credential discovery before virtual hardware is installed; synthetic real/posted input journeys remain covered")
+            }
+            return
+        }
         let cases: [(String, String, String)] = [
             ("accounts.google.com", "https://accounts.google.com/ServiceLogin?hl=en",
              "!!document.querySelector('input[type=email], input[name=identifier], #identifierId')"),

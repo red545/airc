@@ -334,7 +334,7 @@ class Services : public base::SupportsUserData::Data,
   ~Services() override {
     if (history_) history_->RemoveObserver(this);
     if (downloads_) downloads_->RemoveObserver(this);
-    for (auto* item : items_) item->RemoveObserver(this);
+    for (const auto& item : items_) item->RemoveObserver(this);
   }
   void OnDownloadCreated(content::DownloadManager*, download::DownloadItem* item) override {
     if (items_.insert(item).second) item->AddObserver(this);
@@ -387,7 +387,7 @@ class Services : public base::SupportsUserData::Data,
     for (const auto& item : existing) OnDownloadCreated(downloads_, item.get());
   }
   raw_ptr<content::DownloadManager> downloads_ = nullptr;
-  std::set<download::DownloadItem*> items_;
+  std::set<raw_ptr<download::DownloadItem>> items_;
   void (^download_)(NSDictionary*);
   __weak AircProfile* wrapper_;
   void (^visit_)(NSDictionary*);
@@ -403,7 +403,7 @@ class Services : public base::SupportsUserData::Data,
     bool watching = service->downloads_ != nullptr;
     service->WatchDownloads();
     if (watching && handler) {
-      for (auto* item : service->items_) handler(DownloadRow(item));
+      for (const auto& item : service->items_) handler(DownloadRow(item.get()));
     }
   }
 }

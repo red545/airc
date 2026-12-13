@@ -5,6 +5,7 @@
 #ifndef AIRC_CORE_AIRC_BROWSER_WINDOW_H_
 #define AIRC_CORE_AIRC_BROWSER_WINDOW_H_
 
+#include "ui/base/mojom/window_open_disposition.mojom-shared.h"
 #include <memory>
 #include <optional>
 #include <string>
@@ -56,6 +57,7 @@ class AircLocationBar : public LocationBar {
       override;
   ChipController* GetChipController() override;
   void AnnounceAlert(const std::u16string& announcement) override {}
+  bool CanAnnounceAlert() const override { return false; }
   void OnChanged() override {}
   void UpdateWithoutTabRestore() override {}
   ui::TrackedElement* GetAnchorOrNull() override;
@@ -113,7 +115,8 @@ class AircAutofillBubbleHandler : public autofill::AutofillBubbleHandler {
 #if BUILDFLAG(ENABLE_DICE_SUPPORT)
   autofill::AutofillBubbleBase* ShowAddressSignInPromo(
       content::WebContents* web_contents,
-      const autofill::AutofillProfile& autofill_profile) override;
+      const autofill::AutofillProfile& autofill_profile,
+      base::OnceClosure on_bubble_closed_callback) override;
 #endif
   autofill::AutofillBubbleBase* ShowUpdateAddressProfileBubble(
       content::WebContents* web_contents,
@@ -174,6 +177,8 @@ class AircFindBar : public FindBar {
                                    const gfx::Range& selected_range) override;
   std::u16string_view GetFindText() const override;
   gfx::Range GetSelectedRange() const override;
+  bool IsMatchCase() const override;
+  void SetMatchCase(bool match_case) override;
   void UpdateUIForFindResult(const find_in_page::FindNotificationDetails& result,
                              const std::u16string& find_text) override {}
   void AudibleAlert() override {}
@@ -191,6 +196,7 @@ class AircFindBar : public FindBar {
   raw_ptr<FindBarController> controller_ = nullptr;
   std::u16string find_text_;
   bool visible_ = false;
+  bool match_case_ = false;
 };
 
 class AircBrowserWindow : public BrowserWindow,
@@ -271,7 +277,7 @@ class AircBrowserWindow : public BrowserWindow,
   void FocusToolbar() override {}
   void ToolbarSizeChanged(bool is_animating) override {}
   void TabDraggingStatusChanged(bool is_dragging) override {}
-  void LinkOpeningFromGesture(WindowOpenDisposition disposition) override {}
+  void LinkOpeningFromGesture(ui::mojom::WindowOpenDisposition disposition) override {}
   void FocusAppMenu() override {}
   bool IsTabStripEditable() const override;
   void DisableTabStripEditingForTesting() override {}
@@ -313,8 +319,6 @@ class AircBrowserWindow : public BrowserWindow,
   web_modal::WebContentsModalDialogHost* GetWebContentsModalDialogHostFor(
       content::WebContents* web_contents) override;
   void ShowAvatarBubbleFromAvatarButton(bool is_source_accelerator) override {}
-  void MaybeShowProfileSwitchIPH() override {}
-  void MaybeShowSupervisedUserProfileSignInIPH() override {}
   void ShowHatsDialog(
       const std::string& site_id,
       const std::optional<std::string>& hats_histogram_name,
@@ -323,7 +327,7 @@ class AircBrowserWindow : public BrowserWindow,
       base::OnceClosure failure_callback,
       const SurveyBitsData& product_specific_bits_data,
       const SurveyStringData& product_specific_string_data) override {}
-  ExclusiveAccessContext* GetExclusiveAccessContext() override;
+  ExclusiveAccessContext* GetExclusiveAccessContext();
   std::string GetWorkspace() const override;
   bool IsVisibleOnAllWorkspaces() const override;
   void ShowEmojiPanel() override;

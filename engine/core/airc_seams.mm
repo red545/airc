@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Modified by The Airc Authors
 
+#include "chrome/browser/ui/browser_window/public/desktop_browser_window_capabilities.h"
 #include "airc/core/airc_seams.h"
 
 #import <AppKit/AppKit.h>
@@ -110,8 +111,8 @@ const char* BrowserTypeName(BrowserWindowInterface::Type type) {
       return "popup";
     case BrowserWindowInterface::TYPE_DEVTOOLS:
       return "devtools";
-    case BrowserWindowInterface::TYPE_PICTURE_IN_PICTURE:
-      return "picture_in_picture";
+    case BrowserWindowInterface::TYPE_FLOATING:
+      return "popup";
     default:
       return "app";
   }
@@ -119,7 +120,7 @@ const char* BrowserTypeName(BrowserWindowInterface::Type type) {
 
 BrowserWindow* WindowForChromeBrowser(Browser* browser) {
   if (AircBrowserWindow::IsOurs(browser) ||
-      browser->GetType() == BrowserWindowInterface::TYPE_PICTURE_IN_PICTURE) {
+      DesktopBrowserWindowCapabilities::IsDocumentPictureInPicture(browser)) {
     return nullptr;
   }
   AircWindow* window = [g_delegate
@@ -171,6 +172,12 @@ void DevToolsDockChanged(BrowserWindowInterface* browser,
   }
 }
 
+}
+
+ExclusiveAccessContext* ExclusiveAccessContextForWindow(
+    BrowserWindowInterface* browser, ExclusiveAccessContext* fallback) {
+  auto* ours = AircBrowserWindow::FromWindow(BrowserWindow::FromBrowser(browser));
+  return ours ? ours->GetExclusiveAccessContext() : fallback;
 }
 
 void InstallChromeHooks() {

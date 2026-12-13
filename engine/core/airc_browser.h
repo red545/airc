@@ -36,7 +36,7 @@
 #include "content/public/browser/web_contents_observer.h"
 #include "content/public/browser/web_contents_user_data.h"
 #include "ui/views/widget/widget_observer.h"
-#include "ui/base/window_open_disposition.h"
+#include "ui/base/mojom/window_open_disposition.mojom-shared.h"
 #include "ui/gfx/geometry/rect.h"
 #include "url/gurl.h"
 
@@ -68,10 +68,10 @@ namespace airc {
 
 class AircBrowserWindow;
 
-const char* DispositionName(WindowOpenDisposition disposition);
+const char* DispositionName(ui::mojom::WindowOpenDisposition disposition);
 
 struct OpenOrigin {
-  std::optional<WindowOpenDisposition> disposition;
+  std::optional<ui::mojom::WindowOpenDisposition> disposition;
   base::WeakPtr<content::WebContents> source;
 };
 
@@ -291,7 +291,7 @@ class AircWebContentsDelegate : public BrowserWebContentsDelegate {
       content::WebContents* source,
       std::unique_ptr<content::WebContents> new_contents,
       const GURL& target_url,
-      WindowOpenDisposition disposition,
+      ui::mojom::WindowOpenDisposition disposition,
       const blink::mojom::WindowFeatures& window_features,
       bool user_gesture,
       bool* was_blocked) override;
@@ -315,7 +315,7 @@ class TabBridge : public content::WebContentsObserver,
   static TabBridge* GetOrCreate(content::WebContents* contents);
   AircTab* tab() const { return tab_; }
   void set_open(OpenOrigin origin) { open_ = std::move(origin); }
-  std::optional<WindowOpenDisposition> TakeOpenDisposition() {
+  std::optional<ui::mojom::WindowOpenDisposition> TakeOpenDisposition() {
     return std::exchange(open_.disposition, std::nullopt);
   }
   content::WebContents* open_source() const { return open_.source.get(); }
@@ -332,6 +332,8 @@ class TabBridge : public content::WebContentsObserver,
   void EnsureFindObserved();
   void EnsureZoomObserved();
   void EnsurePopupsObserved();
+  void OnUrlListManagerDestroying(
+      blocked_content::UrlListManager* manager) override;
   [[nodiscard]] base::AutoReset<bool> HostFocuses() {
     return base::AutoReset<bool>(&host_focusing_, true);
   }
@@ -416,7 +418,7 @@ class TabBridge : public content::WebContentsObserver,
   friend class content::WebContentsUserData<TabBridge>;
   explicit TabBridge(content::WebContents* contents);
 
-  std::set<content::RenderWidgetHost*> key_hosts_;
+  std::set<raw_ptr<content::RenderWidgetHost>> key_hosts_;
   AircTab* __strong tab_;
   GURL favicon_url_;
   NSDictionary* __strong security_;
@@ -430,7 +432,6 @@ class TabBridge : public content::WebContentsObserver,
   NSDictionary* __strong media_access_;
   std::optional<std::pair<int, int>> unresponsive_;
   base::RepeatingClosure hang_monitor_restarter_;
-  base::WeakPtrFactory<TabBridge> weak_factory_{this};
   float pinch_scale_ = 1;
   CloseStep close_step_ = CloseStep::kOpen;
   int32_t temporary_id_ = 0;
@@ -448,6 +449,7 @@ class TabBridge : public content::WebContentsObserver,
   bool observing_favicon_ = false;
   raw_ptr<find_in_page::FindTabHelper> find_helper_ = nullptr;
   WEB_CONTENTS_USER_DATA_KEY_DECL();
+  base::WeakPtrFactory<TabBridge> weak_factory_{this};
 };
 
 bool IsTemporaryTabId(int32_t session_id, int32_t* source_id);

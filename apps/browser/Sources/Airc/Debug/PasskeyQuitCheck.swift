@@ -64,7 +64,7 @@ final class PasskeyQuitCheck {
     <h1>Sign in</h1><input id=user autocomplete="username webauthn" placeholder="Email or phone">
     <script>
     window.__pk = { state: 'starting', available: '-' };
-    (async function () {
+    window.__pkStart = async function () {
       try { window.__pk.available = String(await PublicKeyCredential.isConditionalMediationAvailable()); }
       catch (e) { window.__pk.available = 'error ' + e.name; }
       var ctl = new AbortController();
@@ -76,7 +76,8 @@ final class PasskeyQuitCheck {
           userVerification: 'preferred', timeout: 600000 } });
         window.__pk.state = 'resolved';
       } catch (e) { window.__pk.state = 'rejected ' + e.name; }
-    })();
+    };
+    if (!new URLSearchParams(location.search).has('defer')) window.__pkStart();
     </script>
     """
 
@@ -116,12 +117,13 @@ final class PasskeyQuitCheck {
 
     /// Opens the fixture in `w` (default: the main window), waits for its request to be pending, then `then(tabID)`.
     func openPending(_ tag: String, in w: (() -> WindowController?)? = nil, then: @escaping (String?) -> Void) {
-        guard let w = (w ?? { self.c })(), let t = try? w.store.openTab(url: "\(base)/cond?c=\(tag)", inSpace: w.currentSpaceID) else {
+        let isolated = env["AIRC_CREDENTIAL_PROFILE"] != nil
+        guard let w = (w ?? { self.c })(), let t = try? w.store.openTab(url: "\(base)/cond?c=\(tag)\(isolated ? "&defer=1" : "")", inSpace: w.currentSpaceID) else {
             check(false, "\(tag): the fixture page opens"); return then(nil)
         }
         w.show(t.id)
         var last = ""
-        let deadline = Date().addingTimeInterval(15)
+        var deadline = Date().addingTimeInterval(15)
         func poll() {
             evaluate(w.engineTab(for: t.id)) { s in
                 last = s
@@ -136,7 +138,19 @@ final class PasskeyQuitCheck {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.2, execute: poll)
             }
         }
-        poll()
+        if isolated {
+            r.waitUntil({ w.engineTab(for: t.id)?.title == "Passkey fixture" && w.engineTab(for: t.id)?.isLoading == false }, timeout: 15) {
+                let page = w.engineTab(for: t.id)
+                self.r.credentialVirtualHardware(in: page) { ready in
+                    guard ready else {
+                        self.note("BLOCKED \(tag): no isolated credential hardware; no request was made")
+                        w.closeTab(t.id); return then(nil)
+                    }
+                    deadline = Date().addingTimeInterval(15)
+                    page?.evaluate("window.__pkStart(); true") { _ in poll() }
+                }
+            }
+        } else { poll() }
         _ = last
     }
 
@@ -200,6 +214,7 @@ final class PasskeyQuitCheck {
                  + "keyboard \(UIDriverClient.layoutName)")
         }
         if real { r.activateForRealInput() }
+        r.credentialProfileFixture()
         r.step { [self] done in startServer(done) }
         r.closeLittleArcs()
         unattended()

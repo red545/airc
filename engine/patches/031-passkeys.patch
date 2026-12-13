@@ -1,7 +1,7 @@
 # Copyright 2026 The Airc Authors; SPDX-License-Identifier: Apache-2.0
 --- a/chrome/browser/webauthn/chrome_web_authentication_delegate.cc
 +++ b/chrome/browser/webauthn/chrome_web_authentication_delegate.cc
-@@ -82,6 +82,7 @@
+@@ -85,6 +85,7 @@
  
  #if BUILDFLAG(IS_MAC)
  #include "device/fido/mac/credential_metadata.h"
@@ -9,7 +9,7 @@
  #endif
  
  namespace {
-@@ -391,8 +392,7 @@
+@@ -393,8 +394,7 @@
  ChromeWebAuthenticationDelegate::TouchIdAuthenticatorConfig
  ChromeWebAuthenticationDelegate::TouchIdAuthenticatorConfigForProfile(
      Profile* profile) {

@@ -30,6 +30,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <initializer_list>
 #include <optional>
@@ -41,6 +42,7 @@
 #include "base/apple/foundation_util.h"
 #include "base/apple/scoped_cftyperef.h"
 #include "base/base64.h"
+#include "base/check_op.h"
 #include "base/command_line.h"
 #include "base/containers/span.h"
 #include "base/files/file_enumerator.h"
@@ -52,6 +54,7 @@
 #include "base/functional/callback.h"
 #include "base/logging.h"
 #include "base/no_destructor.h"
+#include "base/path_service.h"
 #include "base/process/process.h"
 #include "base/rand_util.h"
 #include "base/strings/string_number_conversions.h"
@@ -61,12 +64,16 @@
 #include "base/synchronization/lock.h"
 #include "base/task/single_thread_task_runner.h"
 #include "chrome/common/chrome_constants.h"
+#include "chrome/common/chrome_paths.h"
+#include "components/os_crypt/async/browser/keychain_key_provider.h"
+#include "components/os_crypt/common/keychain_password_mac.h"
 #include "chrome/common/chrome_switches.h"
 #include "components/password_manager/core/browser/password_manager_constants.h"
 #include "components/webdata/common/webdata_constants.h"
 #include "crypto/apple/keychain_util.h"
 #include "crypto/apple/keychain_v2.h"
 #include "crypto/hmac.h"
+#include "crypto/secure_util.h"
 #include "airc/core/airc_content_hooks.h"
 #include "airc/core/airc_launch_switches.h"
 
@@ -79,6 +86,8 @@ bool g_fresh_user_data_dir = false;
 // from Now On" (a key that doesn't match): one-shot, read on the worker thread.
 std::atomic<bool> g_start_over_requested{false};
 std::atomic<bool> g_accept_current_key{false};
+// One launch-wide decision covers both v10 and v11 providers.
+std::atomic<bool> g_continue_without_key{false};
 
 base::FilePath& UserDataDir() {
   static base::NoDestructor<base::FilePath> dir;
@@ -234,14 +243,20 @@ void WriteKeyCheck(const std::string& password) {
 // it; every other write is refused, so a check sees any attempt in the log.
 class FileKeychain : public crypto::apple::KeychainV2 {
  public:
-  FileKeychain(base::FilePath secret, int hidden_reads, OSStatus failure)
+  FileKeychain(base::FilePath secret, int hidden_reads, OSStatus failure,
+               int fail_after)
       : secret_(std::move(secret)),
         hidden_reads_(hidden_reads),
-        failure_(failure) {}
+        failure_(failure),
+        fail_after_(fail_after) {}
 
   base::expected<std::vector<uint8_t>, OSStatus> FindGenericPassword(
       std::string_view service_name,
       std::string_view account_name) override {
+    if (fail_after_ >= 0 && reads_++ >= fail_after_) {
+      TestNote("find failed after first read");
+      return base::unexpected(errSecInteractionNotAllowed);
+    }
     if (failure_ != noErr) {
       TestNote("find failed " + base::NumberToString(failure_));
       return base::unexpected(failure_);
@@ -309,6 +324,8 @@ class FileKeychain : public crypto::apple::KeychainV2 {
   const base::FilePath secret_;
   int hidden_reads_;
   const OSStatus failure_;
+  const int fail_after_;
+  int reads_ = 0;
 };
 
 #pragma clang diagnostic push
@@ -451,8 +468,13 @@ crypto::apple::KeychainV2* TestKeychain() {
       failure = status;
     }
   }
+  int fail_after = -1;
+  if (const auto value = TestValue("keychainFailAfter")) {
+    base::StringToInt(*value, &fail_after);
+  }
   static base::NoDestructor<FileKeychain> keychain(
-      UserDataDir().Append("Test Safe Storage Key"), hidden_reads, failure);
+      UserDataDir().Append("Test Safe Storage Key"), hidden_reads, failure,
+      fail_after);
   return keychain.get();
 }
 
@@ -480,10 +502,13 @@ OSStatus AddKeyIfAbsent(crypto::apple::KeychainV2* keychain,
   return keychain->ItemAdd(base::apple::NSToCFPtrCast(attributes), nullptr);
 }
 
-int ReadKey(crypto::apple::KeychainV2* keychain,
-            std::string_view service,
-            std::string_view account,
-            std::string* password) {
+int ReadKeyFromKeychain(crypto::apple::KeychainV2* keychain,
+                        std::string_view service,
+                        std::string_view account,
+                        std::string* password) {
+  if (g_continue_without_key.load()) {
+    return errSecUserCanceled;
+  }
   base::expected<std::vector<uint8_t>, OSStatus> found =
       keychain->FindGenericPassword(service, account);
   bool created = false;
@@ -553,6 +578,42 @@ int ReadKey(crypto::apple::KeychainV2* keychain,
       return kAircSafeStorageWrongKey;
   }
   return noErr;
+}
+
+// Both upstream providers must derive from one successful guarded read. A
+// second Keychain read could fail or return a changed key after v10 was already
+// accepted. In particular, Continue must never leave a previously accepted v10
+// key usable. OSCryptAsync requests its providers sequentially, exactly once.
+// Keep the password only until the second provider takes it, then zero/drop it.
+struct ProviderPairRead {
+  base::Lock lock;
+  bool configured = false;
+  bool consumed = false;
+  std::optional<std::string> password;
+};
+ProviderPairRead& ProviderPair() {
+  static base::NoDestructor<ProviderPairRead> pair;
+  return *pair;
+}
+int ReadKey(crypto::apple::KeychainV2* keychain,
+            std::string_view service,
+            std::string_view account,
+            std::string* password) {
+  auto& pair = ProviderPair();
+  base::AutoLock hold(pair.lock);
+  CHECK(pair.configured);
+  CHECK(!pair.consumed);
+  if (pair.password) {
+    *password = *pair.password;
+    crypto::SecureZeroBuffer(base::as_writable_byte_span(*pair.password));
+    pair.password.reset();
+    pair.consumed = true;
+    TestNote("read provider pair snapshot");
+    return noErr;
+  }
+  const int status = ReadKeyFromKeychain(keychain, service, account, password);
+  if (status == noErr) pair.password = *password;
+  return status;
 }
 
 // --- Asking (UI thread) ---------------------------------------------------------
@@ -712,6 +773,10 @@ void SaveAlertPicture(NSAlert* alert, int number) {
 }
 
 void AskAboutKey(int status, base::OnceCallback<void(bool)> answer) {
+  if (g_continue_without_key.load()) {
+    std::move(answer).Run(false);
+    return;
+  }
   static int asked = 0;
   const int number = ++asked;
   const KeyProblem problem = Classify(status);
@@ -760,6 +825,7 @@ void AskAboutKey(int status, base::OnceCallback<void(bool)> answer) {
   if ([chosen isEqualToString:kTryAgain]) {
     std::move(answer).Run(true);
   } else if ([chosen isEqualToString:kContinue]) {
+    g_continue_without_key = true;
     std::move(answer).Run(false);
   } else if ([chosen isEqualToString:kStartOver]) {
     g_start_over_requested = true;
@@ -778,6 +844,57 @@ void SafeStorageUnreadable(int status, base::OnceCallback<void(bool)> answer) {
 }
 
 }  // namespace
+
+namespace {
+
+class ReadOnlyKeychainProvider final
+    : public os_crypt_async::KeychainKeyProvider {
+ public:
+  ReadOnlyKeychainProvider(std::string tag, base::span<const uint8_t> salt)
+      : KeychainKeyProvider(std::move(tag), salt) {}
+
+ private:
+  bool UseForEncryption() override { return false; }
+};
+
+}  // namespace
+
+void BindSafeStorageDataDir(const base::FilePath& dir) {
+  CHECK(g_airc_safe_storage_read == &ReadKey);
+  CHECK(!dir.empty());
+  CHECK_EQ(base::MakeAbsoluteFilePath(UserDataDir()), dir);
+  UserDataDir() = dir;
+}
+
+bool ConfigureSafeStorageProviders(
+    std::vector<std::pair<size_t,
+                         std::unique_ptr<os_crypt_async::KeyProvider>>>* providers) {
+  // The guard is installed only by Airc's main delegate. Never relax stock
+  // Chromium's custom-data-directory protection for an unguarded launch.
+  if (g_airc_safe_storage_read != &ReadKey || UserDataDir().empty()) {
+    return false;
+  }
+  base::FilePath active_dir;
+  CHECK(base::PathService::Get(chrome::DIR_USER_DATA, &active_dir));
+  CHECK_EQ(active_dir, UserDataDir());
+  CHECK_EQ(KeychainPassword::GetServiceName(), "Airc Safe Storage");
+  CHECK_EQ(KeychainPassword::GetAccountName(), "Airc");
+  {
+    auto& pair = ProviderPair();
+    base::AutoLock hold(pair.lock);
+    CHECK(!pair.configured);
+    pair.configured = true;
+  }
+  // Phase 1: retain v10 writes; this does not authorize full-profile rollback.
+  // Phase 2 must separately qualify v11 writes while retaining v10 reads.
+  providers->emplace_back(
+      10u, std::make_unique<os_crypt_async::KeychainKeyProvider>());
+  constexpr auto kCustomUserDataSalt =
+      std::to_array<uint8_t>({'p', 'e', 'p', 'p', 'e', 'r'});
+  providers->emplace_back(
+      15u, std::make_unique<ReadOnlyKeychainProvider>("v11", kCustomUserDataSalt));
+  return true;
+}
 
 void GuardSafeStorageKey(const base::CommandLine& command_line) {
   const base::FilePath dir =

@@ -31,8 +31,6 @@
    ExtensionSystem::Get(browser_context)
        ->ready()
        .Post(FROM_HERE,
-# ArdiaCore integration adapted for upstream Chromium.
-# Copyright 2026 Mantra Patel; Apache-2.0. Modified by The Airc Authors.
 --- a/chrome/browser/extensions/user_script_listener.cc
 +++ b/chrome/browser/extensions/user_script_listener.cc
 @@ -3,6 +3,7 @@

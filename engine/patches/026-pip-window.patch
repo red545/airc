@@ -1,23 +1,45 @@
 --- a/components/remote_cocoa/app_shim/native_widget_mac_nswindow.mm
 +++ b/components/remote_cocoa/app_shim/native_widget_mac_nswindow.mm
-@@ -5,1 +5,2 @@
+@@ -3,6 +3,7 @@
+ // found in the LICENSE file.
+ 
  #import "components/remote_cocoa/app_shim/native_widget_mac_nswindow.h"
 +#include "airc/core/airc_pip_window_hooks.h"  // nogncheck
-@@ -657,2 +658,3 @@
+ 
+ #include <memory>
+ #include <ranges>
+@@ -722,6 +723,7 @@
+ // Note these can be called via -[NSWindow close] while the widget is being torn
+ // down, so check for a delegate.
  - (BOOL)canBecomeKeyWindow {
 +  if (g_airc_pip_prevent_key && g_airc_pip_prevent_key(self)) return NO;
    if (_preventKeyWindow)
-@@ -700,2 +702,3 @@
+     return NO;
+   bool canBecomeKey = NO;
+@@ -765,6 +767,7 @@
+ // forwarded to a toolkit-views menu while it is active, and while still
+ // allowing any native subview to retain firstResponder status.
  - (void)sendEvent:(NSEvent*)event {
 +  if (g_airc_pip_window_event && g_airc_pip_window_event(self, event)) return;
    // TODO(bokan): Tracing added temporarily to diagnose crbug.com/1039833.
+   TRACE_EVENT1("browser", "NSWindow::sendEvent", "WindowNum",
+                [self windowNumber]);
 --- a/components/remote_cocoa/app_shim/mouse_capture.mm
 +++ b/components/remote_cocoa/app_shim/mouse_capture.mm
-@@ -5,1 +5,2 @@
+@@ -3,6 +3,7 @@
+ // found in the LICENSE file.
+ 
  #import "components/remote_cocoa/app_shim/mouse_capture.h"
 +#include "airc/core/airc_pip_window_hooks.h"  // nogncheck
-@@ -102,3 +103,3 @@
+ 
+ #import <Cocoa/Cocoa.h>
+ 
+@@ -100,7 +101,7 @@
+     // Avoid this limbo by explicitly activating before consuming the first
+     // left-mouse-down while inactive.
      if (![NSApp isActive] && [event type] == NSEventTypeLeftMouseDown &&
 -        handled) {
 +        handled && !(g_airc_pip_nonactivating && g_airc_pip_nonactivating(event.window))) {
        [NSApp activateIgnoringOtherApps:YES];
+     }
+     return handled ? nil : event;

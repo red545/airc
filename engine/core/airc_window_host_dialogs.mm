@@ -50,7 +50,7 @@ bool ModalParentShowsChild(views::Widget* parent) {
     }
   }
   if (auto* host = views::NativeWidgetMacNSWindowHost::GetFromNativeView(parent->GetNativeView())) {
-    for (auto* child : host->children()) {
+    for (const auto& child : host->children()) {
       if (views::Widget* widget = child->GetWidget(); widget && widget->IsVisible()) {
         return true;
       }
@@ -131,7 +131,7 @@ void WindowHost::UpdateModalParent() {
   auto* native_parent = views::NativeWidgetMacNSWindowHost::GetFromNativeView(
       modal_parent_->GetNativeView());
   if (native_parent) {
-    for (auto* child : native_parent->children()) {
+    for (const auto& child : native_parent->children()) {
       auto* widget = child->GetWidget();
       if (widget && widget->widget_delegate() &&
           widget->widget_delegate()->GetModalType() == ui::mojom::ModalType::kChild)

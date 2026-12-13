@@ -5,23 +5,14 @@ import AppKit
 import AircCore
 #endif
 extension SnapshotRunner {
-    /// `--script paritypagebubbles`: Chromium bubbles that Chrome anchors on its toolbar and that asked for the tab's
-    /// BrowserView, which Airc's windows don't have (the same null as FedCM's 0.1.17 crash). Since engine
-    /// 037-media-remoting-dialog.patch and 038-webauthn-ambient-dialog.patch they parent on the window's modal-dialog
-    /// parent at the page's top right corner (airc_page_bubble_hooks.h).
-    /// - Media remoting ("Optimize fullscreen casting?", asked when a Cast mirroring session could remote a fullscreen
-    ///   video): shown through the same coordinator by the engine's test hook (`--airc-test=modalDialogs`); "No thanks"
-    ///   and "Optimize" reach the caller and the bubble goes.
-    /// - WebAuthn ambient sign-in (`uiMode: 'passive'`, upstream feature WebAuthenticationAmbientSignin, off by
-    ///   default; the run passes `--enable-features=WebAuthenticationAmbientSignin`): a DevTools virtual authenticator
-    ///   with two fixture passkeys for localhost; the bubble lists both, choosing one signs in; with one passkey Airc
-    ///   shows the bubble's "Sign in" (Chrome's page-action chip needs a toolbar).
-    /// - Safety Tip ("Did you mean google.com?" on a lookalike domain, on by default; 039-page-info-anchor.patch): the
-    ///   bubble Chrome aligns with Page Info, here at the page's top left. Needs `--host-resolver-rules=MAP goolge.com
-    ///   127.0.0.1` (skipped without it, so nothing reaches the real host) and `--disable-features=HttpsUpgrades`.
-    /// The dialogs are read and pressed through their own accessibility (in-process, our own windows). WebKit has
-    /// neither: the page's request settles or stays pending without a crash.
+    /// Page Info/Safety Tip anchoring, and the M160 ambient credential fallback.
+    /// M160 removed the media-remoting prompt and replaced ambient sign-in with
+    /// a permission chip. Ambient UI is BLOCKED until the host supports that
+    /// contract; this check proves its switches and no-half-shown-prompt guard.
+    /// Legacy engine runs retain the original remoting and ambient assertions.
+    /// Safety Tip needs the loopback host mapping and HttpsUpgrades disabled.
     func parityPageBubblesScenario() {
+        credentialProfileFixture()
         var server: LocalPageServer?, tabID = "", serverPort: UInt16 = 0
         let page = { self.c.engineTab(for: tabID) }
         let rp = """
@@ -121,10 +112,12 @@ extension SnapshotRunner {
             check(main.contains(NSPoint(x: f.maxX - 20, y: f.maxY - 20)) && f.midX > main.midX && f.maxY > main.midY,
                   "pagebubbles Chromium \(label): the bubble is at the top right of Airc's window (bubble \(NSStringFromRect(f)), window \(NSStringFromRect(main)))")
         }
-        var chromium = false, gate = false
+        var chromium = false, gate = false, ambientFallback = false
         step { [self] done in
             #if canImport(AircCore)
             chromium = page() is ChromiumTab
+            ambientFallback = (page() as? ChromiumTab)?.core.responds(to:
+                NSSelectorFromString("probeAmbientPromptGuardForTesting:completion:")) == true
             #endif
             if !chromium { note("pagebubbles WebKit: no media remoting or ambient sign-in UI; checking the request doesn't break the page") }
             done()
@@ -142,7 +135,11 @@ extension SnapshotRunner {
             } ?? false
             if !shown {
                 gate = false
-                note("SKIP pagebubbles media remoting: no test hook in this launch (--airc-test=modalDialogs) or no Cast in this profile")
+                if ambientFallback {
+                    note("RETIRED pagebubbles media remoting: M160 removed the prompt; upstream frame/origin authorization remains")
+                } else {
+                    check(false, "pagebubbles legacy media remoting: required test hook or Cast unavailable")
+                }
                 return done()
             }
             gate = true
@@ -184,10 +181,80 @@ extension SnapshotRunner {
             ["credentialId": id, "isResidentCredential": true, "rpId": "localhost", "privateKey": key, "signCount": 0,
              "userHandle": Data(user.utf8).base64EncodedString(), "userName": "\(user)@example.com", "userDisplayName": name]
         }
+        // An ordinary (non-conditional, non-ambient) assertion must still
+        // complete when ambient is held off. Virtual hardware prevents an OS
+        // authentication prompt; signin separately checks the ordinary UI.
+        step { [self] done in
+            guard chromium else { return done() }
+            #if canImport(AircCore)
+            (page() as? ChromiumTab)?.core.devToolsCall("Runtime.evaluate", params: [
+                "expression": "new Promise(r => { window.__holdOrdinaryWebAuthn = r; })", "awaitPromise": true], timeout: 60) { _, _ in }
+            #endif
+            func releaseSession() {
+                dt("WebAuthn.disable", [:]) { _, _ in
+                    page()?.evaluate("window.__holdOrdinaryWebAuthn && window.__holdOrdinaryWebAuthn(); true") { _ in done() }
+                }
+            }
+            dt("WebAuthn.enable", ["enableUI": false]) { _, enableError in
+                let options: [String: Any] = ["protocol": "ctap2", "transport": "internal", "hasResidentKey": true,
+                    "hasUserVerification": true, "isUserVerified": true, "automaticPresenceSimulation": true]
+                dt("WebAuthn.addVirtualAuthenticator", ["options": options]) { result, addError in
+                    let id = result?["authenticatorId"] as? String ?? ""
+                    self.check(enableError == nil && addError == nil && !id.isEmpty,
+                               "pagebubbles ordinary WebAuthn: virtual hardware ready (\(enableError ?? addError ?? "ok"))")
+                    guard !id.isEmpty else { return releaseSession() }
+                    dt("WebAuthn.addCredential", ["authenticatorId": id, "credential": credential(one, "fixture-one", "Fixture One")]) { _, credentialError in
+                        self.check(credentialError == nil, "pagebubbles ordinary WebAuthn: fixture credential installed")
+                        let expression = """
+                            navigator.credentials.get({publicKey:{challenge:crypto.getRandomValues(new Uint8Array(32)),
+                              rpId:'localhost',timeout:10000,userVerification:'required',
+                              allowCredentials:[{type:'public-key',id:Uint8Array.from(atob('\(one)'),c=>c.charCodeAt(0))}]}})
+                              .then(c=>btoa(String.fromCharCode(...new Uint8Array(c.rawId))))
+                            """
+                        dt("Runtime.evaluate", ["expression": expression, "awaitPromise": true, "returnByValue": true]) { value, error in
+                            let returned = (value?["result"] as? [String: Any])?["value"] as? String
+                            self.check(error == nil && value?["exceptionDetails"] == nil && returned == one,
+                                       "pagebubbles ordinary WebAuthn: completed assertion returns this profile's fixture credential (\(error ?? returned ?? "no result"))")
+                            dt("WebAuthn.removeVirtualAuthenticator", ["authenticatorId": id]) { _, _ in releaseSession() }
+                        }
+                    }
+                }
+            }
+        }
         step { [self] done in
             guard chromium else { return done() }
             waitFor("ambient", timeout: 5) { value in
                 ambientOn = value == "true"
+                if ambientFallback {
+                    self.check(value == "false", "pagebubbles ambient fallback: ambientGet stays off even with explicit enable (\(value ?? "no answer"))")
+                    self.note("BLOCKED pagebubbles ambient sign-in: M160 chip/cooldown/inactive-display integration deferred; ordinary passkeys and FedCM have separate gates")
+                    // Exercise both chip-only and initially-open requests through
+                    // the actual PermissionRequestManager, without credentials.
+                    #if canImport(AircCore)
+                    guard let tab = page() as? ChromiumTab else { return done() }
+                    typealias Probe = @convention(c) (AnyObject, Selector, Bool, @escaping @convention(block) (Bool) -> Void) -> Bool
+                    let selector = NSSelectorFromString("probeAmbientPromptGuardForTesting:completion:")
+                    guard let method = class_getInstanceMethod(type(of: tab.core), selector) else {
+                        self.check(false, "pagebubbles ambient fallback: guard probe missing"); return done()
+                    }
+                    let probe = unsafeBitCast(method_getImplementation(method), to: Probe.self)
+                    func runProbe(_ startsOpen: Bool, _ next: @escaping () -> Void) {
+                        var result: Bool?
+                        let queued = probe(tab.core, selector, startsOpen) { result = $0 }
+                        self.check(queued, "pagebubbles ambient guard: scratch probe queued (startsOpen=\(startsOpen))")
+                        guard queued else { return next() }
+                        self.waitUntil({ result != nil }, timeout: 10) {
+                            self.check(result == true && bubbles().isEmpty,
+                                "pagebubbles ambient guard: no host prompt, bubble or selection (startsOpen=\(startsOpen), result=\(String(describing: result)))")
+                            next()
+                        }
+                    }
+                    runProbe(false) { runProbe(true, done) }
+                    #else
+                    done()
+                    #endif
+                    return
+                }
                 guard ambientOn else {
                     self.note("SKIP pagebubbles ambient sign-in: the page has no ambientGet capability (\(value ?? "no answer")); run with --enable-features=WebAuthenticationAmbientSignin")
                     return done()

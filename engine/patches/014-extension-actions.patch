@@ -45,8 +45,6 @@
  #if !BUILDFLAG(IS_ANDROID)
    // On Android, the extension toolbar exists if and only if ExtensionsContainer
    // exists, so the check below is sufficient.
-# ArdiaCore integration adapted for upstream Chromium.
-# Copyright 2026 Mantra Patel; Apache-2.0. Modified by The Airc Authors.
 --- a/chrome/browser/ui/views/extensions/extension_action_delegate_desktop.cc
 +++ b/chrome/browser/ui/views/extensions/extension_action_delegate_desktop.cc
 @@ -3,6 +3,7 @@
@@ -57,7 +55,7 @@
  
  #include <utility>
  
-@@ -207,6 +208,9 @@
+@@ -210,6 +211,9 @@
  
  bool ExtensionActionDelegateDesktop::AcceleratorPressed(
      const ui::Accelerator& accelerator) {
@@ -66,26 +64,4 @@
 +  }
    return model_->TryHandleAcceleratorPress();
  }
-# ArdiaCore integration adapted for upstream Chromium.
-# Copyright 2026 Mantra Patel; Apache-2.0. Modified by The Airc Authors.
---- a/chrome/browser/extensions/extension_action_storage_manager.cc
-+++ b/chrome/browser/extensions/extension_action_storage_manager.cc
-@@ -3,6 +3,7 @@
- // found in the LICENSE file.
  
- #include "chrome/browser/extensions/extension_action_storage_manager.h"
-+#include "airc/core/airc_hooks.h"  // nogncheck
- 
- #include <stdint.h>
- 
-@@ -270,6 +271,10 @@
-     return;
- 
-   SetDefaultsFromValue(value->GetDict(), action);
-+  if (g_airc_embedder) {
-+    ExtensionActionDispatcher::Get(browser_context_)
-+        ->NotifyChange(action, nullptr, browser_context_);
-+  }
- }
- 
- StateStore* ExtensionActionStorageManager::GetStateStore() {

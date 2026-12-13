@@ -2327,10 +2327,11 @@
   },
   {
    "id": "paritypagebubbles-group",
+   "note": "M160 exact release-template run: 14 PASS, zero failures. Ordinary WebAuthn, ambient feature-off/prompt-suppression and Safety Tip remain checked. Ambient UI is BLOCKED and removed upstream media-remoting UI is RETIRED; neither counts as passed coverage.",
    "kind": "group",
    "script": "paritypagebubbles",
    "engines": {
-    "chromium": 25
+    "chromium": 14
    },
    "seconds": {
     "chromium": 17

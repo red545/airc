@@ -4,6 +4,7 @@
 
 // Copyright 2026 Ardia. Apache-2.0.
 
+#include "chrome/browser/ui/browser_window/public/desktop_browser_window_capabilities.h"
 #include "airc/core/airc_picture_in_picture.h"
 #include <cmath>
 #include "base/strings/utf_string_conversions.h"
@@ -145,7 +146,7 @@ class DocumentPipBrowsers : public BrowserCollectionObserver {
   DocumentPipBrowsers() { observation_.Observe(GlobalBrowserCollection::GetInstance()); }
 
   void OnBrowserCreated(BrowserWindowInterface* browser) override {
-    if (browser->GetType() != BrowserWindowInterface::TYPE_PICTURE_IN_PICTURE ||
+    if (!DesktopBrowserWindowCapabilities::IsDocumentPictureInPicture(browser) ||
         WindowHost::ForBrowser(browser) || !browser->GetWindow()) {
       return;
     }
@@ -390,7 +391,10 @@ void InstallAppOverlay() {
   objc_setAssociatedObject(window, &kPipOverlay, view, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
   // Public Views API (used by Chromium's own tests): controls, title and scrims
   // stay hidden and out of hit testing; the frame keeps drag and resize.
-  if (video) video->ForceControlsVisibleForTesting(false, false);
+  if (video) {
+    video->ForceControlsVisibleForTesting(false, false);
+    if (SwitchOn("pipChromeHideNow")) video->FireEnableControlsAfterMoveTimerForTesting();
+  }
   view.frame = window.contentView.bounds;
   view.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
   [window.contentView addSubview:view positioned:NSWindowAbove relativeTo:nil];

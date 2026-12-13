@@ -9,7 +9,7 @@
  #include "components/component_updater/component_updater_service.h"
  
  #include <stdint.h>
-@@ -496,6 +497,7 @@
+@@ -507,6 +508,7 @@
    std::vector<std::optional<CrxComponent>> crxs;
    for (std::optional<ComponentRegistration> item :
         component_updater::GetCrxComponents(components_, ids)) {
@@ -45,7 +45,7 @@
  #include "chrome/browser/prefs/browser_prefs.h"
  
  #include <array>
-@@ -1521,6 +1522,7 @@
+@@ -1825,6 +1826,7 @@
  }
  
  void RegisterLocalState(PrefRegistrySimple* registry) {
@@ -63,7 +63,7 @@
  
  #include <stdint.h>
  
-@@ -154,9 +155,9 @@
+@@ -166,9 +167,9 @@
        config->GetCrxDownloaderFactory()->MakeCrxDownloader(
            config->GetProdId(),
            CanDoBackgroundDownload(is_foreground,

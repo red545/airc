@@ -10,11 +10,9 @@
  
    // BluetoothAdapter override:
    bool SetPoweredImpl(bool powered) override;
-# ArdiaCore integration adapted for upstream Chromium.
-# Copyright 2026 Mantra Patel; Apache-2.0. Modified by The Airc Authors.
 --- a/device/bluetooth/bluetooth_low_energy_adapter_apple.mm
 +++ b/device/bluetooth/bluetooth_low_energy_adapter_apple.mm
-@@ -539,6 +539,7 @@
+@@ -552,6 +552,7 @@
        }
      }
    }
@@ -22,8 +20,6 @@
  }
  
  std::vector<BluetoothDevice*>
-# ArdiaCore integration adapted for upstream Chromium.
-# Copyright 2026 Mantra Patel; Apache-2.0. Modified by The Airc Authors.
 --- a/device/bluetooth/bluetooth_adapter_mac.h
 +++ b/device/bluetooth/bluetooth_adapter_mac.h
 @@ -142,6 +142,12 @@
@@ -39,8 +35,6 @@
  
    // Registers that a new |device| has replied to an Inquiry, is paired, or has
    // connected to the local host.
-# ArdiaCore integration adapted for upstream Chromium.
-# Copyright 2026 Mantra Patel; Apache-2.0. Modified by The Airc Authors.
 --- a/device/bluetooth/bluetooth_adapter_mac.mm
 +++ b/device/bluetooth/bluetooth_adapter_mac.mm
 @@ -55,6 +55,8 @@
@@ -67,7 +61,7 @@
  
    // Defer classic_discovery_manager_ initialization here.
    // This is to avoid system permission prompt caused by
-@@ -515,6 +521,9 @@
+@@ -517,6 +523,9 @@
    }
    for (auto& observer : observers_)
      observer.AdapterDiscoveringChanged(this, true);
@@ -77,7 +71,7 @@
    DCHECK(callback);
    ui_task_runner_->PostTask(
        FROM_HERE, base::BindOnce(std::move(callback), /*is_error=*/false,
-@@ -540,6 +549,8 @@
+@@ -542,6 +551,8 @@
  }
  
  void BluetoothAdapterMac::PollAdapter() {
@@ -86,7 +80,7 @@
    const bool was_present = IsPresent();
    HostControllerState state = controller_state_function_.Run();
  
-@@ -560,11 +571,49 @@
+@@ -562,11 +573,49 @@
    RemoveTimedOutDevices();
    AddPairedDevices();
  

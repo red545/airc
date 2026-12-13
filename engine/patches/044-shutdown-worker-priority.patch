@@ -27,7 +27,7 @@
    PlatformThreadHandle thread_handle_ GUARDED_BY(thread_lock_);
 --- a/base/task/thread_pool/worker_thread.cc
 +++ b/base/task/thread_pool/worker_thread.cc
-@@ -190,12 +190,14 @@
+@@ -194,12 +194,14 @@
      return false;
    }
  
@@ -42,7 +42,7 @@
    // If |thread_handle_| wasn't joined, detach it.
    if (!thread_handle_.is_null()) {
      PlatformThread::Detach(thread_handle_);
-@@ -227,6 +229,8 @@
+@@ -231,6 +233,8 @@
    }
  
    PlatformThread::Join(thread_handle);
@@ -51,7 +51,7 @@
  }
  
  void WorkerThread::Cleanup() {
-@@ -277,6 +281,8 @@
+@@ -281,6 +285,8 @@
      priority_boost_->BoostPriority(ThreadType::kDefault);
    }
  }

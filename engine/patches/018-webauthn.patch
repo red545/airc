@@ -19,8 +19,6 @@
  
    base::WeakPtrFactory<Discovery> weak_factory_{this};
  };
-# ArdiaCore integration adapted for upstream Chromium.
-# Copyright 2026 Mantra Patel; Apache-2.0. Modified by The Airc Authors.
 --- a/device/fido/cable/v2_discovery.cc
 +++ b/device/fido/cable/v2_discovery.cc
 @@ -3,6 +3,7 @@
@@ -151,8 +149,6 @@
 +void AircSetHybridUiShown(const void* model, bool shown) {
 +  device::cablev2::Discovery::SetHybridUiShown(model, shown);
 +}
-# ArdiaCore integration adapted for upstream Chromium.
-# Copyright 2026 Mantra Patel; Apache-2.0. Modified by The Airc Authors.
 --- a/chrome/browser/webauthn/authenticator_request_dialog_model.cc
 +++ b/chrome/browser/webauthn/authenticator_request_dialog_model.cc
 @@ -3,6 +3,7 @@

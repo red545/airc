@@ -16,6 +16,7 @@
 #include "base/task/sequenced_task_runner.h"
 #include "base/time/time.h"
 #include "chrome/browser/browser_process.h"
+#include "chrome/browser/global_features.h"
 #include "chrome/browser/ui/autofill/address_bubbles_controller.h"
 #include "chrome/browser/ui/autofill/autofill_bubble_base.h"
 #include "chrome/browser/ui/autofill/payments/iban_bubble_controller_impl.h"
@@ -25,6 +26,7 @@
 #include "chrome/browser/ui/autofill/payments/save_card_ui.h"
 #include "chrome/browser/ui/autofill/save_address_bubble_controller.h"
 #include "chrome/browser/ui/autofill/update_address_bubble_controller.h"
+#include "components/application_locale_storage/application_locale_storage.h"
 #include "components/autofill/core/browser/data_model/addresses/autofill_profile.h"
 #include "components/autofill/core/browser/data_model/addresses/autofill_profile_comparator.h"
 #include "components/autofill/core/browser/data_model/payments/credit_card.h"
@@ -215,7 +217,8 @@ class UpdateAddressPrompt : public Prompt {
       : Prompt(contents), controller_(std::move(controller)) {}
 
   NSDictionary<NSString*, id>* Describe() const override {
-    const std::string& locale = g_browser_process->GetApplicationLocale();
+    const base::i18n::LanguageTag& locale =
+        g_browser_process->GetFeatures()->application_locale_storage()->GetTag();
     const std::vector<autofill::ProfileValueDifference> diff = autofill::GetProfileDifferenceForUi(
         controller_->GetProfileToSave(), controller_->GetOriginalProfile(), locale);
     bool adds_only = true;
@@ -411,15 +414,12 @@ autofill::AutofillBubbleBase* SkipOfferNotification(content::WebContents* conten
       }));
 }
 
-autofill::AutofillBubbleBase* SkipAddressSignInPromo(content::WebContents* contents) {
-  return new SkippedBubble(
-      contents,
-      base::BindOnce([](content::WebContents* contents, autofill::AutofillBubbleBase* bubble) {
-        auto* controller = autofill::AddressBubblesController::FromWebContents(contents);
-        if (controller && controller->GetBubbleView() == bubble) {
-          controller->OnBubbleClosed();
-        }
-      }));
+autofill::AutofillBubbleBase* SkipAddressSignInPromo(
+    content::WebContents* contents, base::OnceClosure on_bubble_closed_callback) {
+  return new SkippedBubble(contents, base::BindOnce(
+      [](base::OnceClosure closed, content::WebContents*, autofill::AutofillBubbleBase*) {
+        std::move(closed).Run();
+      }, std::move(on_bubble_closed_callback)));
 }
 
 NSDictionary<NSString*, id>* AutofillPrompt(content::WebContents* contents) {

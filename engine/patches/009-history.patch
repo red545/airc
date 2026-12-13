@@ -10,7 +10,7 @@
  
  #include <optional>
  #include <string>
-@@ -677,10 +678,18 @@
+@@ -709,10 +710,18 @@
    history_service->ClearCachedDataForContextID(context_id);
  }
  

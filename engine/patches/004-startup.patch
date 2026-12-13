@@ -10,9 +10,9 @@
  
  #import <Cocoa/Cocoa.h>
  
-@@ -154,16 +155,19 @@
-     return ret;
-   }
+@@ -159,16 +160,19 @@
+   // setting.
+   NSWindow.allowsAutomaticWindowTabbing = NO;
  
 -  // Create the app delegate by requesting the shared AppController.
 -  CHECK_EQ(nil, NSApp.delegate);
@@ -39,7 +39,7 @@
  
    return content::RESULT_CODE_NORMAL_EXIT;
  }
-@@ -182,5 +186,8 @@
+@@ -187,5 +191,8 @@
  }
  
  void ChromeBrowserMainPartsMac::DidEndMainMessageLoop() {
@@ -49,8 +49,6 @@
 +    [AppController.sharedController didEndMainMessageLoop];
 +  }
  }
-# ArdiaCore integration adapted for upstream Chromium.
-# Copyright 2026 Mantra Patel; Apache-2.0. Modified by The Airc Authors.
 --- a/chrome/browser/policy/chrome_browser_policy_connector.cc
 +++ b/chrome/browser/policy/chrome_browser_policy_connector.cc
 @@ -3,6 +3,7 @@
@@ -61,7 +59,7 @@
  
  #include <memory>
  #include <string>
-@@ -313,6 +314,10 @@
+@@ -383,6 +384,10 @@
  
  std::unique_ptr<ConfigurationPolicyProvider>
  ChromeBrowserPolicyConnector::CreatePlatformProvider() {

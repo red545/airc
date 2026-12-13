@@ -60,7 +60,7 @@ TabBridge::TabBridge(content::WebContents* contents)
 }
 
 TabBridge::~TabBridge() {
-  for (auto* host : key_hosts_) {
+  for (const auto& host : key_hosts_) {
     host->RemoveInputEventObserver(this);
     host->RemoveObserver(this);
   }
@@ -361,6 +361,13 @@ void TabBridge::EnsurePopupsObserved() {
   if (popups_) {
     popups_->manager()->AddObserver(this);
   }
+}
+
+void TabBridge::OnUrlListManagerDestroying(
+    blocked_content::UrlListManager* manager) {
+  // M160 tab features can destroy the popup helper before WebContents.
+  manager->RemoveObserver(this);
+  popups_ = nullptr;
 }
 
 void TabBridge::BlockedUrlAdded(int32_t popup_id, const GURL& url) {

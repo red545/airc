@@ -1,81 +1,175 @@
-# ArdiaCore integration adapted for upstream Chromium.
-# Copyright 2026 Mantra Patel; Apache-2.0. Modified by The Airc Authors.
---- a/extensions/browser/api/storage/settings_storage_quota_enforcer.cc
-+++ b/extensions/browser/api/storage/settings_storage_quota_enforcer.cc
+# Copyright 2026 The Airc Authors; Apache-2.0.
+# M160 folded the extension quota wrapper into ValueStore. Preserve Airc's
+# lazy usage and successful corrupt-value retries for IGNORE_QUOTA writes.
+# Limited writes keep upstream quota and corruption errors; removals may retry.
+--- a/components/value_store/quota_enforcer.h
++++ b/components/value_store/quota_enforcer.h
+@@ -51,7 +51,7 @@
+     STACK_ALLOCATED();
+ 
+    public:
+-    explicit ScopedQuotaTransaction(QuotaEnforcer* enforcer);
++    ScopedQuotaTransaction(QuotaEnforcer* enforcer, WriteOptions options);
+     ~ScopedQuotaTransaction();
+ 
+     ScopedQuotaTransaction(const ScopedQuotaTransaction&) = delete;
+@@ -107,9 +107,7 @@
+                        std::map<std::string, size_t>* used_per_setting);
+   static Status QuotaExceededError(QuotaResource resource);
+ 
+-  bool NeedsQuotaCalculation() const {
+-    return limits_.has_value() || usage_calculated_;
+-  }
++  bool NeedsQuotaCalculation(WriteOptions options) const;
+   void LazyCalculateUsage();
+ 
+   std::optional<Limits> limits_;
+--- a/components/value_store/quota_enforcer.cc
++++ b/components/value_store/quota_enforcer.cc
 @@ -3,6 +3,7 @@
  // found in the LICENSE file.
  
- #include "extensions/browser/api/storage/settings_storage_quota_enforcer.h"
+ #include "components/value_store/quota_enforcer.h"
 +#include "airc/core/airc_content_hooks.h"  // nogncheck
  
- #include <memory>
+ #include <utility>
  
-@@ -13,6 +14,22 @@
- #include "extensions/common/extension_api.h"
+@@ -12,6 +13,8 @@
+ #include "base/logging.h"
+ #include "base/strings/stringprintf.h"
  
- using value_store::ValueStore;
-+
 +bool g_airc_lazy_storage_usage = false;
 +
-+namespace {
-+
-+template <typename Write>
-+value_store::ValueStore::WriteResult AircWriteAfterValueRestore(Write write) {
-+  value_store::ValueStore::WriteResult result = write();
-+  if (result.status().restore_status ==
-+      value_store::ValueStore::VALUE_RESTORE_DELETE_SUCCESS) {
-+    result = write();
-+  }
-+  return result;
-+}
-+
-+}
+ namespace value_store {
  
- namespace extensions {
+ namespace {
+@@ -24,10 +27,10 @@
+              base::FEATURE_DISABLED_BY_DEFAULT);
  
-@@ -114,6 +131,11 @@
- 
- ValueStore::WriteResult SettingsStorageQuotaEnforcer::Set(
-     WriteOptions options, const std::string& key, const base::Value& value) {
-+  if (g_airc_lazy_storage_usage && !usage_calculated_ &&
-+      (options & IGNORE_QUOTA)) {
-+    return AircWriteAfterValueRestore(
-+        [&] { return HandleResult(delegate_->Set(options, key, value)); });
-+  }
-   LazyCalculateUsage();
-   size_t new_used_total = used_total_;
-   std::map<std::string, size_t> new_used_per_setting = used_per_setting_;
-@@ -142,6 +164,11 @@
- ValueStore::WriteResult SettingsStorageQuotaEnforcer::Set(
-     WriteOptions options,
-     const base::DictValue& values) {
-+  if (g_airc_lazy_storage_usage && !usage_calculated_ &&
-+      (options & IGNORE_QUOTA)) {
-+    return AircWriteAfterValueRestore(
-+        [&] { return HandleResult(delegate_->Set(options, values)); });
-+  }
-   LazyCalculateUsage();
-   size_t new_used_total = used_total_;
-   std::map<std::string, size_t> new_used_per_setting = used_per_setting_;
-@@ -175,6 +202,10 @@
- 
- ValueStore::WriteResult SettingsStorageQuotaEnforcer::Remove(
-     const std::string& key) {
-+  if (g_airc_lazy_storage_usage && !usage_calculated_) {
-+    return AircWriteAfterValueRestore(
-+        [&] { return HandleResult(delegate_->Remove(key)); });
-+  }
-   LazyCalculateUsage();
-   WriteResult result = HandleResult(delegate_->Remove(key));
-   if (!result.status().ok())
-@@ -197,6 +228,10 @@
+ QuotaEnforcer::ScopedQuotaTransaction::ScopedQuotaTransaction(
+-    QuotaEnforcer* enforcer)
++    QuotaEnforcer* enforcer, WriteOptions options)
+     : enforcer_(enforcer) {
+   CHECK(enforcer_);
+-  if (!enforcer_->NeedsQuotaCalculation()) {
++  if (!enforcer_->NeedsQuotaCalculation(options)) {
+     return;
+   }
+   enforcer_->LazyCalculateUsage();
+@@ -43,7 +46,7 @@
+     const base::Value& value,
+     std::optional<std::string>* value_as_json) {
+   CHECK(!committed_);
+-  if (!enforcer_->NeedsQuotaCalculation()) {
++  if (!enforcer_->NeedsQuotaCalculation(options)) {
+     return Status();
+   }
+   if (Status status = StageKey(options, key, value, value_as_json);
+@@ -58,7 +61,7 @@
+     const base::DictValue& settings,
+     std::vector<std::string>* serialized_values) {
+   CHECK(!committed_);
+-  if (!enforcer_->NeedsQuotaCalculation()) {
++  if (!enforcer_->NeedsQuotaCalculation(options)) {
+     return Status();
+   }
+   const bool retain_json =
+@@ -95,7 +98,7 @@
+     const std::string& key,
+     const base::Value& value,
+     std::optional<std::string>* value_as_json) {
+-  if (!enforcer_->NeedsQuotaCalculation()) {
++  if (!enforcer_->NeedsQuotaCalculation(options)) {
+     return Status();
+   }
+   const bool retain_json =
+@@ -213,6 +216,16 @@
+   return Status(QUOTA_EXCEEDED, base::StringPrintf("%s quota exceeded", name));
  }
  
- ValueStore::WriteResult SettingsStorageQuotaEnforcer::Clear() {
-+  if (g_airc_lazy_storage_usage && !usage_calculated_) {
-+    return AircWriteAfterValueRestore(
-+        [&] { return HandleResult(delegate_->Clear()); });
++bool QuotaEnforcer::NeedsQuotaCalculation(WriteOptions options) const {
++  // Airc's unlimited writes need no whole-store read until usage is requested.
++  // Ordinary quota checks, and already-initialized accounting, stay upstream.
++  if (g_airc_lazy_storage_usage && !usage_calculated_ &&
++      (options & IGNORE_QUOTA)) {
++    return false;
 +  }
-   LazyCalculateUsage();
-   WriteResult result = HandleResult(delegate_->Clear());
-   if (!result.status().ok())
++  return limits_.has_value() || usage_calculated_;
++}
++
+ void QuotaEnforcer::LazyCalculateUsage() {
+   if (usage_calculated_) {
+     return;
+--- a/components/value_store/leveldb_value_store.cc
++++ b/components/value_store/leveldb_value_store.cc
+@@ -3,6 +3,7 @@
+ // found in the LICENSE file.
+ 
+ #include "components/value_store/leveldb_value_store.h"
++#include "airc/core/airc_content_hooks.h"  // nogncheck
+ 
+ #include <inttypes.h>
+ #include <stdint.h>
+@@ -139,7 +140,7 @@
+     return WriteResult(std::move(status));
+   }
+ 
+-  ScopedQuotaTransaction quota_transaction(this);
++  ScopedQuotaTransaction quota_transaction(this, options);
+   std::optional<std::string> value_as_json;
+   if (Status quota_status =
+           quota_transaction.Stage(options, key, value, &value_as_json);
+@@ -172,7 +173,7 @@
+     return WriteResult(std::move(status));
+   }
+ 
+-  ScopedQuotaTransaction quota_transaction(this);
++  ScopedQuotaTransaction quota_transaction(this, options);
+   std::vector<std::string> serialized_values;
+   if (Status quota_status =
+           quota_transaction.Stage(options, settings, &serialized_values);
+@@ -219,7 +220,12 @@
+ 
+   for (const std::string& key : keys) {
+     std::optional<base::Value> old_value;
+-    status.Merge(Read(key, &old_value));
++    Status read_status = Read(key, &old_value);
++    if (g_airc_lazy_storage_usage &&
++        read_status.restore_status == VALUE_RESTORE_DELETE_SUCCESS) {
++      read_status = Read(key, &old_value);
++    }
++    status.Merge(read_status);
+     if (!status.ok())
+       return WriteResult(std::move(status));
+ 
+@@ -373,6 +379,10 @@
+   if (!(options & NO_GENERATE_CHANGES)) {
+     std::optional<base::Value> old_value;
+     Status status = Read(key, &old_value);
++    if (g_airc_lazy_storage_usage && (options & IGNORE_QUOTA) &&
++        status.restore_status == VALUE_RESTORE_DELETE_SUCCESS) {
++      status = Read(key, &old_value);
++    }
+     if (!status.ok()) {
+       return status;
+     }
+--- a/components/value_store/testing_value_store.cc
++++ b/components/value_store/testing_value_store.cc
+@@ -80,7 +80,7 @@
+ ValueStore::WriteResult TestingValueStore::Set(WriteOptions options,
+                                                const std::string& key,
+                                                const base::Value& value) {
+-  ScopedQuotaTransaction quota_transaction(this);
++  ScopedQuotaTransaction quota_transaction(this, options);
+   if (Status quota_status = quota_transaction.Stage(options, key, value);
+       !quota_status.ok()) {
+     return WriteResult(std::move(quota_status));
+@@ -113,7 +113,7 @@
+ ValueStore::WriteResult TestingValueStore::Set(
+     WriteOptions options,
+     const base::DictValue& settings) {
+-  ScopedQuotaTransaction quota_transaction(this);
++  ScopedQuotaTransaction quota_transaction(this, options);
+   if (Status quota_status = quota_transaction.Stage(options, settings);
+       !quota_status.ok()) {
+     return WriteResult(std::move(quota_status));

@@ -172,6 +172,112 @@ non-official `out/AircRelease` rebuilds incrementally in a few hours. Security s
 
 Never ship `AIRC_ENGINE_OUT=release` for a feature release, and never leave it set in a shell or a unit.
 
+## M160 migration contracts
+
+### M160 Safe Storage migration (phase 1)
+
+M160 enables a separate `v11` key for non-default user-data directories and
+makes its old `v10` key unavailable there. Airc has always used its own data
+root and its own **Airc Safe Storage / Airc** Keychain item. Applying this
+upstream transition unchanged would prevent access to existing Airc cookies
+and passwords.
+
+For the data root registered by Airc's unreadable-key guard only, patch 045
+selects a real v10 encrypt/decrypt provider and a v11 decrypt-only provider with
+upstream's `pepper` salt. The upstream protection remains unchanged for other
+launches. Patch 041 carries each provider's tag and salt through retries and
+preserves the no-silent-key-replacement and saved-cookie guards. Phase 1 keeps
+writes in v10; a separate, qualified later release may enable v11 writes while
+retaining v10 reads.
+
+The M160 provider pair takes a single guarded Keychain read. Its successful
+password is retained only until the second provider takes it, then securely
+zeroed and dropped; both formats therefore use the same key decision. A second
+independent lookup could fail or change after v10 was accepted, making Continue inconsistent.
+The bidirectional gate injects a failure on any second lookup and requires one
+read, both providers initialized, and no alert. Unreadable first reads still
+retry or refuse exactly as before.
+
+Qualification must cover cookies and saved passwords from M156 in two profiles,
+v11 reads, failed/unreadable/missing/wrong keys, and no new Keychain or TCC
+prompts. Verify reverse ciphertext compatibility using disposable fixtures.
+This does **not** make a full M160 profile safe to open with M156: other schemas
+may have migrated. Never downgrade a migrated profile. Retain an independent
+pre-update profile copy for any approved restoration, which loses later changes.
+
+Run `safestorage-bidirectional` with separately built old/new host apps from the
+same host source and `AIRC_WRITE_APP` set to the old host. `AIRC_PROMPTWATCH` is
+mandatory for every Safe Storage scenario. The gate fills distinct logins in
+both profiles, retains an untouched old profile copy, and transfers only cookie
+and password ciphertext columns for the reverse test. Its v11 fixture uses the
+upstream KDF/salt; the gate must read both profiles with the new engine. Never
+point the old host at the forward-migrated root. Also run `safestorage-file` and
+`safestorage-scratch` for unreadable/missing/wrong-key recovery.
+
+### M160 optional ambient sign-in fallback
+
+Patch 038 is retired. M160 routes ambient WebAuthn and FedCM through a permission
+request and a credential chip, with chip-only requests, per-site cooldown, and
+inactive-display privacy semantics. Airc holds the upstream features
+`WebAuthenticationAmbientSignin`, `FedCmAmbientUI`, `FedCmAmbientBubble`, and
+`SegmentationPlatformFedCmUser` off until it supports that contract. The last
+switch prevents the model recommendation from selecting the ambient chip
+independently. Never force the old always-open bubble.
+
+The generic Airc permission prompt defensively dismisses an unexpected
+`kAmbientLogin` before notifying the host. The `ambient-disabled` engine test
+checks that the upstream switches win even over explicit enable overrides.
+`paritypagebubbles` records ambient UI as **BLOCKED**, and separately probes both
+chip-only and initially-open requests through the real request manager. Run the
+probe with `--airc-test=modalDialogs`, a scratch root and mock Keychain; omit
+`--deny-permission-prompts`, which would reject the request before the guard is
+exercised. Ordinary WebAuthn/passkeys, saved-password fill, `parityfedcm`,
+`passkeyquit`, and `signin` real/posted must pass on both profiles and both engines
+where applicable. A passing fallback is not a passing ambient UI smoke.
+
+### Hooks removed or moved by M160
+
+Upstream removed the media-remoting prompt (037) and now gates remoting on frame
+and origin authorization in `CastRemotingConnector`. Retire its anchor hook and
+test-only coordinator; record its old prompt smoke as **RETIRED**, not passed.
+Keep upstream's frame/origin checks. MV2 `browser_action` persistence was also
+removed; MV3 action state never used that restoration hook. The obsolete disk
+polling hook is removed with upstream's polling loop. Safe Browsing preference
+enforcement moved into `safe_browsing/settings`; extension quota accounting
+moved into `components/value_store`.
+
+M156's `retired.json` migrations describe exact M156 bytes and are cleared for
+the M160 pin. Before a shared Mac checkout moves, use the retained M156 engine
+snapshot to verify every old hook, preserve its binary diff, and restore only
+those known owned paths to the old pristine tag. Then move the source and sync
+dependencies. The M160 checker must never accept mixed old/new source bytes.
+
+Run credential smokes in separate fresh fixtures with
+`AIRC_CREDENTIAL_PROFILE=1` and `AIRC_CREDENTIAL_PROFILE=2` (parityfedcm,
+passkeyquit, signin real/posted, and paritypagebubbles). The second arm selects
+an independent engine profile. The page-bubbles gate also completes an ordinary
+WebAuthn assertion with virtual hardware; ordinary UI remains covered by signin.
+The two-profile signin and passkeyquit arms install virtual hardware before any
+Chromium request, retaining ordinary browser UI. WebKit runs only its
+no-entitlement rejection path; native credential storage is separate blocked
+coverage. Chromium external sign-in pages are also recorded BLOCKED in these
+arms because they may start native discovery before virtual hardware can be
+installed. Real/posted refers to input into the synthetic journeys, not real
+accounts. Never run the signed native passkeys_store_test against the real
+Keychain; compile it only and run the fake-Keychain passkeys_uv_test.
+Run `dialogs` with `AIRC_CREDENTIAL_PROFILE=1/2` as well: its platform request
+waits for virtual hardware before it starts, with matching synthetic credentials.
+This retains modal ownership, cancellation and close coverage without native storage.
+Do not treat the blocked ambient UI as a passed credential gate. Run the new
+`airc/core:storage_quota_test` against both quota-optimization feature states:
+unlimited writes defer accounting, later limited writes enforce it, ordinary
+reads retain corruption errors, and failed recovery remains a failure.
+
+M160 makes the directly linked Apéritif helpers unconditional and removes the
+separate helper variants. Airc no longer appends the retired `AperitifHelpers`
+feature switch. Keep helper sandbox startup and existing per-helper entitlement
+checks; verify the new bundles and their `libaperitif` dependencies after build.
+
 ## Acceptance and promotion
 
 A successful compile is necessary but insufficient. Preserve acceptance JSON,

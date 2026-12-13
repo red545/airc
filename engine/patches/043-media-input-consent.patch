@@ -1,6 +1,6 @@
 --- a/content/browser/renderer_host/media/media_devices_dispatcher_host.cc
 +++ b/content/browser/renderer_host/media/media_devices_dispatcher_host.cc
-@@ -799,14 +799,31 @@
+@@ -804,14 +804,31 @@
      return;
    }
  

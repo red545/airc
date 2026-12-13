@@ -43,6 +43,9 @@ bool ExperimentOn(std::string_view name);
 
 void PassSwitchesToGpuProcess(base::CommandLine* gpu_command_line);
 
+// Hold optional credential chips off until the host supports their M160 UI.
+void ConfigureCredentialUI(base::CommandLine* command_line);
+
 // Main startup thread only, while blocking is allowed. The decision is immutable
 // thereafter; TestInstance/TestValue/TestFlag/Traced only read it.
 void InitializeTestGateAtStartup();

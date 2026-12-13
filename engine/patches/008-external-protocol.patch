@@ -10,7 +10,7 @@
  
  #include <stddef.h>
  
-@@ -56,6 +57,14 @@
+@@ -58,6 +59,14 @@
  #include "components/web_modal/web_contents_modal_dialog_manager.h"
  #endif
  
@@ -25,10 +25,10 @@
  namespace {
  
  // Anti-flood protection controls whether we accept requests for launching
-@@ -142,6 +151,12 @@
+@@ -150,6 +159,12 @@
      const std::u16string& program_name,
      ExternalProtocolHandler::Delegate* delegate) {
-   DCHECK(web_contents);
+   CHECK(web_contents, base::NotFatalUntil::M161);
 +  // Airc: Airc
 +  if (!delegate && g_airc_external_protocol_dialog &&
 +      g_airc_external_protocol_dialog(url, web_contents, initiating_origin,

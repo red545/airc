@@ -8,7 +8,7 @@
  
  #include "build/build_config.h"
  #include "chrome/browser/ui/actions/chrome_action_id.h"
-@@ -51,6 +52,7 @@
+@@ -55,6 +56,7 @@
  
  bool MediaRouterDialogControllerViews::ShowMediaRouterDialogForPresentation(
      std::unique_ptr<StartPresentationContext> context) {
@@ -16,7 +16,7 @@
    // Block tab fullscreen to prevent UI spoofing. The GMC device picker is a
    // trusted browser surface that should not coexist with attacker-controlled
    // fullscreen content.
-@@ -117,6 +119,7 @@
+@@ -121,6 +123,7 @@
    }
    browser = browser_after_drop;
    fullscreen_blocker_ = std::move(*blocker);
@@ -24,7 +24,7 @@
  
    BrowserView* browser_view =
        browser ? BrowserView::GetBrowserViewForBrowser(browser) : nullptr;
-@@ -163,12 +166,14 @@
+@@ -167,12 +170,14 @@
  }
  
  void MediaRouterDialogControllerViews::CloseMediaRouterDialog() {

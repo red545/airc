@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Modified by The Airc Authors
 
+#include "ui/base/mojom/window_open_disposition.mojom-shared.h"
 #include "airc/core/airc_browser.h"
 
 #import <AppKit/AppKit.h>
@@ -53,7 +54,7 @@ AircWebContentsDelegate::~AircWebContentsDelegate() {
 
 namespace {
 bool RouteLink(content::WebContents* source, const GURL& url,
-               WindowOpenDisposition disposition, bool gesture) {
+               ui::mojom::WindowOpenDisposition disposition, bool gesture) {
   if (!url.SchemeIsHTTPOrHTTPS()) return false;
   id<AircEngineDelegate> delegate = airc::g_delegate;
   if (![delegate respondsToSelector:@selector(engine:routeLink:opener:)]) return false;
@@ -62,15 +63,15 @@ bool RouteLink(content::WebContents* source, const GURL& url,
                   @"disposition":@(DispositionName(disposition)), @"userGesture":@(gesture)}
       opener:source ? TabBridge::GetOrCreate(source)->tab() : nil];
 }
-bool IsWindowDisposition(WindowOpenDisposition d) {
-  return d == WindowOpenDisposition::NEW_POPUP ||
-         d == WindowOpenDisposition::NEW_WINDOW;
+bool IsWindowDisposition(ui::mojom::WindowOpenDisposition d) {
+  return d == ui::mojom::WindowOpenDisposition::kNewPopup ||
+         d == ui::mojom::WindowOpenDisposition::kNewWindow;
 }
-bool IsNewTabDisposition(WindowOpenDisposition d) {
+bool IsNewTabDisposition(ui::mojom::WindowOpenDisposition d) {
   return IsWindowDisposition(d) ||
-         d == WindowOpenDisposition::NEW_FOREGROUND_TAB ||
-         d == WindowOpenDisposition::NEW_BACKGROUND_TAB ||
-         d == WindowOpenDisposition::NEW_SPLIT_VIEW;
+         d == ui::mojom::WindowOpenDisposition::kNewForegroundTab ||
+         d == ui::mojom::WindowOpenDisposition::kNewBackgroundTab ||
+         d == ui::mojom::WindowOpenDisposition::kNewSplitView;
 }
 }
 
@@ -85,7 +86,7 @@ content::WebContents* AircWebContentsDelegate::OpenURLFromTab(
   if (InterceptAppURL(source, params.url, params.user_gesture)) {
     return nullptr;
   }
-  if (params.disposition != WindowOpenDisposition::CURRENT_TAB &&
+  if (params.disposition != ui::mojom::WindowOpenDisposition::kCurrentTab &&
       RouteLink(source, params.url, params.disposition, params.user_gesture)) return nullptr;
   WindowHost* host = host_.get();
   if (!host || !IsNewTabDisposition(params.disposition)) {
@@ -96,9 +97,9 @@ content::WebContents* AircWebContentsDelegate::OpenURLFromTab(
   auto pending = host->ScopedPendingOpen(
       {params.disposition, source ? source->GetWeakPtr() : nullptr});
   if (IsWindowDisposition(params.disposition)) {
-    tab_params.disposition = WindowOpenDisposition::NEW_FOREGROUND_TAB;
-  } else if (params.disposition == WindowOpenDisposition::NEW_SPLIT_VIEW) {
-    tab_params.disposition = WindowOpenDisposition::NEW_BACKGROUND_TAB;
+    tab_params.disposition = ui::mojom::WindowOpenDisposition::kNewForegroundTab;
+  } else if (params.disposition == ui::mojom::WindowOpenDisposition::kNewSplitView) {
+    tab_params.disposition = ui::mojom::WindowOpenDisposition::kNewBackgroundTab;
   }
   return BrowserWebContentsDelegate::OpenURLFromTab(
       source, tab_params, std::move(navigation_handle_callback));
@@ -108,7 +109,7 @@ content::WebContents* AircWebContentsDelegate::AddNewContents(
     content::WebContents* source,
     std::unique_ptr<content::WebContents> new_contents,
     const GURL& target_url,
-    WindowOpenDisposition disposition,
+    ui::mojom::WindowOpenDisposition disposition,
     const blink::mojom::WindowFeatures& window_features,
     bool user_gesture,
     bool* was_blocked) {
@@ -122,7 +123,7 @@ content::WebContents* AircWebContentsDelegate::AddNewContents(
   if (host_ && new_contents) {
     TabBridge* bridge = TabBridge::GetOrCreate(new_contents.get());
     bridge->set_open({disposition, source ? source->GetWeakPtr() : nullptr});
-    if (disposition == WindowOpenDisposition::NEW_POPUP) {
+    if (disposition == ui::mojom::WindowOpenDisposition::kNewPopup) {
       NSMutableDictionary* features = [NSMutableDictionary dictionary];
       const gfx::Rect& bounds = window_features.bounds;
       if (window_features.has_x) {
@@ -140,7 +141,7 @@ content::WebContents* AircWebContentsDelegate::AddNewContents(
       bridge->set_popup_features(features);
     }
     if (IsWindowDisposition(disposition)) {
-      disposition = WindowOpenDisposition::NEW_FOREGROUND_TAB;
+      disposition = ui::mojom::WindowOpenDisposition::kNewForegroundTab;
     }
   }
   return BrowserWebContentsDelegate::AddNewContents(
@@ -203,10 +204,20 @@ void AircWebContentsDelegate::CloseContents(content::WebContents* source) {
   }
   BrowserWindowInterface* browser =
       GlobalBrowserCollection::GetInstance()->FindBrowserWithTab(source);
-  if (!browser || !UnloadController::From(browser)->CanCloseContents(source)) {
+  if (!browser) {
     return;
   }
-  DeleteTabClosedByHost(source);
+  auto* unload = UnloadController::From(browser);
+  if (unload->is_attempting_to_close_browser()) {
+    // M160 moved the unload-state transition out of CanCloseContents and into
+    // CloseContents. Let it advance a window/shutdown close; it may destroy
+    // the source and delegate synchronously, so do not touch either afterwards.
+    BrowserWebContentsDelegate::CloseContents(source);
+    return;
+  }
+  if (unload->CanCloseContents(source)) {
+    DeleteTabClosedByHost(source);
+  }
 }
 
 }

@@ -11,7 +11,9 @@
 #include "base/supports_user_data.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/tab_sharing/tab_sharing_infobar_delegate.h"
-#include "components/infobars/content/content_infobar_manager.h"
+#include "chrome/browser/infobars/infobar_features.h"
+#include "chrome/browser/ui/views/tab_sharing/tab_sharing_ui_views.h"
+#include "components/infobars/core/confirm_infobar_delegate.h"
 #include "components/infobars/core/infobar.h"
 #include "content/public/browser/web_contents.h"
 
@@ -24,7 +26,7 @@ struct Share {
   base::TimeTicks switching_at;
 };
 auto& Shares() {
-  static base::NoDestructor<std::map<TabSharingUI*, Share>> shares;
+  static base::NoDestructor<std::map<TabSharingUIViews*, Share>> shares;
   return *shares;
 }
 // Source replacement crosses the UI/IO threads: the old TabSharingUI dies
@@ -90,7 +92,7 @@ void Notify(Profile* profile) {
   });
 }
 }
-void CallShareChanged(TabSharingUI* ui, content::WebContents* capturer,
+void CallShareChanged(TabSharingUIViews* ui, content::WebContents* capturer,
                       content::WebContents* shared, bool switchable) {
   Profile* profile = nullptr;
   auto old = Shares().find(ui);
@@ -130,13 +132,13 @@ void CallShareSwitchCancelled(content::WebContents* capturer) {
   PendingSwitches().erase(found);
   Notify(profile.get());
 }
-TabSharingInfoBarDelegate* CallShareDelegate(content::WebContents* target,
+infobars::InfoBar* CallShareInfobar(content::WebContents* target,
                                             content::WebContents* capturer) {
   // Exact BrowserContext equality includes the OTR identity. Never compare the
   // original profile: that would admit private targets from a normal call.
   if (!target || !capturer || target->GetBrowserContext() != capturer->GetBrowserContext())
     return nullptr;
-  TabSharingUI* session = nullptr;
+  TabSharingUIViews* session = nullptr;
   for (auto& [ui, share] : Shares()) {
     if (share.capturer.get() != capturer) continue;
     if (!share.switching_at.is_null() && base::TimeTicks::Now() - share.switching_at < base::Seconds(5)) return nullptr;
@@ -144,16 +146,41 @@ TabSharingInfoBarDelegate* CallShareDelegate(content::WebContents* target,
     session = ui;
   }
   if (!session) return nullptr;
-  auto* manager = infobars::ContentInfoBarManager::FromWebContents(target);
-  if (!manager) return nullptr;
-  for (const auto& infobar : manager->infobars()) {
-    auto* delegate = infobar->delegate();
-    if (delegate->GetIdentifier() != infobars::InfoBarDelegate::TAB_SHARING_INFOBAR_DELEGATE)
-      continue;
-    auto* sharing = static_cast<TabSharingInfoBarDelegate*>(delegate);
-    if (sharing->airc_ui() == session) return sharing;
+  return session->airc_infobar(target);
+}
+
+bool ShareButtonEnabled(infobars::InfoBar* infobar) {
+  if (!infobar) return false;
+  auto* delegate = infobar->delegate();
+  if (delegate->GetIdentifier() !=
+      infobars::InfoBarDelegate::TAB_SHARING_INFOBAR_DELEGATE) return false;
+  if (infobars::IsInfoBarMigrated(delegate->GetIdentifier())) {
+    auto* confirm = delegate->AsConfirmInfoBarDelegate();
+    return confirm && (confirm->GetButtons() & ConfirmInfoBarDelegate::BUTTON_CANCEL) &&
+           confirm->GetButtonEnabled(ConfirmInfoBarDelegate::BUTTON_CANCEL);
   }
-  return nullptr;
+  auto* sharing = static_cast<TabSharingInfoBarDelegate*>(delegate);
+  return (sharing->GetButtons() & TabSharingInfoBarDelegate::kShareThisTabInstead) &&
+         sharing->IsButtonEnabled(TabSharingInfoBarDelegate::kShareThisTabInstead);
+}
+
+bool CanSwitchCallShare(content::WebContents* target, content::WebContents* capturer) {
+  return ShareButtonEnabled(CallShareInfobar(target, capturer));
+}
+
+bool SwitchCallShare(content::WebContents* target, content::WebContents* capturer) {
+  auto* infobar = CallShareInfobar(target, capturer);
+  if (!ShareButtonEnabled(infobar)) return false;
+  CallShareSwitchRequested(capturer);
+  auto* delegate = infobar->delegate();
+  // Both upstream button handlers reach StartSharing, which rechecks the
+  // same-origin policy immediately before invoking the source callback.
+  if (infobars::IsInfoBarMigrated(delegate->GetIdentifier())) {
+    delegate->AsConfirmInfoBarDelegate()->Cancel();
+  } else {
+    static_cast<TabSharingInfoBarDelegate*>(delegate)->ShareThisTabInstead();
+  }
+  return true;
 }
 }
 @implementation AircProfile (CallSharing)

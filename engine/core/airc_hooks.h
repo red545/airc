@@ -27,6 +27,7 @@ class BrowserWindow;
 class BrowserWindowInterface;
 class DesktopBrowserWindowCapabilities;
 class ExclusiveAccessManager;
+class ExclusiveAccessContext;
 class GURL;
 class Profile;
 class SkBitmap;
@@ -71,8 +72,8 @@ namespace web_app {
 class AppBrowserController;
 }
 
-class TabSharingUI;
-extern void (*g_airc_call_share)(TabSharingUI*, content::WebContents*, content::WebContents*, bool);
+class TabSharingUIViews;
+extern void (*g_airc_call_share)(TabSharingUIViews*, content::WebContents*, content::WebContents*, bool);
 
 extern bool g_airc_embedder;
 
@@ -83,6 +84,13 @@ extern bool g_airc_viewless_browsers;
 extern bool g_airc_skip_cpu_health_sampling;
 
 extern bool g_airc_background_instance;
+
+namespace airc {
+// Borrow the host window's context through manager teardown; stock windows
+// retain the context owned by BrowserWindowFeatures.
+ExclusiveAccessContext* ExclusiveAccessContextForWindow(
+    BrowserWindowInterface* browser, ExclusiveAccessContext* fallback);
+}
 
 extern BrowserWindow* (*g_airc_browser_window_factory)(Browser*);
 

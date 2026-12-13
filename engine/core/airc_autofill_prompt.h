@@ -8,6 +8,7 @@
 #import <Foundation/Foundation.h>
 
 #include <memory>
+#include "base/functional/callback_forward.h"
 
 namespace autofill {
 class AutofillBubbleBase;
@@ -33,7 +34,8 @@ autofill::AutofillBubbleBase* ShowSaveCardPrompt(
     autofill::SaveCardBubbleController* controller);
 autofill::AutofillBubbleBase* SkipIbanBubble(content::WebContents* contents);
 autofill::AutofillBubbleBase* SkipOfferNotification(content::WebContents* contents);
-autofill::AutofillBubbleBase* SkipAddressSignInPromo(content::WebContents* contents);
+autofill::AutofillBubbleBase* SkipAddressSignInPromo(
+    content::WebContents* contents, base::OnceClosure on_bubble_closed_callback);
 
 NSDictionary<NSString*, id>* AutofillPrompt(content::WebContents* contents);
 

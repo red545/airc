@@ -8,7 +8,7 @@
 #include "content/browser/web_contents/web_contents_impl.h"  // nogncheck
 #include "content/browser/renderer_host/render_widget_host_impl.h"  // nogncheck
 #include "base/supports_user_data.h"
-void (*g_airc_call_share)(TabSharingUI*, content::WebContents*, content::WebContents*, bool) = nullptr;
+void (*g_airc_call_share)(TabSharingUIViews*, content::WebContents*, content::WebContents*, bool) = nullptr;
 bool g_airc_background_instance = false;
 bool (*g_airc_hidden_from_extensions)(const BrowserWindowInterface* browser) = nullptr;
 bool (*g_airc_keeps_window_without_tabs)(

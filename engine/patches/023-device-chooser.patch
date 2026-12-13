@@ -9,7 +9,7 @@
  
  #include "base/functional/callback_helpers.h"
  #include "base/memory/raw_ptr.h"
-@@ -362,6 +363,12 @@
+@@ -388,6 +389,12 @@
    }
    BrowserWindowInterface* browser = host->browser;
  

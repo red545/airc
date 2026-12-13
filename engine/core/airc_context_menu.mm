@@ -48,7 +48,7 @@
 #import "airc/core/airc_internal.h"
 #include "ui/events/event_constants.h"
 #include "ui/base/page_transition_types.h"
-#include "ui/base/window_open_disposition.h"
+#include "ui/base/mojom/window_open_disposition.mojom-shared.h"
 
 namespace airc {
 
@@ -249,6 +249,8 @@ class AircContextMenu : public RenderViewContextMenuMacCocoa {
   void RemoveViewlessItems() {
     for (int command : {IDC_CONTENT_CONTEXT_OPEN_IN_READING_MODE,
                         IDC_CONTENT_CONTEXT_LISTEN_TO_THIS_PAGE,
+                        IDC_CONTENT_CONTEXT_TRANSLATE,
+                        IDC_CONTENT_CONTEXT_PARTIAL_TRANSLATE,
                         IDC_CONTENT_CONTEXT_GENERATE_QR_CODE, IDC_SEND_TAB_TO_SELF,
                         IDC_CONTENT_CONTEXT_SEARCHLENSFORIMAGE,
                         IDC_CONTENT_CONTEXT_SEARCHLENSFORVIDEOFRAME,
@@ -368,7 +370,7 @@ class AircContextMenu : public RenderViewContextMenuMacCocoa {
     }
     if (command_id == IDC_CONTENT_CONTEXT_OPENLINKSPLITVIEW && TabOf(source_web_contents_)) {
       OpenURLWithExtraHeaders(params_.link_url, params_.frame_url, params_.frame_origin,
-                              WindowOpenDisposition::NEW_SPLIT_VIEW, ui::PAGE_TRANSITION_LINK,
+                              ui::mojom::WindowOpenDisposition::kNewSplitView, ui::PAGE_TRANSITION_LINK,
                               std::string(), true, base::DoNothing());
       return;
     }

@@ -32,10 +32,11 @@
            kCFAllocatorDefault, kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
 --- a/chrome/browser/ui/webauthn/sheet_models.cc
 +++ b/chrome/browser/ui/webauthn/sheet_models.cc
-@@ -57,6 +57,18 @@
+@@ -55,6 +55,18 @@
+ using Step = AuthenticatorRequestDialogModel::Step;
  
  constexpr int kGpmArbitraryPinMinLength = 4;
- 
++
 +// Airc: the button that starts the macOS check for a passkey saved in the
 +// Airc profile names it, as Arc and Chrome do: Touch ID, or the Mac's
 +// password where Touch ID can't be used right now.
@@ -47,11 +48,10 @@
 +  return l10n_util::GetStringUTF16(IDS_WEBAUTHN_CONTINUE);
 +#endif
 +}
-+
+ 
  bool IsLocalPasskeyOrEnclaveAuthenticatorOrPassword(
      const AuthenticatorRequestDialogModel::Mechanism& mech) {
-   return (std::holds_alternative<CredentialMech>(mech.type) &&
-@@ -1243,6 +1255,12 @@
+@@ -1244,6 +1256,12 @@
  
  std::u16string AuthenticatorSelectAccountSheetModel::GetAcceptButtonLabel()
      const {
@@ -64,7 +64,7 @@
    return l10n_util::GetStringUTF16(IDS_WEBAUTHN_CONTINUE);
  }
  
-@@ -1406,7 +1424,7 @@
+@@ -1407,7 +1425,7 @@
  std::u16string
  AuthenticatorChromeProfileCreatePasskeySheetModel::GetAcceptButtonLabel()
      const {
@@ -73,7 +73,7 @@
  }
  
  void AuthenticatorChromeProfileCreatePasskeySheetModel::OnAccept() {
-@@ -1561,6 +1579,13 @@
+@@ -1562,6 +1580,13 @@
  
  std::u16string AuthenticatorPriorityMechanismSheetModel::GetAcceptButtonLabel()
      const {

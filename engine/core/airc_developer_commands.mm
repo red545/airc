@@ -189,7 +189,7 @@ void CloseDeveloperTools(content::WebContents* contents) {
     SP::REMOVE_DATA_MASK_INDEXEDDB | SP::REMOVE_DATA_MASK_LOCAL_STORAGE |
     SP::REMOVE_DATA_MASK_SERVICE_WORKERS | SP::REMOVE_DATA_MASK_CACHE_STORAGE |
     SP::REMOVE_DATA_MASK_MEDIA_LICENSES | SP::REMOVE_DATA_MASK_BACKGROUND_FETCH |
-    SP::REMOVE_DATA_MASK_SHARED_STORAGE | SP::REMOVE_DATA_MASK_DEVICE_BOUND_SESSIONS;
+    SP::REMOVE_DATA_MASK_DEVICE_BOUND_SESSIONS;
   using Filter = content::BrowsingDataFilterBuilder;
   // Match the storage owner's site in all contexts. Do not erase another site's
   // third-party storage/cookies just because it was embedded on this site.

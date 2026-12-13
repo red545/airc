@@ -3,6 +3,11 @@
 // Modified by The Airc Authors
 
 #include "airc/core/airc_permissions.h"
+#include "airc/core/airc_launch_switches.h"
+#include "chrome/browser/ui/webauthn/ambient/ambient_login_permission_request.h"
+#include "components/permissions/permission_request_manager.h"
+#include "content/public/browser/render_frame_host.h"
+
 
 #include <map>
 #include <memory>
@@ -38,6 +43,9 @@ namespace airc {
 
 namespace {
 
+size_t ambient_prompts_blocked = 0;
+size_t host_prompts_asked = 0;
+
 NSString* KindName(permissions::RequestType type) {
   using permissions::RequestType;
   switch (type) {
@@ -62,7 +70,6 @@ NSString* KindName(permissions::RequestType type) {
     case RequestType::kIdleDetection:
       return @"idleDetection";
     case RequestType::kStorageAccess:
-    case RequestType::kTopLevelStorageAccess:
       return @"storageAccess";
     case RequestType::kWindowManagement:
       return @"windowManagement";
@@ -141,6 +148,14 @@ class AircPermissionPrompt : public permissions::PermissionPrompt {
     static int last_id = 0;
     id_ = "p" + std::to_string(++last_id);
     Prompts()[id_] = weak_factory_.GetWeakPtr();
+    // Defense in depth: even an unexpected ambient request must never emit a
+    // generic Allow/Block prompt or expose that credentials exist to the host.
+    for (const auto& request : delegate_->Requests()) {
+      if (request->request_type() == permissions::RequestType::kAmbientLogin) {
+        PostToSelf(&AircPermissionPrompt::DismissUnsupportedCredentialPrompt);
+        return;
+      }
+    }
     switch (step_) {
       case Step::kAsk:
       case Step::kAlreadyAllowed:
@@ -199,7 +214,15 @@ class AircPermissionPrompt : public permissions::PermissionPrompt {
   }
 
  private:
+  void DismissUnsupportedCredentialPrompt() {
+    if (Current()) {
+      ++ambient_prompts_blocked;
+      delegate_->Dismiss(PromptOptions(std::monostate{}));
+    }
+  }
+
   void AskHost(content::WebContents* contents) {
+    ++host_prompts_asked;
     asked_host_ = true;
     NSMutableOrderedSet<NSString*>* kinds = [NSMutableOrderedSet orderedSet];
     for (const auto& request : delegate_->Requests()) {
@@ -419,6 +442,37 @@ bool AskHostToRestoreFiles(
   return true;
 }
 
+}
+
+bool ProbeAmbientPromptGuard(content::WebContents* contents, bool starts_open,
+                             void (^completion)(BOOL)) {
+  if (!TestFlag("modalDialogs") || !contents || !WindowHost::ForContents(contents))
+    return false;
+  auto* manager = permissions::PermissionRequestManager::FromWebContents(contents);
+  if (!manager || !contents->GetPrimaryMainFrame()) return false;
+  auto touched = std::make_shared<bool>(false);
+  ambient_signin::AmbientLoginPermissionRequest::Options options;
+  options.bubble_starts_open = starts_open;
+  options.bubble_shown_callback = base::BindOnce([](std::shared_ptr<bool> touched) {
+    *touched = true;
+  }, touched);
+  std::vector<ambient_signin::PasskeyOrPasswordCredential> credentials(1);
+  credentials.front().username = u"ambient-fixture";
+  auto request = std::make_unique<ambient_signin::AmbientLoginPermissionRequest>(
+      contents->GetLastCommittedURL().DeprecatedGetOriginAsURL(),
+      std::move(credentials),
+      base::BindOnce([](std::shared_ptr<bool> touched, size_t, bool) {
+        *touched = true;
+      }, touched), std::move(options));
+  void (^done)(BOOL) = [completion copy];
+  request->set_request_finished_callback(base::BindOnce(
+      [](size_t blocked_before, size_t asked_before, std::shared_ptr<bool> touched,
+         void (^done)(BOOL)) {
+        if (done) done(ambient_prompts_blocked == blocked_before + 1 &&
+                       host_prompts_asked == asked_before && !*touched);
+      }, ambient_prompts_blocked, host_prompts_asked, touched, done));
+  manager->AddRequest(contents->GetPrimaryMainFrame(), std::move(request));
+  return true;
 }
 
 void InstallPermissionPrompts() {
