@@ -366,6 +366,10 @@ extension AppDelegate {
     func keepProfilesLoaded() {
         #if canImport(AircCore)
         guard engine is ChromiumEngine else { return }
+        // axquit: the deferred keeper (launchfix2) can fire after a quit was accepted. A window made then comes after
+        // Chromium's CloseAllWidgets, so its widget outlives BrowserMainLoop and ~AXPlatform's observer CHECK aborts
+        // the quit (fatal outside official builds). A cancelled quit makes the keeper again (quitCancelled).
+        guard !windowSession.quitting else { return }
         let keeper = windowSession.profileKeeper ?? {
             let w = engine.makeWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 320))
             (w as? ChromiumWindow)?.core.internal = true
@@ -399,6 +403,9 @@ extension AppDelegate {
     /// The quit was cancelled (a page asked "Leave site?" and the person stayed).
     func quitCancelled() {
         windowSession.quitting = false
+        if windowSession.hooksInstalled, windowSession.profileKeeper == nil {
+            DispatchQueue.main.async { [weak self] in self?.keepProfilesLoaded() }
+        }
         store?.setLocalValue(Self.exitMarkKey, PreviousExit.running.rawValue)
         QuitMenuGuard.quitCancelled()
         BundleReplacementMonitor.shared.quitCancelled()
