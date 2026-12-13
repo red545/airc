@@ -1,5 +1,5 @@
 {
- "_doc": "The lead's standing rulings for release smokes. Each excuses at most `max` FAIL lines matching `regex` in the run or case `target` (and in its catalog subset_of cases), and lowers that run's PASS want by the lines it excuses (smokes.py judge). smokes.py plan and run add every entry without `lifted` by themselves, in every release, until the lead lifts it: set \"lifted\": \"lead <UTC time>: <why>\" and keep the entry for the record. Add an entry only from a lead ruling in queue.md and quote its time in `ruled`. Never for a crash, hang or watchdog line. A release-only allowance still goes on the command line (plan --allow). Optional `load_min` (a number): a measured-at-load ruling that excuses its lines only when the run's 1-min load at start or end (runner.txt) was at least load_min; its regex must match only the timing form of the line (never a stuck/never/crash form). `env_skips` (lead 2026-12-01T16:01Z): regexes of a check's own environment self-skip lines. A run with no unexcused FAIL line, no crash/hang, a log, and fewer PASS lines than its want only because it printed such a line is SKIP-ENV: never a red and never a blocker; in the tail it reruns once at the end.",
+ "_doc": "The lead's standing rulings for release smokes. Each excuses at most `max` FAIL lines matching `regex` in the run or case `target` (and in its catalog subset_of cases), and lowers that run's PASS want by the lines it excuses (smokes.py judge). smokes.py plan and run add every entry without `lifted` by themselves, in every release, until the lead lifts it: set \"lifted\": \"lead <UTC time>: <why>\" and keep the entry for the record. Add an entry only from a lead ruling in queue.md and quote its time in `ruled`. Never for a crash, hang or watchdog line. A release-only allowance still goes on the command line (plan --allow). Optional `load_min` (a number): a measured-at-load ruling that excuses its lines only when the run's 1-min load at start or end (runner.txt) was at least load_min; its regex must match only the timing form of the line (never a stuck/never/crash form). `env_skips` (lead 2026-12-01T16:01Z): regexes of a check's own environment self-skip lines. A run with no unexcused FAIL line, no crash/hang, a log, and fewer PASS lines than its want only because it printed such a line is SKIP-ENV: never a red and never a blocker; in the tail it reruns once at the end. `fast_gate`: the lead's case-level rulings for the release fast gate (infra/release/fast-gate.py), not read by smokes.py; the release agent applies each `condition` to a stopped development or counted run and records it.",
  "rulings": [
   {
    "target": "chromium-agentpane2-posted",
@@ -146,6 +146,14 @@
    "regex": "^(SKIP-ENV\\b.*|SKIP [a-z0-9]+: owner HID idle must be at least [0-9]+ seconds)$",
    "ruled": "lead 2026-12-01T16:01Z",
    "why": "a check that skipped itself for the environment (another user's input on the shared build Mac, pipcontrols' HID idle gate; 0.1.75 tail chromium-pipcontrols-bg PASS 9 of 52, FAIL 0) is not a product result: never a red, rerun in the tail."
+  }
+ ],
+ "fast_gate": [
+  {
+   "target": "pipreturn-rapid (fast-gate.json case, webkit and chromium runs)",
+   "condition": "a 'Case/global hard timeout' of pipreturn-rapid counts as env ONLY when the case printed 0 FAIL lines, no crash report was written for the run, and the system picture-in-picture close->reopen waits it logged ('open runs after waiting N s') are >= 2 s; any other red STOPs the gate",
+   "ruled": "lead 2026-12-13T18:56Z (answer to release103's 18:3xZ ASK; extends the lead's 2026-12-09T21:53Z ruling for release102 to both engines)",
+   "why": "The case took 17-22 s in every gate through 0.1.89 (release095-101) and 73-78 s on both engines from 9 Dec on (release102 dev001 W 77.9 s; release103 dev001 W 77.5, dev002 W 73.6 PASS / C 77.3, dev003 W 72.9 PASS) against its 75 s limit, with every assertion PASS. macOS system PiP close->reopen waits grew from 0.55-0.69 s to 2.7-3.6 s; watchdog samples show the main thread in Core Animation commits waiting on the window server (fence port). No PiP or WebKit code changed since 0.1.89. Evidence: artifacts/release103/gate-development/dev00{1,2,3}/*pipreturn-rapid/. Lift once the build Mac's system PiP closes are back under 1 s (e.g. after a reboot)."
   }
  ]
 }
