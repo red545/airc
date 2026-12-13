@@ -32,7 +32,9 @@
       "timeout_seconds": 75,
       "covers": [
         "pip-rapid-open-close"
-      ]
+      ],
+      "engines": [],
+      "exempt": "0.1.90 cut only (lead 2026-12-13T21:56Z): the build Mac's system picture in picture is degraded on both engines since 9 Dec (opens ~3.3 s, close->reopen 2.8-4.1 s against ~0.6 s through 0.1.89), so this case times out or races; the Safari-engine path is unchanged since 0.1.89 and Chromium 160's PiP qualification passed. pipreturn still runs in the release tail. Revert right after 0.1.90 is LIVE."
     },
     {
       "script": "onboarding-e2e",
