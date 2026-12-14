@@ -342,6 +342,32 @@
    ]
   },
   {
+   "id": "cbframes-tfg-many",
+   "kind": "nf",
+   "script": "cbframes",
+   "mode": "tfg",
+   "tag": "-many",
+   "nf_env": [
+    "AIRC_CBFRAMES_HISTORY=400"
+   ],
+   "engines": {
+    "chromium": 4,
+    "webkit": 4
+   },
+   "limit": 200,
+   "seconds": {
+    "chromium": 30,
+    "webkit": 30
+   },
+   "paths": [
+    "K/History*.swift",
+    "K/CommandSearch.swift",
+    "S/CommandBar/CommandBar.swift",
+    "S/CommandBar/SuggestionService.swift"
+   ],
+   "note": "fbdec9 3fb2984e + ba0e312c: Command Bar rows frame by frame (window-server pictures of our own window) while 29 real keys are typed, 400 matching history visits; FAIL on a row that flashes back within 150 ms. AIRC_CB_HISTORY_CARRY=0 = before (1 flash per engine). C 4/0, W 4/0 on M160."
+  },
+  {
    "id": "parityp07bc-bg",
    "kind": "nf",
    "script": "parityp07bc",
@@ -2257,6 +2283,47 @@
    "paths": [
     "S/PictureInPicture/*"
    ]
+  },
+  {
+   "id": "pipautoclose-bg",
+   "kind": "nf",
+   "script": "pipautoclose",
+   "mode": "bg",
+   "engines": {
+    "chromium": 16
+   },
+   "limit": 300,
+   "seconds": {
+    "chromium": 55
+   },
+   "paths": [
+    "S/PictureInPicture/*",
+    "S/Call/CallWindow.swift",
+    "S/Engine/WebKitMediaControls.swift",
+    "S/Media/MediaLibrary.swift"
+   ],
+   "note": "fbdec9 5d3b4674 (artifacts/fbdec9/REPORT.md): an automatic picture in picture closes when its tab is on screen again (tab switch, Space switch, window back on screen, split pane, Safari-engine split pane); a PiP opened by hand stays. Chromium build only (the WebKit build has no automatic PiP). AIRC_PIP_RETURN_CLOSE=0 = before (5 FAIL). C 16/0 on M156 and M160."
+  },
+  {
+   "id": "caljoinprofile-bg",
+   "kind": "nf",
+   "script": "caljoinprofile",
+   "mode": "bg",
+   "engines": {
+    "chromium": 8,
+    "webkit": 8
+   },
+   "limit": 200,
+   "seconds": {
+    "chromium": 12,
+    "webkit": 12
+   },
+   "paths": [
+    "S/Calendar/*",
+    "S/Previews/CalendarProvider.swift",
+    "K/Calendar/*"
+   ],
+   "note": "fbdec9 44c6afd0: calendar Join (prompt, card, ctrl-cmd-J) opens a web-calendar meeting in a Space of that calendar's profile. AIRC_CALJOIN_PROFILE=0 = before (3 FAIL each). C 8/0, W 8/0."
   },
   {
    "id": "hoverscroll-real",
