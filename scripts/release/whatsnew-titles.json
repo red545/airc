@@ -1198,5 +1198,41 @@
     "detail": "With the new Chromium engine, switching to a tab that is already loaded can be slightly slower than before. We're investigating a fix for an upcoming update.",
     "action": "none",
     "image": null
+  },
+  "Translate a page": {
+    "title": "Translate a page",
+    "detail": "Right-click a page and choose Translate to English (or your language); Show Original puts it back. It runs on your Mac with Apple's Translation, so nothing is sent to Google or Airc. macOS 15 or later.",
+    "action": "none",
+    "image": null
+  },
+  "Copy Quote Link works again on Chromium": {
+    "title": "Copy Quote Link fixed",
+    "detail": "On Chromium pages, Copy Quote Link in the right-click menu copies the link to your selected text again, not just the page's address (broken since 0.1.90).",
+    "action": "none",
+    "image": null
+  },
+  "Faster Space switching": {
+    "title": "Faster Space switching",
+    "detail": "Switching Spaces no longer waits on macOS in the middle of the slide, so it stays quick and smooth even when your Mac is busy.",
+    "action": "none",
+    "image": null
+  },
+  "Calendar Join opens the right profile": {
+    "title": "Join in the right profile",
+    "detail": "Join on a meeting from a web calendar (sidebar prompt, hover card or ⌃⌘J) now opens it in that calendar's own profile, signed in to the right account.",
+    "action": "none",
+    "image": null
+  },
+  "Automatic picture in picture closes when you come back": {
+    "title": "Auto PiP closes on return",
+    "detail": "A video or call that went into picture in picture by itself when you left its tab now closes the floating window once you're back on that tab. One you opened yourself stays.",
+    "action": "none",
+    "image": null
+  },
+  "Steadier Command Bar suggestions": {
+    "title": "Steadier Command Bar rows",
+    "detail": "With a long history, the history rows in the Command Bar (⌘T) no longer flash while you type; they stay in place and only change when the results do.",
+    "action": "commandBar",
+    "image": null
   }
 }

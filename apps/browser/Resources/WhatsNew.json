@@ -2,6 +2,48 @@
   "schema": 1,
   "releases": [
     {
+      "version": "0.1.91",
+      "highlights": [
+        {
+          "title": "Translate a page",
+          "lead": "Translate a page",
+          "detail": "Right-click a page and choose Translate to English (or your language); Show Original puts it back. It runs on your Mac with Apple's Translation, so nothing is sent to Google or Airc. macOS 15 or later.",
+          "icon": "character.bubble"
+        },
+        {
+          "title": "Copy Quote Link fixed",
+          "lead": "Copy Quote Link works again on Chromium",
+          "detail": "On Chromium pages, Copy Quote Link in the right-click menu copies the link to your selected text again, not just the page's address (broken since 0.1.90).",
+          "icon": "quote.bubble"
+        },
+        {
+          "title": "Faster Space switching",
+          "lead": "Faster Space switching",
+          "detail": "Switching Spaces no longer waits on macOS in the middle of the slide, so it stays quick and smooth even when your Mac is busy.",
+          "icon": "rectangle.on.rectangle"
+        },
+        {
+          "title": "Join in the right profile",
+          "lead": "Calendar Join opens the right profile",
+          "detail": "Join on a meeting from a web calendar (sidebar prompt, hover card or ⌃⌘J) now opens it in that calendar's own profile, signed in to the right account.",
+          "icon": "video"
+        },
+        {
+          "title": "Auto PiP closes on return",
+          "lead": "Automatic picture in picture closes when you come back",
+          "detail": "A video or call that went into picture in picture by itself when you left its tab now closes the floating window once you're back on that tab. One you opened yourself stays.",
+          "icon": "pip"
+        },
+        {
+          "title": "Steadier Command Bar rows",
+          "lead": "Steadier Command Bar suggestions",
+          "detail": "With a long history, the history rows in the Command Bar (⌘T) no longer flash while you type; they stay in place and only change when the results do.",
+          "icon": "command",
+          "action": "commandBar"
+        }
+      ]
+    },
+    {
       "version": "0.1.90",
       "highlights": [
         {

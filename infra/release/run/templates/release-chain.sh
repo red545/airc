@@ -29,6 +29,8 @@ exits=(gate stage distribution web-build wkrules-bundle)
 while read -r kind engine; do [[ -n $kind ]] && exits+=("prelive-$kind-$engine"); done < <(python3 $K get kit.json prelive_timing)
 # kitfix5: one per hook FILE (hooks/after-gate/*.sh), so a hook that never ran (a resume before kitfix5) is a STOP.
 for h in hooks/after-gate/*.sh; do [[ -e $h ]] && exits+=("hook-$(basename $h .sh)"); done
+# kitfix4: headline-runs.txt rows (or an unreadable file: fails closed) need the "headlines" hook's exit too.
+[[ $(python3 $K headline-runs headline-runs.txt --count 2>/dev/null || echo bad) == 0 ]] || exits+=(hook-headlines)
 for f in hook-*.exit; do [[ -e $f && " ${exits[*]} " != *" ${f%.exit} "* ]] && exits+=("${f%.exit}"); done
 for e in "${exits[@]}"; do [[ $(cat $e.exit 2>/dev/null) == 0 ]] || stop "$e.exit = $(cat $e.exit 2>/dev/null)"; done
 # Reds after the gate: after the last structured "<time> resume: distribution" line (write it with

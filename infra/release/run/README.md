@@ -106,6 +106,29 @@ release's hold with `priority-build.py leave <agent> --force --by lead`. See doc
   `~/arcfork/work` whose bundle is gone (and old Fake Desktop Apps), re-checks each path just before, never touches an
   existing path, /Applications, Arc or other apps, and never resets the database.
 
+## Gate pins, an unchanged engine on another variant, headline runs (release104 fixes)
+
+- **The fast-gate pins describe main, not the previous cut.** `init` keeps the previous kit's `gate_basis`,
+  `prepare_fast_gate_sha256` and `fast_gate_runner_sha256` only while they still match origin/main's gate files (the
+  `gate_paths` of `run-gate.py`, `kit.GATE_PATHS`); otherwise it takes the standing `DEFAULTS` and prints a NOTE. A
+  cut-only exemption (0.1.90: 0f4a06e7, 0.1.91: ff55acd9) is reverted on main after LIVE, and release104's init had
+  carried 0f4a06e7 forward, so `run-gate.py` refused before launching anything. When neither matches, init prints
+  `WARNING GATE FILES CHANGED` (the lead's uncounted dev run first, then set kit.json and re-render). Preflight checks
+  the pins against the tooling worktree (`TREE`, as `run-gate.py` sees it) and names the fix.
+- **The same engine again on another variant:** `kit.py engine --out <dir> --variant release --uuid <previous UUID>`
+  (0.1.90 -> 0.1.91: the same out/AircRelease engine while out/AircOfficial rebuilds). It needs an explicit `--variant`,
+  init's `engine_mode unchanged` and no engine-source change since kit.json `engine_ready`; `engine_mode` stays
+  `unchanged`, `expect_engine_uuid` is set and the variant is recorded as for a new engine.
+- **`headline-runs.txt`: checks an `--extra` row can't run**, above all the Chromium engine test gate
+  (`--airc-test=<feature>` needs a kept data folder with `<data>/Chromium`; nf-check modes pass no app arguments and
+  agents-kind runs use `--ephemeral`). One row per launch on the release's own test build:
+  `<script> <engine> <run> <want> [fg] [nokeys] [dedicated] [testgate=<feature>] [limit=<s>] [args=<a>,<b>]`, e.g.
+  `translate chromium r1 24 testgate=contextMenu`. `after-gate-hooks.sh` runs the rows first as the hook `headlines`
+  (`headline-hook.py` -> buildmac `headline-remote.sh` -> `agents-run-script.sh` under `incident-watch.py`; evidence in
+  `headline-smoke/<script>-<engine>-<run>/`); a row passes with rc 0, exactly `<want>` PASS lines and no FAIL /
+  FAIL-ENV / ENGINE-FAIL. The chain then needs `hook-headlines.exit` = 0; preflight checks the rows;
+  `headline-hook.py --plan` prints the commands. release104 wrote this by hand (`hooks/after-gate/translate.sh`).
+
 ## Dry run
 
 `kit.py init … --dry-run --out <dir> [--tree <worktree>] [--notes-tree <worktree>]` renders a folder whose queue posts

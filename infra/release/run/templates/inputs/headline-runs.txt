@@ -1,0 +1,11 @@
+# kitfix4: headline checks run on this release's test build after the gate smokes (after-gate hook "headlines",
+# headline-hook.py; the chain needs hook-headlines.exit = 0). For what an --extra row can't do, above all the Chromium
+# engine test gate. One row per launch (rules: kit/kitlib.py headline_runs; `kit/kitlib.py headline-runs headline-runs.txt`
+# checks them, preflight too):
+#   <script> <engine> <run> <want> [fg] [nokeys] [dedicated] [testgate=<feature>] [limit=<60-3600>] [args=<a>,<b>]
+# want = the owner's exact PASS count. Example (release104, 0.1.91 Translate + Copy Quote Link):
+#   translate webkit r1 24
+#   translate chromium r1 24 testgate=contextMenu
+#   translate webkit fg1 5 fg
+#   translate chromium fg1 5 fg
+#   quotecopy chromium fg1 19 fg

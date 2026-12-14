@@ -10,6 +10,8 @@
   kit.py fill --out DIR NAME=VALUE ...   fill a freeze/test-build placeholder in every rendered file
   kit.py engine --out DIR --uuid UUID [--ready SHA] [--chromium V] [--variant official|release]
       after the engine agent's DONE: engine_mode new, expect_engine_uuid, chromium from the commit; re-render.
+      --uuid = the previous release's UUID with an explicit --variant (kitfix4): the same engine again on that variant
+      (engine_mode unchanged; refused when the engine sources changed since kit.json engine_ready).
       --variant release (kitvariant): ship the NON-OFFICIAL out/AircRelease engine (AIRC_ENGINE_OUT=release, a lead-approved
       security release while out/AircOfficial rebuilds); recorded in HISTORY.md, REPORT.md, pipeline.log and the notes.
 
@@ -148,6 +150,62 @@ def previous(prev_out: Path) -> dict:
     return p
 
 
+# --- the fast gate's pins (kitfix4, release104) ------------------------------------------------------
+# run-gate.py refuses unless the cut's gate files equal kit.json gate_basis and prepare-fast-gate.py / fast-gate.py have
+# the pinned sha256s. A cut-only exemption (0.1.90: 0f4a06e7, 0.1.91: ff55acd9) is reverted on main after LIVE, so the
+# previous kit's pins can be stale: init keeps them only while they still describe main, and preflight checks the tree.
+GATE_PATHS = ('infra/release/fast-gate.py', 'infra/release/fast-gate.json', 'infra/release/FastGateCheck.swift',
+              'infra/release/fast-window-state.js', 'scripts/release/fast_gate_proof.py')   # = run-gate.py gate_paths
+GATE_PINS = {'prepare_fast_gate_sha256': 'infra/release/prepare-fast-gate.py',
+             'fast_gate_runner_sha256': 'infra/release/fast-gate.py'}
+
+
+def gate_basis_ok(basis: str, ref: str, cwd: Path = REPO) -> bool:
+    """True when the gate files at `ref` (a commit, or 'WORKTREE' for cwd's checkout) equal those at `basis`."""
+    if not basis:
+        return False
+    args = [basis] if ref == 'WORKTREE' else [basis, ref]
+    r = subprocess.run(['git', '-C', str(cwd), 'diff', '--quiet', *args, '--', *GATE_PATHS], capture_output=True)
+    return r.returncode == 0
+
+
+def pin_sha(rel: str, ref: str, cwd: Path = REPO) -> str:
+    """sha256 of a gate file at `ref` ('WORKTREE' = cwd's checkout), '' when missing."""
+    try:
+        data = ((cwd / rel).read_bytes() if ref == 'WORKTREE' else
+                subprocess.run(['git', '-C', str(cwd), 'show', f'{ref}:{rel}'], capture_output=True, check=True).stdout)
+    except (OSError, subprocess.CalledProcessError):
+        return ''
+    return hashlib.sha256(data).hexdigest()
+
+
+def standing_gate_pins(prev: dict, ref: str = 'origin/main', cwd: Path = REPO) -> tuple[dict, list[str]]:
+    """The fast-gate pins a new kit starts with: the previous kit's when they still match `ref`, else the standing
+    DEFAULTS when those do. Never a pin that matches neither: that one is kept (the previous kit's) and reported, and
+    preflight FAILs on it until the lead's dev run approves the change and kit.json is updated."""
+    pins, notes = {}, []
+    cands = [c for c in (prev.get('gate_basis'), DEFAULTS['gate_basis']) if c]
+    good = [c for c in cands if gate_basis_ok(c, ref, cwd)]
+    pins['gate_basis'] = good[0] if good else cands[0]
+    if prev.get('gate_basis') and pins['gate_basis'] != prev['gate_basis']:
+        notes.append(f'gate_basis: {prev["gate_basis"][:8]} (previous kit) no longer matches the gate files on {ref} '
+                     f'(a cut-only exemption reverted?); using the standing basis {pins["gate_basis"][:8]}')
+    if not good:
+        notes.append(f'GATE FILES CHANGED: neither {" nor ".join(c[:8] for c in cands)} matches the gate files on {ref}; '
+                     f'run-gate.py will refuse. Ask the lead (uncounted dev run), then set kit.json gate_basis and re-render')
+    for key, rel in GATE_PINS.items():
+        want = pin_sha(rel, ref, cwd)
+        cands = [c for c in (prev.get(key), DEFAULTS[key]) if c]
+        good = [c for c in cands if c == want]
+        pins[key] = good[0] if good else cands[0]
+        if prev.get(key) and pins[key] != prev[key]:
+            notes.append(f'{key}: previous kit {prev[key][:12]} != {rel} on {ref}; using the standing {pins[key][:12]}')
+        if not good:
+            notes.append(f'GATE FILE CHANGED: {rel} on {ref} has sha256 {want[:12]}, pinned {" / ".join(c[:12] for c in cands)}; '
+                         f'ask the lead, then set kit.json {key} and re-render')
+    return pins, notes
+
+
 def init(a) -> int:
     prev_out = ARCFORK / 'artifacts' / a.prev_agent
     p = previous(prev_out)
@@ -155,7 +213,8 @@ def init(a) -> int:
     engine_ready = full_sha(ready)
     unchanged = engine_ready == full_sha(p['engine_ready'])
     kit = dict(DEFAULTS)
-    kit.update({k: p[k] for k in ('gate_basis', 'prepare_fast_gate_sha256', 'fast_gate_runner_sha256') if k in p})
+    pins, pin_notes = standing_gate_pins(p)   # kitfix4: never inherit a reverted cut-only gate exemption
+    kit.update(pins)
     kit.update(
         agent=a.agent, version=a.version, prev_agent=a.prev_agent, prev_version=p['version'],
         prev_build=p['build'], prev_revision=p['revision'], prev_cut=p['cut'],
@@ -178,6 +237,8 @@ def init(a) -> int:
     kit['prev_engine_variant'] = p.get('engine_variant', 'official')
     print(f'kit.json: {a.agent} {a.version} after {p["version"]} (build {p["build"]} at {p["revision"][:8]}); '
           f'engine {engine_ready[:8]} {kit["engine_mode"]}, variant {kit["engine_variant"]}')
+    for n in pin_notes:
+        print(('WARNING ' if n.startswith('GATE FILE') else 'NOTE ') + n)
     if kit['prev_engine_variant'] != 'official':
         print(f'NOTE: {p["version"]} shipped engine_variant {kit["prev_engine_variant"]}; this kit defaults to official again. '
               f'Once out/AircOfficial is rebuilt, run kit.py engine --variant official --uuid <its UUID> (or --variant '
@@ -318,17 +379,38 @@ def engine(a) -> int:
     uuid = a.uuid.upper()
     if not UUID_RE.match(uuid):
         sys.exit(f'engine: bad UUID {a.uuid}')
-    if uuid == kit['prev_engine_uuid'].upper():
-        sys.exit(f'engine: {uuid[:8]} is the {kit["prev_version"]} engine (engine_mode would be unchanged)')
     old_var = engine_variant(kit)
     var = getattr(a, 'variant', None) or old_var
     if var not in ENGINE_VARIANTS:
         sys.exit(f'engine: --variant must be one of {", ".join(ENGINE_VARIANTS)}')
-    kit.update(engine_ready=ready, engine_mode='new', engine_uuid='NEW_UUID_TBD', expect_engine_uuid=uuid, chromium=chromium,
-               engine_variant=var)
+    same = uuid == kit['prev_engine_uuid'].upper()
+    if same:
+        # kitfix4 (release104, 0.1.90 -> 0.1.91): the previous release's framework again, only to choose the variant
+        # (e.g. the same out/AircRelease engine while out/AircOfficial rebuilds). Needs an explicit --variant and the
+        # engine sources unchanged since the kit's engine_ready; engine_mode stays unchanged (UUID asserted as before).
+        if not getattr(a, 'variant', None):
+            sys.exit(f'engine: {uuid[:8]} is the {kit["prev_version"]} engine (engine_mode would be unchanged); to ship it '
+                     f'again on another variant pass --variant (e.g. --variant release)')
+        if kit.get('engine_mode') != 'unchanged':
+            sys.exit(f'engine: kit.json engine_mode is {kit.get("engine_mode")} (engine_ready moved since {kit["prev_version"]}), '
+                     f'so the {kit["prev_version"]} UUID {uuid[:8]} cannot be the engine; pass the new UUID')
+        base = kit.get('engine_ready', '')
+        if base and full_sha(base) != ready and subprocess.run(
+                ['git', '-C', str(REPO), 'diff', '--quiet', base, ready, '--', *ENGINE_SOURCES]).returncode:
+            sys.exit(f'engine: {uuid[:8]} is the {kit["prev_version"]} engine, but {", ".join(ENGINE_SOURCES)} changed '
+                     f'between {base[:8]} and {ready[:8]}: an unchanged UUID cannot carry new engine sources')
+        kit.update(engine_ready=ready, engine_mode='unchanged', engine_uuid=uuid, expect_engine_uuid=uuid,
+                   chromium=chromium, engine_variant=var)
+    else:
+        kit.update(engine_ready=ready, engine_mode='new', engine_uuid='NEW_UUID_TBD', expect_engine_uuid=uuid,
+                   chromium=chromium, engine_variant=var)
     tmp = kj.with_name('kit.json.tmp'); tmp.write_text(json.dumps(kit, indent=2) + '\n'); tmp.replace(kj)
-    print(f'kit.json: engine {ready[:8]} new, expect UUID {uuid[:8]}, Chromium {chromium} (was UUID {kit["prev_engine_uuid"][:8]}), '
-          f'variant {var} = out/{ENGINE_VARIANTS[var]["out"]}' + ('' if on_main else ' [dry run: not on origin/main]'))
+    if same:
+        print(f'kit.json: engine {ready[:8]} UNCHANGED since {kit["prev_version"]} (UUID {uuid[:8]}), Chromium {chromium}, '
+              f'variant {var} = out/{ENGINE_VARIANTS[var]["out"]}' + ('' if on_main else ' [dry run: not on origin/main]'))
+    else:
+        print(f'kit.json: engine {ready[:8]} new, expect UUID {uuid[:8]}, Chromium {chromium} (was UUID {kit["prev_engine_uuid"][:8]}), '
+              f'variant {var} = out/{ENGINE_VARIANTS[var]["out"]}' + ('' if on_main else ' [dry run: not on origin/main]'))
     record_variant(out, kit, old_var, uuid)
     rc = render(out)
     print(f'next: python3 {out}/kit/kit.py preflight --out {out}')
@@ -429,6 +511,27 @@ def preflight(a) -> int:
         P.check((t / '.git').exists(), f'{key.lower()} worktree {t.name} exists')
     P.check(Path(v['STATUS']).is_dir() and (Path(v['STATUS']) / 'buildmac-engine-ready').is_file(), 'status dir + buildmac-engine-ready')
     P.check(Path(v['QUEUE']).parent.is_dir(), 'queue.md folder')
+    # 3b. kitfix4 (release104): the fast gate's pins against the tooling worktree run-gate.py diffs (its checkout, HEAD
+    #     plus uncommitted changes). release104's dev001 refused before launching: init had carried 0.1.90's reverted
+    #     cut-only exemption basis 0f4a06e7 forward.
+    tree = Path(v['TREE'])
+    if (tree / '.git').exists():
+        head = git('rev-parse', '--short=8', 'HEAD', cwd=tree)
+        basis = kit.get('gate_basis', '')
+        ok = gate_basis_ok(basis, 'WORKTREE', tree)
+        hint = ''
+        if not ok:
+            std = DEFAULTS['gate_basis']
+            hint = (f' -> the standing basis {std} matches: set kit.json gate_basis to it and re-render'
+                    if gate_basis_ok(std, 'WORKTREE', tree) else
+                    ' -> the gate files changed on main: the lead\'s uncounted dev run first, then update kit.json gate_basis')
+        P.check(ok, f'fast-gate files ({", ".join(Path(x).name for x in GATE_PATHS)}) in {tree.name} ({head}) = kit.json '
+                    f'gate_basis {basis[:8] or "(unset)"} (run-gate.py refuses otherwise; a reverted cut-only exemption?){hint}')
+        for key, rel in GATE_PINS.items():
+            have = pin_sha(rel, 'WORKTREE', tree)
+            P.check(have == kit.get(key), f'{rel} sha256 {have[:12]} = kit.json {key} {kit.get(key, "")[:12]}'
+                    + ('' if have == kit.get(key) else (f' -> the standing pin matches: set kit.json {key} to it'
+                                                        if have == DEFAULTS[key] else ' -> ask the lead')))
     for tool in ('priority-build.py', 'agent-build.sh'):
         P.check((ARCFORK / 'tools' / tool).is_file(), f'tools/{tool}')
     # 4. Site build: pinned pnpm (checksummed by setup-tools.sh), node, vercel CLI.
@@ -494,6 +597,22 @@ def preflight(a) -> int:
             errs = [(r.stderr.strip().splitlines() or ['write-notes.py --check failed'])[-1]]
         P.check(r.returncode == 0, "notes/lines.json follows the What's New rules (write-notes.py --check)"
                 + ('' if r.returncode == 0 else ':\n     ' + '\n     '.join(errs)))
+    # 9c. kitfix4: headline-runs.txt (after-gate hook "headlines", e.g. checks on the Chromium engine test gate).
+    hl = out / 'headline-runs.txt'
+    if hl.is_file():
+        sys.path.insert(0, str(HERE))
+        import kitlib
+        try:
+            rows = kitlib.headline_runs(hl.read_text())
+            P.check(True, f'headline-runs.txt: {len(rows)} row(s)' + (f' ({", ".join(r["name"] for r in rows)})' if rows else ''))
+        except kitlib.KitError as e:
+            P.check(False, f'headline-runs.txt: {e}')
+            rows = []
+        if rows:
+            P.check(not (out / 'hooks/after-gate/headlines.sh').exists(),
+                    'hooks/after-gate/headlines.sh absent (the name is reserved for headline-runs.txt)')
+            P.check('headline-hook.py' in man['files'] and 'headline-remote.sh' in man['files'],
+                    'headline-hook.py + headline-remote.sh rendered (re-render with a kitfix4+ kit)')
     # 10. buildmac: reachable, driver, sparkle, previous build cached, engine framework, disk.
     if not a.no_mac:
         drv = kit.get('driver_sha', '')

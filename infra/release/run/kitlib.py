@@ -27,6 +27,7 @@ CLI (used by the rendered scripts; exit 0 = yes/ok, 1 = no, 2 = usage or unreada
   kitlib.py hold-cleanup OUT --by AGENT [--hours H] [--reason TEXT]   hold OUT's final cleanup (OUT/hold-cleanup)
   kitlib.py cleanup-held OUT                exit 0 while OUT/hold-cleanup holds (prints who/until), 1 when not/expired
   kitlib.py release-cleanup OUT             remove OUT/hold-cleanup
+  kitlib.py headline-runs FILE [--count]    check headline-runs.txt rows (kitfix4); print them as JSON (or the count)
 """
 from __future__ import annotations
 
@@ -269,6 +270,84 @@ def cleanup_held(text: str | None, now: _dt.datetime | None = None) -> tuple[boo
     return True, f"held by {h.get('by')} until {until:%Y-%m-%dT%H:%M:%SZ}" + (f" ({h['reason']})" if h.get('reason') else '')
 
 
+# kitfix4 (release104): headline checks that --extra rows can't run, above all the engine test gate (Chromium
+# `--airc-test=<feature>` only works on a real data folder with <data>/Chromium, never with --ephemeral, and nf-check modes
+# pass no app arguments). Each row of the release's headline-runs.txt is one scripted launch on the release's own test
+# build via agents-run-script.sh; headline-hook.py runs them as the after-gate hook "headlines".
+#   <script> <engine> <run> <want> [fg] [nokeys] [dedicated] [testgate=<feature>] [limit=<s>] [args=<a>,<b>,...]
+# want = the exact PASS count the owner's report gives (and 0 FAIL / FAIL-ENV / ENGINE-FAIL). testgate=<feature>
+# (chromium only): a fresh kept data folder build/hl-data-<name> with <data>/Chromium, --airc-data-dir=<data> and
+# --airc-test=<feature>. fg: a dedicated foreground session with the UI driver's real input (FG=1); nokeys: FG without
+# the driver's keys; dedicated: AIRC_UI_DEDICATED_SESSION=1 while still open -g.
+HEADLINE_FLAGS = ('fg', 'nokeys', 'dedicated')
+_HL_WORD = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_-]*$')
+_HL_ARG = re.compile(r'^--?[A-Za-z0-9][A-Za-z0-9_.:/=-]*$')
+
+
+def headline_runs(text: str) -> list[dict]:
+    rows, seen = [], set()
+    for n, raw in enumerate(text.splitlines(), 1):
+        line = raw.split('#', 1)[0].strip()      # '#' starts a comment (no row word may contain it)
+        if not line:
+            continue
+        f = line.split()
+        where = f'headline-runs.txt line {n}'
+        if len(f) < 4:
+            raise KitError(f'{where}: need <script> <engine> <run> <want> [options]: {raw!r}')
+        script, engine, run, want = f[:4]
+        if not _HL_WORD.match(script) or not _HL_WORD.match(run):
+            raise KitError(f'{where}: script/run must be [A-Za-z0-9_-]: {script!r} {run!r}')
+        if engine not in ('webkit', 'chromium'):
+            raise KitError(f'{where}: engine must be webkit or chromium, not {engine!r}')
+        if not want.isdigit() or int(want) < 1:
+            raise KitError(f'{where}: want must be the owner\'s PASS count (an integer >= 1), not {want!r}')
+        r = dict(script=script, engine=engine, run=run, want=int(want), name=f'{script}-{engine}-{run}', flags=[],
+                 testgate='', limit=600, args=[])
+        for opt in f[4:]:
+            k, _, val = opt.partition('=')
+            if opt in HEADLINE_FLAGS:
+                r['flags'].append(opt)
+            elif k == 'testgate' and re.fullmatch(r'[A-Za-z][A-Za-z0-9]*', val):
+                r['testgate'] = val
+            elif k == 'limit' and val.isdigit() and 60 <= int(val) <= 3600:
+                r['limit'] = int(val)
+            elif k == 'args' and val:
+                r['args'] = val.split(',')
+                bad = [x for x in r['args'] if not _HL_ARG.match(x)]
+                if bad:
+                    raise KitError(f'{where}: args must look like --flag[=value] without spaces or quotes: {bad}')
+            else:
+                raise KitError(f'{where}: unknown option {opt!r} (fg nokeys dedicated testgate=<feature> '
+                               f'limit=<60-3600> args=<a>,<b>)')
+        if r['testgate'] and engine != 'chromium':
+            raise KitError(f'{where}: testgate= is the Chromium engine test gate; {engine} has none')
+        if r['testgate'] and any(x.startswith(('--airc-test=', '--airc-data-dir', '--ephemeral', '--data-dir')) for x in r['args']):
+            raise KitError(f'{where}: testgate= sets --airc-test/--airc-data-dir/--data-dir itself; drop them from args=')
+        if 'nokeys' in r['flags'] and 'fg' not in r['flags']:
+            raise KitError(f'{where}: nokeys only with fg')
+        if r['name'] in seen:
+            raise KitError(f'{where}: {r["name"]} twice (evidence folders would collide)')
+        seen.add(r['name'])
+        rows.append(r)
+    return rows
+
+
+def headline_remote_args(r: dict) -> list[str]:
+    """The headline-remote.sh argument list for one row (all words are pattern-checked, safe for one ssh line)."""
+    return [r['script'], r['engine'], r['run'], str(r['limit']), ','.join(r['flags']) or '-', r['testgate'] or '-', *r['args']]
+
+
+def headline_verdict(r: dict, rc: int, log_text: str | None) -> tuple[bool, str]:
+    """PASS: exit 0, exactly `want` PASS lines, no FAIL / FAIL-ENV / ENGINE-FAIL line."""
+    lines = (log_text or '').splitlines()
+    p = sum(1 for l in lines if l.startswith('PASS '))
+    f = [l for l in lines if re.match(r'^(FAIL|FAIL-ENV|ENGINE-FAIL) ', l)]
+    ok = log_text is not None and rc == 0 and p == r['want'] and not f
+    why = (f'{r["name"]}: rc {rc} PASS {p}/{r["want"]} FAIL {len(f)}' + ('' if log_text is not None else ' (no log.txt)')
+           + f' -> {"PASS" if ok else "FAIL"}')
+    return ok, why
+
+
 def main(argv: list[str]) -> int:
     if len(argv) < 2:
         print(__doc__); return 2
@@ -329,6 +408,10 @@ def main(argv: list[str]) -> int:
                                            until=(m + _dt.timedelta(hours=CLEANUP_HOLD_MAX_H)).strftime('%Y-%m-%dT%H:%M:%SZ')))
             held, why = cleanup_held(text)
             print(why); return 0 if held else 1
+        if cmd == 'headline-runs':
+            p = Path(args[0])
+            rows = headline_runs(p.read_text()) if p.is_file() else []
+            print(len(rows) if '--count' in args[1:] else json.dumps(rows, indent=1)); return 0
         if cmd == 'release-cleanup':
             f = Path(args[0]) / 'hold-cleanup'
             f.unlink(missing_ok=True); print(f'{f}: released'); return 0
