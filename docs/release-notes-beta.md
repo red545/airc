@@ -1,8 +1,8 @@
-# Airc 0.1.90 public beta
+# Airc 0.1.91 public beta
 
 Airc is an Arc-style browser with a native macOS interface on Chromium 160.0.8195.20.
-This update moves Airc's Chromium engine to Chromium 160 (160.0.8195.20) with Google's latest security fixes, and
-makes sure Airc always quits. It includes everything from 0.1.89. The release manifest records the exact build,
+This update lets you translate a page from its right-click menu, on your Mac, fixes Copy Quote Link on Chromium and
+makes switching Spaces faster. It includes everything from 0.1.90. The release manifest records the exact build,
 source and checksums.
 
 - **Mac:** Apple silicon only, macOS 14 or later. Tested on macOS 26.
@@ -10,7 +10,26 @@ source and checksums.
 - **Updates:** Stable checks automatically. Choose Nightly in Settings → General to try newer builds.
   Switching back never downgrades your data.
 
-## New since 0.1.89
+## New since 0.1.90
+
+- **Translate a page.** Right-click a page (or ⌃-click) and choose Translate to English, or your own language. The
+  text changes in place, and Show Original, in the menu or the message that appears, puts it back. Translation runs
+  on your Mac with Apple's Translation: nothing is sent to Google, to Airc or to any other service. Works on both
+  engines, on macOS 15 or later.
+- **Copy Quote Link works again on Chromium.** Since 0.1.90, Copy Quote Link on a Chromium page could copy only the
+  page's address. It copies the link that scrolls to and highlights your selected text again.
+- **Faster Space switching.** Switching Spaces no longer waits on macOS's window server in the middle of the slide,
+  so it stays smooth when your Mac is busy.
+- **Calendar Join opens the right profile.** Join, from the sidebar's meeting prompt, the hover card or ⌃⌘J, opens a
+  meeting from a web calendar in a Space of the profile whose calendar it came from, so you join signed in to the
+  right account. Meetings from your Mac's own calendars join where you are, as before.
+- **Automatic picture in picture closes when you come back.** A video or call that went into picture in picture on
+  its own when you left its tab now closes its floating window when the tab is on screen again: after a tab or Space
+  switch, a window coming back, or a split pane. One you opened by hand stays.
+- **Steadier Command Bar suggestions.** With a long browsing history, the history rows under ⌘T could flash for a
+  moment while you typed, for example after a space. They now stay put and only change when the results do.
+
+## Included from 0.1.90
 
 - **Chromium security update (160.0.8195.20).** Airc's Chromium engine moves from 156.0.8078.149 to Chromium 160
   (160.0.8195.20, Chrome's current Extended Stable), with all of Google's security fixes since. Nothing to do: the
