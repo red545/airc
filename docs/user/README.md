@@ -33,6 +33,8 @@ Esc to collapse it to a small pill.
   details only if you tick them, and you see exactly what's sent first.
 - [Capture](capture.md): ⇧⌘2 copies, saves or shares a picture of part of the page, with no screen-recording
   permission.
+- [Translate a page](translate.md): right-click › Translate to English, on your Mac with Apple's Translation
+  (macOS 15 or later), and Show Original to undo it.
 - [The Library](library.md): Archived Tabs filtered by Space, Little Airc and how they closed; Media from your Captures,
   downloads and the folders you allow; every note in one list.
 - [Favorites: unread dots, sound and icons](favorites-badges.md): the unread dot from a mail or chat site's title

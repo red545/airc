@@ -284,6 +284,7 @@ final class SnapshotRunner {
         case "parityp09b": parityP09bScenario()
         case "onepassword": onePasswordScenario()
         case "paritycontextmenu": parityContextMenuScenario()
+        case "translate": translateScenario()   // page translation: Translate to English / Show Original in the page menu (TranslateCheck.swift)
         case "parityfedcm": parityFedCmScenario()   // FedCM on a fake IdP: no crash; Chromium falls back to the popup (ParityFedCmCheck.swift)
         case "ganalytics": googleAnalyticsScenario()   // Google Analytics' sign-in entry and Tag Assistant, signed out, real network (GoogleAnalyticsCheck.swift)
         case "paritypagebubbles": parityPageBubblesScenario()   // media remoting + WebAuthn ambient bubbles without a toolbar (ParityPageBubblesCheck.swift)

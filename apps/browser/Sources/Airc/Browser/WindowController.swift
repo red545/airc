@@ -2216,7 +2216,10 @@ extension WindowController: EngineTabDelegate {
         pageChanged(tab, persist: false)
         // WebKit reports a provisional URL before its response/cookies arrive. Spend the one final
         // sign-in probe only once that navigation finishes; same-document changes use the URL hook.
-        if !tab.isLoading, let id = tabID(for: tab) { profileSignIn.tabNavigated(id) }
+        if !tab.isLoading, let id = tabID(for: tab) {
+            profileSignIn.tabNavigated(id)
+            if id == shownTabID { PageTranslation.shared.pageDidLoad(tab) }   // translate: the page's language, for its menu
+        }
     }
     func tabDidChangeFavicon(_ tab: EngineTab) {
         SiteIcons.shared.remember(tab.favicon, page: tab.url)   // the Command Bar's rows for this site (cmdtrust)

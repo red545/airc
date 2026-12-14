@@ -5,6 +5,7 @@ import AppKit
 extension WindowController {
     func tab(_ tab: EngineTab, pageMenu context: [String: Any]) -> [[String: String]] {
         QuoteLinkMenu.items(context) + SelectionSearchMenu.items(context, search: selectionSearch(for: tab)) +
+        PageTranslation.shared.menuItems(for: tab, context: context) +
         [ ["id": "capture", "title": "Capture"],
           ["id": "capture.full", "title": "Capture Full Page"],
           ["id": "capture.portrait", "title": "Capture in Portrait Mode"] ]
@@ -25,6 +26,8 @@ extension WindowController {
             case "capture": self.startCapture()
             case "capture.full": self.startCapture(fullPage: true)
             case "capture.portrait": self.startCapture(portrait: true)
+            case PageTranslation.translateID: PageTranslation.shared.translate(tab, host: self)
+            case PageTranslation.showOriginalID: PageTranslation.shared.showOriginal(tab)
             default: break
             }
         }

@@ -25,7 +25,7 @@ final class PageMenuWebView: WKWebView {
         insertLinkSpaces(in: menu, tab: tab)
         // WebKit's menu on selected text has its Copy (C06's Copy Quote Link goes right after it, as in Chromium's).
         let copy = menu.items.firstIndex { $0.identifier == Self.copyItem }
-        var items = tab.delegate?.tab(tab, pageMenu: copy == nil ? [:] : ["hasSelection": true]) ?? []
+        var items = tab.delegate?.tab(tab, pageMenu: Self.menuContext(menu, hasSelection: copy != nil)) ?? []
         if let copy, let quote = items.firstIndex(where: { $0["id"] == QuoteLinkMenu.id }), let title = items[quote]["title"] {
             menu.insertItem(PageCaptureMenuItem(title: title, id: QuoteLinkMenu.id, tab: tab), at: copy + 1)
             items.remove(at: quote)
@@ -40,6 +40,18 @@ final class PageMenuWebView: WKWebView {
 }
 
 extension PageMenuWebView {
+    /// What the menu is for, in the keys Chromium's context uses: `hasSelection`, and `linkURL`/`mediaType` placeholders
+    /// when WebKit's menu has link or image/media items (translate: "Translate to …" is for the page itself).
+    static func menuContext(_ menu: NSMenu, hasSelection: Bool) -> [String: Any] {
+        var context: [String: Any] = hasSelection ? ["hasSelection": true] : [:]
+        let ids = menu.items.compactMap { $0.identifier?.rawValue }
+        if ids.contains(where: { id in openLinkItems.contains { $0.rawValue == id } }) { context["linkURL"] = "link" }
+        if ids.contains(where: { $0.hasPrefix("WKMenuItemIdentifier") && ($0.contains("Image") || $0.contains("Media")) }) {
+            context["mediaType"] = 1
+        }
+        return context
+    }
+
     /// WebKit's link items: a menu with one of them is a link's menu.
     static let openLinkItems = ["WKMenuItemIdentifierOpenLinkInNewWindow", "WKMenuItemIdentifierCopyLink"].map { NSUserInterfaceItemIdentifier(rawValue: $0) }
     static let linkSpacesItem = NSUserInterfaceItemIdentifier("AircOpenLinkInSpace")
