@@ -49,6 +49,13 @@ extension SnapshotRunner {
         }
     }
 
+    /// An application-defined event (no window) through the queue: one event-loop turn, so AppKit drains the pool it keeps
+    /// per event, as any input of the person's does.
+    static func windowLeakPostEventTurn() {
+        if let e = NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                                      context: nil, subtype: 0, data1: 0, data2: 0) { NSApp.postEvent(e, atStart: false) }
+    }
+
     /// Our helper processes (Chromium's renderers, GPU, utility; WebKit's run under launchd, so none there).
     private static func windowLeakChildren() -> Int {
         var children = [pid_t](repeating: 0, count: 512)
@@ -211,9 +218,17 @@ extension SnapshotRunner {
         }
         for i in 1...cycles { cycle(i) }
         // An engine tears its pages down asynchronously: give the closed windows' objects a moment to go.
+        // fsreenter (Chromium 160): a closed window's last reference can be autoreleased into the event loop's pool, which
+        // AppKit drains only when it dispatches an event. A person's input does that at once; a background run on buildmac
+        // has none, so when the teardown ended after the one pointer event, the window lived until the next window's
+        // events (1 of 20, in 2 of 4 M160 tails). So an application-defined event (no window, no input) goes through the
+        // queue every 0.5 s of the wait. AIRC_WINDOWLEAK_NOTURNS=1 leaves them out (the A/B).
+        let eventTurns = env["AIRC_WINDOWLEAK_NOTURNS"] != "1"
         step { [self] done in
             pointerEvent()
-            waitUntil({ kinds.allSatisfy { alive($0).isEmpty } }, timeout: 12, then: done)
+            let turns = Timer(timeInterval: 0.5, repeats: true) { _ in MainActor.assumeIsolated { if eventTurns { Self.windowLeakPostEventTurn() } } }
+            RunLoop.main.add(turns, forMode: .common)
+            waitUntil({ kinds.allSatisfy { alive($0).isEmpty } }, timeout: 12) { turns.invalidate(); done() }
         }
         run { [self] in
             memory.append(sample())
@@ -298,7 +313,9 @@ extension SnapshotRunner {
             waitUntil({ b.engineTab(for: id)?.isLoading == false }, timeout: 10) { [self] in
                 b.window.performClose(nil)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { pointerEvent() }
-                waitUntil({ kinds.allSatisfy { alive($0).isEmpty } }, timeout: 8, then: done)
+                let turns = Timer(timeInterval: 0.5, repeats: true) { _ in MainActor.assumeIsolated { if eventTurns { Self.windowLeakPostEventTurn() } } }
+                RunLoop.main.add(turns, forMode: .common)
+                waitUntil({ kinds.allSatisfy { alive($0).isEmpty } }, timeout: 8) { turns.invalidate(); done() }
             }
         }
         // The assertions below count these; the diagnostics after them may free survivors.

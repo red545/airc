@@ -39,6 +39,8 @@ extension SnapshotRunner {
     func fullscreenExitCheck() {
         // Real input only (the UI driver): how a person leaves; no owner-idle guard, the driver's own input is HID.
         if ProcessInfo.processInfo.environment["AIRC_FULLSCREEN_CASE"] == "real" { return fullscreenExitRealCase() }
+        // fsreenter: real clicks and ⌃Tab, Chromium HTML5 full screen again after a tab switch (FullscreenReenterRealCheck).
+        if ProcessInfo.processInfo.environment["AIRC_FULLSCREEN_CASE"] == "switch-real" { return fullscreenReenterRealCase() }
         let activate = ProcessInfo.processInfo.environment["AIRC_FULLSCREEN_ACTIVATE"] == "1"
         if activate {
             // Explicit opt-in for the overnight investigator, never the ship suite or owner's bundle.
@@ -914,9 +916,22 @@ extension SnapshotRunner {
                             }
                         }
                     } else {
-                        evaluate("(async()=>{await video.play();await \(target).requestFullscreen();return document.fullscreenElement===\(target)})()") { ok in
-                            entered = ok
-                            self.check(ok, "\(name): entered")
+                        // fsreenter: why a request was refused, and whether the page's view had the focus Chromium 160
+                        // requires (SuppressFullscreenFromUnfocusedView: first responder of the key window).
+                        let focus: String = {
+                            guard let v = page?.view, let w = v.window else { return "page view has no window" }
+                            let r = w.firstResponder as? NSView
+                            return "page view focused \(r.map { $0 === v || $0.isDescendant(of: v) } ?? false), window key \(w.isKeyWindow)"
+                        }()
+                        let js = "(async()=>{try{await video.play();await \(target).requestFullscreen()}catch(e){return 'refused: '+e.message"
+                            + "+' (document.hasFocus '+document.hasFocus()+', '+document.visibilityState+')'}"
+                            + "return document.fullscreenElement===\(target)?'in':'another element'})()"
+                        guard let p = page else { entered = false; check(false, "\(name): entered (no page)"); return done() }
+                        engine.devToolsCall("Runtime.evaluate", params: ["expression": js, "userGesture": true, "awaitPromise": true,
+                                                                         "returnByValue": true], in: p) { reply, _ in
+                            let v = (reply?["result"] as? [String: Any])?["value"] as? String ?? "no answer"
+                            entered = v == "in"
+                            self.check(entered, "\(name): entered" + (entered ? "" : " (\(v); \(focus))"))
                             done()
                         }
                     }
@@ -1008,7 +1023,10 @@ extension SnapshotRunner {
                         evaluate(leave) { _ in
                             if switched {
                                 self.c.switchToSpace(originalSpace, animated: false)
-                                self.c.show(originalTab, focus: false)
+                                // A person comes back with a sidebar click or ⌃Tab, which focus the page (show's default).
+                                // Chromium 160 refuses full screen from an unfocused page view, so the next case's request
+                                // needs it (fsreenter). WebKit's return is asserted as it was.
+                                self.c.show(originalTab, focus: !webKitPage)
                             }
                             guard mode == "pip" else {
                                 let settle = {

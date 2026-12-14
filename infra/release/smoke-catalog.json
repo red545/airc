@@ -2075,6 +2075,26 @@
    ]
   },
   {
+   "id": "fullscreen-exit-fxswitchreal",
+   "kind": "agents",
+   "script": "fullscreen-exit",
+   "mode": "real",
+   "tag": "-fxswitchreal",
+   "env": [
+    "AIRC_FULLSCREEN_CASE=switch-real"
+   ],
+   "engines": {
+    "chromium": 14
+   },
+   "limit": 300,
+   "seconds": {
+    "chromium": 30
+   },
+   "paths": [
+    "S/Browser/FullScreen.swift"
+   ]
+  },
+  {
    "id": "fullscreen-exit-fxpip",
    "kind": "agents",
    "script": "fullscreen-exit",
