@@ -1,15 +1,27 @@
-# Airc 0.1.89 public beta
+# Airc 0.1.90 public beta
 
-Airc is an Arc-style browser with a native macOS interface on Chromium 156.0.8078.149.
-This update brings Chromium 156.0.8078.149 with Google's latest security fixes. It includes everything from 0.1.88.
-The release manifest records the exact build, source and checksums.
+Airc is an Arc-style browser with a native macOS interface on Chromium 160.0.8195.20.
+This update moves Airc's Chromium engine to Chromium 160 (160.0.8195.20) with Google's latest security fixes, and
+makes sure Airc always quits. It includes everything from 0.1.89. The release manifest records the exact build,
+source and checksums.
 
 - **Mac:** Apple silicon only, macOS 14 or later. Tested on macOS 26.
 - **Installing:** open the signed, notarized DMG and drag Airc to Applications.
 - **Updates:** Stable checks automatically. Choose Nightly in Settings → General to try newer builds.
   Switching back never downgrades your data.
 
-## New since 0.1.88
+## New since 0.1.89
+
+- **Chromium security update (160.0.8195.20).** Airc's Chromium engine moves from 156.0.8078.149 to Chromium 160
+  (160.0.8195.20, Chrome's current Extended Stable), with all of Google's security fixes since. Nothing to do: the
+  update installs it, and your profiles, passwords and sign-ins carry over.
+- **Quit no longer hangs.** With the pointer resting on a window's green button, macOS opens its tile menu, and a
+  quit asked for meanwhile (from the Dock, at logout or when an update restarts Airc) could wait on that menu
+  forever. Airc now closes the menu and quits.
+- **Known issue: slightly slower switching to loaded tabs.** With the new Chromium engine, switching to a tab that is
+  already loaded can take a little longer than in 0.1.89. We're investigating a fix.
+
+## Included from 0.1.89
 
 - **Chromium security update (156.0.8078.149).** Airc's Chromium engine moves from 156.0.8078.129 to 156.0.8078.149,
   Chrome's Extended Stable security update of 8 December 2026. Nothing to do: the update installs it.
@@ -1274,3 +1286,5 @@ Source: `573565541a67bbacec5f315242af41f9429d88de`. Build: `202612080415`. Chann
 Source: `f9f24253caa82248e3d33b21c995266ee026345f`. Build: `202612081653`. Channel: stable. Engine: official.
 
 Source: `a3351820ef1974b0a8208cc5844cd0ad6621d777`. Build: `202612090235`. Channel: stable. Engine: official.
+
+Source: `cf2771d02e297daccee2ffa9fef8f4573a17dabd`. Build: `202612132248`. Channel: stable. Engine: release (non-official, AIRC_ENGINE_OUT=release).
