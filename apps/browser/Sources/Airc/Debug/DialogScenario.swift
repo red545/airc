@@ -30,8 +30,11 @@ extension SnapshotRunner {
 
         step { [self] done in
             func webauthn(_ transports: String) -> String {
-                "<title>webauthn</title><p>Passkey request</p><script>window.__aircStartDialogPasskey=function(){navigator.credentials.get({publicKey:{challenge:new Uint8Array(32).fill(7),"
-                + "rpId:'localhost',timeout:60000,allowCredentials:[{type:'public-key',id:new Uint8Array(32).fill(9),transports:\(transports)}]}})"
+                // ?discoverable: an empty allow list (the isolated arms; see the loop below).
+                "<title>webauthn</title><p>Passkey request</p><script>window.__aircStartDialogPasskey=function(){"
+                + "var allow=new URLSearchParams(location.search).has('discoverable')?[]:[{type:'public-key',id:new Uint8Array(32).fill(9),transports:\(transports)}];"
+                + "navigator.credentials.get({publicKey:{challenge:new Uint8Array(32).fill(7),"
+                + "rpId:'localhost',timeout:60000,allowCredentials:allow}})"
                 + ".then(function(){document.title='resolved'},function(e){document.title='rejected '+e.name});};"
                 + "if(!new URLSearchParams(location.search).has('defer'))window.__aircStartDialogPasskey();</script>"
             }
@@ -146,8 +149,15 @@ extension SnapshotRunner {
         if !hybrid {
             run { [self] in skip("dialogs: passkey (platform + hybrid): asks for Bluetooth with a system prompt; AIRC_DIALOGS_HYBRID=1 runs it") }
         }
+        // Isolated arms (AIRC_CREDENTIAL_PROFILE) hold their synthetic passkey on a virtual "internal" authenticator.
+        // An allow list naming it makes Chromium skip its own sheet and hand the request straight to the platform
+        // authenticator (StartPlatformAuthenticatorFlow: Airc's engine always verifies profile passkeys, patch 035),
+        // which for a real Airc profile passkey shows the macOS Touch ID or password prompt, but for the virtual one
+        // shows nothing and waits for a presence it never gets: no window, no Cancel, the request pending
+        // (chromium160's dialogs-p1/p2 reds, both engines). With an empty allow list Chromium shows the account it
+        // found in its own window first (kSelectPriorityMechanism), which is the sheet this check is about.
         for (path, name) in [("/platform", "passkey (platform)"), ("/hybrid", "passkey (platform + hybrid)")] where path != "/hybrid" || hybrid {
-            openPage(path + (isolated ? "?defer=1" : ""))
+            openPage(path + (isolated ? "?defer=1&discoverable=1" : ""))
             if isolated {
                 step { [self] done in
                     waitUntil({ page()?.title == "webauthn" && page()?.isLoading == false }, timeout: 15) {
