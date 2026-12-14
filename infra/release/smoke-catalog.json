@@ -96,6 +96,29 @@
    ]
   },
   {
+   "id": "quitcancel-dgate",
+   "kind": "nf",
+   "script": "quitcancel",
+   "mode": "dgate",
+   "engines": {
+    "chromium": 15,
+    "webkit": 4
+   },
+   "limit": 240,
+   "seconds": {
+    "chromium": 100,
+    "webkit": 60
+   },
+   "tier": "core",
+   "paths": [
+    "S/Browser/MultiWindow.swift",
+    "S/App/AppDelegate.swift",
+    "S/App/QuitMenuGuard.swift",
+    "S/App/LaunchFix2.swift"
+   ],
+   "note": "checkgaps (axquit 60352832; lead 2026-12-14T10:56Z: core, a quit crash is critical-class): ⌘Q with a synthetic page that asks \"Leave site?\", Cancel, then Airc stays usable (window, tabs, both profiles' pages, profile keeper back) and a second quit ends through exit() (an abort or hang leaves the last PASS line out). The deferred profile keeper firing while a quit is in progress must make no window. 60352832 reverted: C 13/2 and 13/4 (keeper made during the quit). WebKit: Airc's WebKit build doesn't ask on quit; its arm proves a quit with a beforeunload page ends normally. C 15/0 x2, W 4/0 on M160."
+  },
+  {
    "id": "sidebarpolish-bg",
    "kind": "nf",
    "script": "sidebarpolish",
@@ -2324,6 +2347,25 @@
     "K/Calendar/*"
    ],
    "note": "fbdec9 44c6afd0: calendar Join (prompt, card, ctrl-cmd-J) opens a web-calendar meeting in a Space of that calendar's profile. AIRC_CALJOIN_PROFILE=0 = before (3 FAIL each). C 8/0, W 8/0."
+  },
+  {
+   "id": "littlepipreturn-bg",
+   "kind": "nf",
+   "script": "littlepipreturn",
+   "mode": "bg",
+   "engines": {
+    "chromium": 15
+   },
+   "limit": 300,
+   "seconds": {
+    "chromium": 90
+   },
+   "paths": [
+    "S/PictureInPicture/*",
+    "S/Browser/LittleArc*.swift",
+    "S/Engine/WebKitMediaControls.swift"
+   ],
+   "note": "checkgaps: an automatic picture in picture opened from a Little Airc window closes when that window is back on screen (minimized, Airc hidden, window ordered out, a Safari-engine page minimized); one opened by hand stays. Chromium build only (the WebKit build has no automatic PiP: SKIP). AIRC_PIP_RETURN_CLOSE=0: C 11/4 (the four return lines). C 15/0 on M160."
   },
   {
    "id": "hoverscroll-real",

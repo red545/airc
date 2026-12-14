@@ -183,6 +183,8 @@ final class SnapshotRunner {
         case "pipcontrols", "pipcontrols-media2": pipControlsScenario()
         case "pipautoclose": pipAutoCloseScenario()
         case "caljoinprofile": calendarJoinProfileScenario()
+        case "littlepipreturn": littlePiPReturnScenario()   // checkgaps: automatic PiP from Little Airc closes on return (LittlePiPReturnCheck)
+        case "quitcancel": quitCancelScenario()   // checkgaps: a quit cancelled at "Leave site?" leaves Airc usable; the next quit ends (QuitCancelCheck)
         #if canImport(AircCore)
         case "parityp16b-capture": parityP16bCaptureScenario()
         #endif
