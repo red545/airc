@@ -36,6 +36,8 @@
   "scripts/marketing-shots.sh",
   "S/Debug/Marketing*",
   "S/Debug/Social*",
+  "S/Debug/PerfScenario.swift",
+  "S/Debug/WindowServerPing.swift",
   "LICENSE",
   "NOTICE",
   ".gitignore"

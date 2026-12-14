@@ -70,6 +70,7 @@ enum SystemPictureInPicture {
 
     static func changed(_ page: WebKitTab, open now: Bool) {
         if now { open.add(page) } else { open.remove(page) }
+        AutoPiPReturn.changed(page, open: now)
         // The tray's menu offers Hide while it's open.
         if let id = MediaLibrary.shared.tabID(for: page) { MediaLibrary.shared.media?.pageChanged(id) }
         if !now { closeFinished() }

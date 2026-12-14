@@ -307,6 +307,8 @@ final class CommandBarView: NSView, NSTextFieldDelegate {
     private var promptShownFor: String?
     /// The last history matches (searched off the main thread, H5) and the query they were for.
     private var historyHits: [HistoryMatch] = []
+    /// fbdec9: the last full-index answer and the text it was for (requestHistory).
+    private var lastFullHistory: (q: String, hits: [HistoryMatch])?
     private var removedHistory = Set<String>()
     #if AIRC_TESTING
     /// Debug hook: history matches were applied to the rows (`--script cbperf`).
@@ -406,6 +408,7 @@ final class CommandBarView: NSView, NSTextFieldDelegate {
         suggestionQuery = ""
         promptShownFor = nil
         historyHits = []
+        lastFullHistory = nil
         removedHistory = []
         deletingEdit = false
         siteCandidate = nil
@@ -1371,9 +1374,10 @@ final class CommandBarView: NSView, NSTextFieldDelegate {
         // history queue. The full index still refines later through identity-preserving replacement.
         if Self.localHistoryEnabled, !isActionsMode, !q.trimmingCharacters(in: .whitespaces).isEmpty,
            let source = c.commandBarHistory {
-            historyHits = Perf.time("cb.local") {
+            let hot = Perf.time("cb.local") {
                 source.store.localMatches(q, profileID: source.profileID).filter { !removedHistory.contains($0.entry.url) }
             }
+            historyHits = carriedHistory(q, hot: hot) ?? hot
         } else {
             historyHits = historyHits.filter { h in
                 CommandSearch.score(q, in: h.entry.title) != nil || CommandSearch.score(q, in: URLRules.displayURL(h.entry.url)) != nil
@@ -1485,6 +1489,32 @@ final class CommandBarView: NSView, NSTextFieldDelegate {
         #endif
     }()
 
+    /// fbdec9 (owner feedback, 9 Dec: "⌘T search still flickers"): the hot tier searches a bounded part of history, so
+    /// with a well-used history its best rows can differ from the full index's. Every key showed the hot tier's rows,
+    /// then the full answer's 30–60 ms later; a key that doesn't change what matches (a space after a word) went full →
+    /// hot → full again: the rows flashed. Typing on (the text extends the last fully searched text), the full answer's
+    /// rows that still match stay, in their order, and the hot tier only fills the free places; the next full answer
+    /// replaces them in place. nil: use the hot tier as before (deleting, or nothing searched yet).
+    /// `AIRC_CB_HISTORY_CARRY=0` (test builds): the hot tier alone, as before.
+    private func carriedHistory(_ q: String, hot: [HistoryMatch]) -> [HistoryMatch]? {
+        guard Self.historyCarry, let last = lastFullHistory, !last.hits.isEmpty,
+              q.lowercased().hasPrefix(last.q.lowercased()) else { return nil }
+        var kept = last.hits.filter { h in
+            !removedHistory.contains(h.entry.url)
+                && (CommandSearch.score(q, in: h.entry.title) != nil || CommandSearch.score(q, in: URLRules.displayURL(h.entry.url)) != nil)
+        }
+        for h in hot where kept.count < 8 && !kept.contains(where: { $0.entry.url == h.entry.url }) { kept.append(h) }
+        return kept
+    }
+
+    static let historyCarry: Bool = {
+        #if AIRC_TESTING
+        return ProcessInfo.processInfo.environment["AIRC_CB_HISTORY_CARRY"] != "0"
+        #else
+        return true
+        #endif
+    }()
+
     private func requestHistory(for q: String) {
         guard let source = host?.commandBarHistory, !isActionsMode,
               !q.trimmingCharacters(in: .whitespaces).isEmpty else { historyHits = []; return }
@@ -1496,6 +1526,7 @@ final class CommandBarView: NSView, NSTextFieldDelegate {
                 // (and a misleading second "applied" timestamp) when refinement changes nothing.
                 guard !Self.localHistoryEnabled || hits != self.historyHits else { return }
                 self.historyHits = hits
+                self.lastFullHistory = (q, hits)
                 self.replaceAsyncResults(self.composedResults(q, history: hits, suggestions: self.suggestions))
                 #if AIRC_TESTING
                 self.onHistoryApplied?(hits.count)

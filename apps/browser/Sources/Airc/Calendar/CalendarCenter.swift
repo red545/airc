@@ -540,11 +540,27 @@ final class CalendarCenter: ObservableObject {
         if let page = c.engineTab(for: t.id) { c.engineWindow.load(url, in: page) }
     }
 
+    /// Join opens a web calendar's meeting in that calendar's profile (fbdec9). AIRC_CALJOIN_PROFILE=0 (test builds):
+    /// in the given Space, as before.
+    static var joinsInCalendarProfile: Bool {
+        #if AIRC_TESTING
+        if ProcessInfo.processInfo.environment["AIRC_CALJOIN_PROFILE"] == "0" { return false }
+        #endif
+        return true
+    }
+
     /// Opens the meeting's link in Airc, in `spaceID` (the Space whose Calendar Favorite was used) or the current Space.
     /// A tab of that Space already on the link is shown instead of a second one.
     func join(_ e: CalendarEvent, spaceID: String?, controller c: WindowController) {
         guard let link = e.link?.url else { return }
-        let space = spaceID.flatMap { c.store.space($0) }?.id ?? c.currentSpaceID
+        var space = spaceID.flatMap { c.store.space($0) }?.id ?? c.currentSpaceID
+        // fbdec9: every Space with a Calendar Favorite shows the next meeting of all the web calendars, so the prompt,
+        // the card or ⌃⌘J can be in another profile's Space: the call opens in its own calendar's profile (signed in to
+        // that account), in this window's Space of it if there is one. The Mac's calendars belong to no profile.
+        if let owner = e.profileID, Self.joinsInCalendarProfile, c.store.profile(ofSpace: space).id != owner,
+           let s = c.windowSpaces.first(where: { $0.profileID == owner }) ?? c.store.orderedSpaces.first(where: { $0.profileID == owner }) {
+            space = s.id
+        }
         Telemetry.shared.record(.featureUsed(.calendarJoin))
         CalendarCard.shared.hide()
         if let open = c.store.todayRows(ofSpace: space).compactMap(\.liveTab).first(where: { $0.url == link.absoluteString }) {

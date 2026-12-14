@@ -73,6 +73,7 @@ final class PreviewCalendarAccounts: CalendarAccountEvents {
             return events.filter { $0.end > from && $0.start < to }.map { e in
                 var e = e
                 e.id = "\(a.service.rawValue)/\(a.key)/\(e.id)"
+                e.profileID = a.profileID   // Join opens in this account's profile (fbdec9)
                 return e
             }
         }

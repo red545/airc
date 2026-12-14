@@ -145,6 +145,7 @@ extension WindowController {
     /// The end of refreshChrome(): what's on screen (the tray leaves it out; a call leaving the screen opens its call
     /// window) and the theme.
     func mediaLibraryChromeChanged() {
+        AutoPiPReturn.schedule()   // any window: a page with an automatic picture in picture may be on screen again
         let lib = MediaLibrary.shared
         guard lib.controller === self else { return }
         sidebar.tray.setTheme(currentPalette.resolved)

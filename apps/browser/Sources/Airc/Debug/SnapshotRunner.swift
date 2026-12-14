@@ -181,6 +181,8 @@ final class SnapshotRunner {
         case "settingsux": settingsUXScenario()   // Settings layout never moves between panes; Settings search (SettingsUXCheck.swift)
         case "medialib", "medialib-downloads", "medialib-media", "medialib-call", "medialib-noise": mediaLibScenario()
         case "pipcontrols", "pipcontrols-media2": pipControlsScenario()
+        case "pipautoclose": pipAutoCloseScenario()
+        case "caljoinprofile": calendarJoinProfileScenario()
         #if canImport(AircCore)
         case "parityp16b-capture": parityP16bCaptureScenario()
         #endif
@@ -197,6 +199,7 @@ final class SnapshotRunner {
         case "cbearly": commandBarEarlyCheck()   // launchfix2: ⌘T and a key right after the first idle, no spelling panel (CommandBarEarlyCheck)
         case "importsuggest": importedSuggestCheck()   // imported engines' own suggestion endpoints; ChatGPT command off the first key (ImportedSuggestCheck)
         case "askai": askAICommandBarCheck()   // Ask Claude/ChatGPT row for a prompt, ↓↓ + Return, Off (AskAICommandBarCheck)
+        case "cbframes": commandBarFramesCheck()   // fbdec9: the rows never flash while typing (CommandBarFramesCheck)
         case "cbflicker": commandBarFlickerCheck()   // suggestion rows never drop out while typing (CommandBarFlickerCheck)
         case "cmdtrust": cmdTrustScenario()   // Command Bar icons, the official-sites mark, row kinds (CmdTrustCheck)
         case "parityp09": parityP09Scenario()   // P09: pinned extensions in the toolbar, their popups

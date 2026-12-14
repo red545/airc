@@ -157,11 +157,15 @@ final class CallWindowController: NSObject {
             // Native auto-PiP has additional eligibility gates. A registered site
             // handler still deserves an explicit Media Session request before we
             // move its entire call page into the fallback panel.
+            // It's automatic: it closes when the tab is on screen again (AutoPiPReturn; Chromium's helper doesn't
+            // know an entry it didn't make).
             if waits && !triedSite, let page = self.controller?.engineTab(for: id),
-               let media = self.controller?.app?.engine as? EngineMedia,
-               media.performMediaAction("enterpictureinpicture", value: 0, in: page) {
-                self.consider(id, why, triedSite: true)
-                return
+               let media = self.controller?.app?.engine as? EngineMedia {
+                AutoPiPReturn.automaticRequest(page)
+                if media.performMediaAction("enterpictureinpicture", value: 0, in: page) {
+                    self.consider(id, why, triedSite: true)
+                    return
+                }
             }
             self.open(id, why)
         }

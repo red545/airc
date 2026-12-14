@@ -107,6 +107,8 @@ final class WindowController: NSObject, NSWindowDelegate {
     var spareCommandBar: CommandBarView?
     /// New Space shows its page before AppKit relays the hidden title into titlebar layout.
     var defersNewSpaceTitle = false
+    /// spaceslow: an animated Space switch retitles the hidden window once the slide has settled (`retitleAfterMotion`).
+    var defersMotionTitle = false
     var newSpacePanel: NewSpacePanelHost?
     /// Coalesces the New Space card's spare-page prerenders.
     var prerenderToken = 0
@@ -901,9 +903,46 @@ final class WindowController: NSObject, NSWindowDelegate {
         library?.setTheme(pal.resolved)
         mediaLibraryChromeChanged()
         sidebar.agents.chromeChanged()   // the Agents folder's profile and theme; Watch closes when another tab shows
-        if !defersNewSpaceTitle { updateWindowTitle() }
+        if !defersNewSpaceTitle && !defersMotionTitle { Perf.time("chrome.title") { updateWindowTitle() } }
         pageToolbar?.refresh()
         noteChromeChanged()
+    }
+
+    /// spaceslow: the hidden window title, set once an animated Space switch has settled. On macOS 26 `NSWindow.title`
+    /// goes through WindowManagement, which takes a fence from the window server (a synchronous round trip) and ties it
+    /// to the turn's Core Animation commit, so that commit waits for the window server too. Set inside a switch, the
+    /// switch's own frame waited twice: 1–2 ms on a quiet window server, 30–180 ms on one that stalls (probe
+    /// c-fgprobe-1: 235 of 249 main-thread samples of a 184 ms switch in `_WMWindow setTitle:` → `_CASCreateFencePort`,
+    /// then the fenced commit). The title is only menu, Mission Control and accessibility metadata, so it follows
+    /// once nothing moves (≤ 2 s), reading the state then: a quick second switch never leaves a stale title.
+    func retitleAfterMotion(tries: Int = 0) {
+        guard tries > 0 || !retitleScheduled else { return }
+        retitleScheduled = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+            guard let self else { return }
+            if self.isBusyForIdleWork, tries < 40 { return self.retitleAfterMotion(tries: tries + 1) }
+            self.retitleScheduled = false
+            self.defersMotionTitle = false
+            Perf.time("chrome.title") { self.updateWindowTitle() }
+        }
+    }
+    private var retitleScheduled = false
+
+    /// Test builds set the title inside the switch, as before spaceslow (`AIRC_SPACE_SWITCH_TITLE_BASELINE=1`), to
+    /// compare in one binary.
+    static let defersSwitchTitle: Bool = {
+        #if AIRC_TESTING
+        return ProcessInfo.processInfo.environment["AIRC_SPACE_SWITCH_TITLE_BASELINE"] != "1"
+        #else
+        return true
+        #endif
+    }()
+
+    /// The window title is about to be set by a moving Space switch: it waits for the slide (`retitleAfterMotion`).
+    private func deferTitleForMotion() {
+        guard Self.defersSwitchTitle else { return }
+        defersMotionTitle = true
+        retitleAfterMotion()
     }
 
     /// TH-3: the sidebar takes its Space's light or dark, so what AppKit draws there (pop-up buttons, scrollers,
@@ -1781,6 +1820,7 @@ final class WindowController: NSObject, NSWindowDelegate {
         let fromSpace = store.space(currentSpaceID)
         quiet += 1
         defer { quiet -= 1 }
+        if animated { deferTitleForMotion() }
         folderPreview.hide()
         Perf.time("applySpace") { applySpace(spaceID, refreshesChrome: false) }
         closeCommandBar()
@@ -1870,6 +1910,7 @@ final class WindowController: NSObject, NSWindowDelegate {
     func pagerWillSettle(on page: Int) {
         let spaces = windowSpaces
         guard spaces.indices.contains(page), spaces[page].id != currentSpaceID else { return }
+        deferTitleForMotion()
         applySpace(spaces[page].id)
         if let t = preferredTab(forSpace: spaces[page].id) { show(t, focus: false, takeOver: false) } else { showEmpty() }
     }

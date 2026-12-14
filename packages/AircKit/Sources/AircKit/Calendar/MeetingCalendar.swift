@@ -19,6 +19,9 @@ public struct CalendarEvent: Sendable, Equatable, Identifiable {
     public var kind: Kind
     /// The event's own page in its web calendar, when the source knows it (calprev: a calendar card's row opens it).
     public var url: URL?
+    /// The Airc profile whose calendar gave it (a web calendar Favorite's account): Join opens the call signed in to that
+    /// account, in a Space of this profile. nil for the Mac's calendars (EventKit), which belong to no profile.
+    public var profileID: String?
 
     /// The person's answer to an invitation. `none`: not an invitation (their own event, or the source doesn't say).
     public enum Response: String, Sendable, Equatable {

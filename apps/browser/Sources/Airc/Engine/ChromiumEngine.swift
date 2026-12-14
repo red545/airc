@@ -120,6 +120,7 @@ final class ChromiumEngine: BrowserEngine {
     }
     func enterPictureInPictureForHost(_ tab: EngineTab, completion: @escaping (String, Bool) -> Void) {
         guard let tab = tab as? ChromiumTab else { completion("none", false); return }
+        AutoPiPReturn.explicitRequest(tab)   // a host entry stays when its page comes back (fbdec9)
         tab.core.enterPictureInPicture(forHost: completion)
     }
     var autofillSuggestionsDidChange: ((EngineTab, [[String: String]]) -> Void)?
@@ -919,6 +920,7 @@ final class ChromiumTab: NSObject, EngineTab, AircTabDelegate {
         owner?.engine.autofillSuggestionsDidChange?(self, items)
     }
     func tab(_ tab: AircTab, didChangePictureInPicture state: [String: Any]) {
+        AutoPiPReturn.changed(self, open: (state["active"] as? Bool) ?? false)
         owner?.engine.pictureInPictureDidChange?(self, state)
     }
     func tab(_ tab: AircTab, requestsActivation reason: String) {

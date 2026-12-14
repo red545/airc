@@ -271,6 +271,9 @@ final class PerfRun {
         // spaceswitch: `AIRC_FRAMES_PROBE=1` samples the main thread through the Space and tab switches below (run.py
         // --probe symbolicates it); diagnostic only, the sampling slows the main thread.
         if FrameProbe.enabled { r.run { MainThreadSampler.shared.start() } }
+        // spaceslow: the window-server control thread through the switches (AIRC_PERF_WSPING=1).
+        if WindowServerPing.enabled { r.run { [self] in WindowServerPing.shared.start(windowNumber: c.window.windowNumber) }; r.wait(0.3) }
+        controlLines.removeAll(); switchCPU.removeAll(); switchStall.removeAll()
         // Space switches between neighbours, as a footer click or ⌃-number does (animated).
         var spaceFrames: [Double] = []
         var spaceIdle: [Double] = []
@@ -296,6 +299,15 @@ final class PerfRun {
             timings["space_frame_source"] = spaceSource
             timings["space_frame_idle_ms"] = median(spaceIdle)
             timings["space_frame_sections"] = sectionLines
+            // spaceslow: per switch, the main thread's CPU time (work / to the presented frame) and the window-server
+            // control (how long an off-main query of ours went unanswered in the same span).
+            timings["space_frame_cpu_ms"] = switchCPU
+            timings["space_frame_control"] = controlLines
+            if WindowServerPing.enabled {
+                timings["space_frame_ws_stall_ms"] = switchStall
+                timings["space_frame_wsping"] = WindowServerPing.shared.summary()
+                WindowServerPing.shared.stop()
+            }
             timings["dropped_frames"] = clock.running ? clock.dropped(from: switchStart, to: CACurrentMediaTime()) : NSNull()
         }
         // A loaded tab: switch between two loaded tabs of the first Space.
@@ -514,6 +526,10 @@ final class PerfRun {
     /// Runs `work` and reports the time to the frame that presents it, or to the commit when there are no frames.
     /// Perf sections of each probed switch (`AIRC_PERF_SECTIONS=1` or the probe), one line per sample.
     private var sectionLines: [String] = []
+    /// spaceslow: per Space switch, CPU and window-server control lines.
+    private var controlLines: [String] = []
+    private var switchCPU: [Double] = []
+    private var switchStall: [Double] = []
     private static let sections = ProcessInfo.processInfo.environment["AIRC_PERF_SECTIONS"] == "1" || FrameProbe.enabled
 
     /// `frame`, plus (when asked) the switch's Perf sections and the probe's marks for its run-loop turn.
@@ -521,8 +537,21 @@ final class PerfRun {
         if Self.sections { Perf.enabled = true; Perf.reset() }
         var marks: [String: Double] = [:]
         let t0 = CACurrentMediaTime()
+        let cpu0 = MainThreadCPU.now()
+        var cpuWork = 0.0
         if FrameProbe.enabled { FrameProbe.begin(label, tag: tag) }
-        frame({ work(); if FrameProbe.enabled { FrameProbe.markTurn { marks = $0 } } }) { [self] v, src, w in
+        frame({ work(); cpuWork = MainThreadCPU.now() - cpu0; if FrameProbe.enabled { FrameProbe.markTurn { marks = $0 } } }) { [self] v, src, w in
+            let cpuAll = MainThreadCPU.now() - cpu0
+            if label.hasPrefix("switch") {
+                switchCPU.append(round2(cpuWork))
+                var line = String(format: "%@ %.2f ms (work %.2f): main-thread CPU work %.2f, to frame %.2f", label, v, w, cpuWork, cpuAll)
+                if WindowServerPing.enabled {
+                    let ws = WindowServerPing.shared.window(from: t0, to: t0 + v / 1000)
+                    switchStall.append(round2(ws.stalledMs))
+                    line += String(format: "; window-server control: %d queries, max %.1f ms, unanswered %.1f ms", ws.count, ws.maxMs, ws.stalledMs)
+                }
+                controlLines.append(line)
+            }
             if Self.sections { sectionLines.append(String(format: "%@ %.2f/%.2f: ", label, v, w) + Perf.report()); Perf.enabled = false }
             if FrameProbe.enabled {
                 MainThreadSampler.tag = 0
