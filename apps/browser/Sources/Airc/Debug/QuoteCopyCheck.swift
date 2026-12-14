@@ -187,6 +187,10 @@ extension SnapshotRunner {
         // The sentence far down a tall page: a link to it has to scroll.
         let body = "<style>body{margin:0;font:22px -apple-system,sans-serif}</style><div style='height:2400px'></div>"
             + "<p id=q style='margin:0 80px;line-height:40px'>\(sentence).</p><div style='height:2400px'></div>"
+            // quotelink: when the ⌃-click's events and selection changes reach the page (printed after the menu copy).
+            + "<script>var qlog=[],t0=0;function ql(e){var n=performance.now();if(e.type==='mousedown')t0=n;"
+            + "qlog.push(e.type+(e.button!==undefined?'('+e.button+')':'')+':'+getSelection().type+'@'+Math.round(n-t0));if(qlog.length>40)qlog.shift();}"
+            + "['mousedown','mouseup','contextmenu','selectionchange'].forEach(function(k){document.addEventListener(k,ql,true);});</script>"
 
         step { [self] done in
             let pages: [String: LocalPageServer.Page] = [
@@ -319,6 +323,8 @@ extension SnapshotRunner {
         }
         copied({ linkBefore }) { [self] link in
             quoteLink = link
+            note(label("menu copy: \(WindowController.lastQuoteMenuTrace); facts \(String(describing: WindowController.lastQuoteFacts))"))
+            page()?.evaluate("qlog.join(' ')") { v in self.note(label("page events (ms after the mousedown): \(v as? String ?? "-")")) }
             check(link == want, label("Copy Quote Link copies the page's whole-word link to the text (\(link); want \(want))"))
             check(c.toast.shownText == QuoteLink.copiedToast && c.toast.shownDetail == QuoteLink.withQuote && c.toast.shownSymbol == QuoteLink.symbol,
                   label("its toast is Arc's \"Copied Link\" with \"With Quote\" and the quote bubble (\(toastSays()))"))

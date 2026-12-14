@@ -640,6 +640,8 @@ extension WindowController {
     static func forgetQuotePageFacts() { quotePageFacts.removeAll() }
     /// The facts the last copy went by (the opt-out checks read why a page got a plain link).
     static var lastQuoteFacts: QuoteLink.Page?
+    /// What the page menu's last Copy Quote Link went by (the check prints it).
+    static var lastQuoteMenuTrace = ""
     #endif
 
     /// Arc's toast after a quote copy: "Copied Link", and with a quote bubble and "With Quote" when the link goes to it.
@@ -730,21 +732,60 @@ extension WindowController {
         return [type, policy];
         """
 
-    /// The page menu's Copy Quote Link (QuoteLinkMenu): `tab`'s selection out to whole words.
+    /// The selected text the page's menu opened on (Chromium's menu context), by page. Chromium can lose the page's
+    /// selection before the menu's command runs: a quick ⌃-click's mouse-up reaches the page before the menu is up, and
+    /// a left mouse-up inside a selection clears it.
+    private static var quoteMenuSelection: (page: ObjectIdentifier, text: String)?
+
+    func noteQuoteMenuSelection(_ tab: EngineTab, _ text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        Self.quoteMenuSelection = trimmed.isEmpty ? nil : (ObjectIdentifier(tab), trimmed)
+    }
+
+    /// The page menu's Copy Quote Link (QuoteLinkMenu): `tab`'s selection out to whole words, or, when the page no
+    /// longer has one, the text the menu opened on, found in the page and taken out to whole words.
     func copyQuoteLinkFromMenu(_ tab: EngineTab) {
+        let atMenu = Self.quoteMenuSelection.flatMap { $0.page == ObjectIdentifier(tab) ? $0.text : nil } ?? ""
+        Self.quoteMenuSelection = nil
         guard let url = tab.url?.absoluteString else { return NSSound.beep() }
         var asked = false
-        func copy(_ selection: String) {
+        func copy(_ selection: String, _ how: String) {
             guard !asked else { return }
             asked = true
+            #if AIRC_TESTING
+            Self.lastQuoteMenuTrace = "\(how); menu text \"\(atMenu)\"; copied words \"\(selection)\""
+            #endif
             copyQuoteLink(page: tab, url: url, selection: selection)
         }
+        #if AIRC_TESTING
+        // quotelink A/B: off = the command uses only the page's selection (as before the fix).
+        let useMenuText = ProcessInfo.processInfo.environment["AIRC_QUOTE_MENU"] != "off"
+        #else
+        let useMenuText = true
+        #endif
         // A page that runs no script (a PDF viewer): the page's link, after the facts' own wait.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copy("") }
-        tab.evaluate(Self.selectionToWholeWordsScript) { v in
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copy("", "no answer in 1.5 s") }
+        tab.evaluate(Self.selectionToWholeWordsScript) { [weak tab] v in
             let pair = (v as? [Any])?.compactMap { $0 as? String } ?? []
-            copy(pair.count == 2 ? (pair[1].isEmpty ? pair[0] : pair[1]) : "")
+            let now = pair.count == 2 ? (pair[1].isEmpty ? pair[0] : pair[1]) : ""
+            guard now.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, useMenuText, !atMenu.isEmpty, let tab else {
+                return copy(now, "page selection")
+            }
+            tab.evaluate(Self.wholeWordsInPageScript(atMenu)) { v in
+                copy(v as? String ?? "", "menu text in the page")
+            }
         }
+    }
+
+    /// `text` found in the page's visible text (whitespace runs as one space, first match, as a text fragment
+    /// resolves) and taken out to whole words like `selectionToWholeWordsScript`; "" when the page doesn't have it.
+    static func wholeWordsInPageScript(_ text: String) -> String {
+        let quoted = (try? JSONSerialization.data(withJSONObject: [text])).flatMap { String(data: $0, encoding: .utf8) } ?? "[\"\"]"
+        return """
+            (function(n){var w=/[\\p{L}\\p{N}\\p{M}_'’]/u;function sp(s){return String(s||'').replace(/\\s+/g,' ');}
+            var h=sp(document.body&&document.body.innerText);n=sp(n).trim();if(!n)return '';var i=h.indexOf(n);if(i<0)return '';
+            var a=i,b=i+n.length;while(a>0&&w.test(h[a-1]))a--;while(b<h.length&&w.test(h[b]))b++;return h.slice(a,b);})(\(quoted)[0])
+            """
     }
 }
 

@@ -4,7 +4,9 @@ import AppKit
 
 extension WindowController {
     func tab(_ tab: EngineTab, pageMenu context: [String: Any]) -> [[String: String]] {
-        QuoteLinkMenu.items(context) + SelectionSearchMenu.items(context, search: selectionSearch(for: tab)) +
+        let quote = QuoteLinkMenu.items(context)
+        noteQuoteMenuSelection(tab, quote.isEmpty ? "" : context["selection"] as? String ?? "")
+        return quote + SelectionSearchMenu.items(context, search: selectionSearch(for: tab)) +
         PageTranslation.shared.menuItems(for: tab, context: context) +
         [ ["id": "capture", "title": "Capture"],
           ["id": "capture.full", "title": "Capture Full Page"],
