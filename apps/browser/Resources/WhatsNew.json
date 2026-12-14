@@ -2,6 +2,29 @@
   "schema": 1,
   "releases": [
     {
+      "version": "0.1.90",
+      "highlights": [
+        {
+          "title": "Chromium security update",
+          "lead": "Chromium security update (160.0.8195.20)",
+          "detail": "Airc's Chromium engine is now Chromium 160 (160.0.8195.20), with Chrome's latest security fixes. Nothing to do: this update installs it and keeps your profiles and sign-ins.",
+          "icon": "lock.shield"
+        },
+        {
+          "title": "Quit no longer hangs",
+          "lead": "Quit no longer hangs",
+          "detail": "Airc now quits even while a window's green-button tile menu is open, for example when you quit from the Dock, log out or an update restarts Airc.",
+          "icon": "power"
+        },
+        {
+          "title": "Known issue: tab switching",
+          "lead": "Known issue: slightly slower switching to loaded tabs",
+          "detail": "With the new Chromium engine, switching to a tab that is already loaded can be slightly slower than before. We're investigating a fix for an upcoming update.",
+          "icon": "exclamationmark.triangle"
+        }
+      ]
+    },
+    {
       "version": "0.1.89",
       "highlights": [
         {
