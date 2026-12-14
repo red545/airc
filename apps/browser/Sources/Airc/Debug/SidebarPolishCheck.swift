@@ -91,6 +91,20 @@ extension SnapshotRunner {
         func dwell(_ label: String, expect: SidebarRevealGate.Refusal?, realState: Bool = false,
                    midway: (() -> Void)? = nil, after: ((inout Conditions) -> Void)? = nil, cleanup: (() -> Void)? = nil) {
             var count = 0
+            // redcleanup (red in every gate since 0.1.89, ruled env): the change "during the dwell" was made in its own step
+            // after wait(50 ms). Steps chain through the main queue, and with slow commits (the build Mac's degraded window
+            // server, ~35 ms a commit) that step ran after the 100 ms dwell had ended, so the gate rightly revealed. It is
+            // now a main-queue deadline halfway through, set right after arming: libdispatch runs due timers in deadline
+            // order, so it always lands before the dwell's own end, however late the queue is. The old step still runs
+            // and its time is noted. `AIRC_SIDEBARPOLISH_STEP_MIDWAY=1`: the change in that step again (the before arm).
+            let inStep = ProcessInfo.processInfo.environment["AIRC_SIDEBARPOLISH_STEP_MIDWAY"] == "1"
+            let changes = midway != nil || after != nil
+            var armed = 0.0, changedAt: Double?
+            let change = { [self] in
+                changedAt = CACurrentMediaTime()
+                midway?()
+                if let after { c.revealController?.testConditions = after }
+            }
             run { [self] in
                 guard let r = c.revealController else { return check(false, "sidebarpolish reveal \(label): a reveal controller") }
                 count = r.dwellVerdicts.count
@@ -99,12 +113,20 @@ extension SnapshotRunner {
                                            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: c.window.windowNumber,
                                            context: nil, eventNumber: 0, clickCount: 0, pressure: 0)
                 if let e { r.edgeView.mouseMoved(with: e) }
+                armed = CACurrentMediaTime()
                 check(r.isDwelling && !r.isRevealed, "sidebarpolish reveal \(label): the strip's mouseMoved starts the dwell")
+                if changes, !inStep { DispatchQueue.main.asyncAfter(deadline: .now() + DesignGaps.revealDelay * 0.5, execute: change) }
             }
             wait(DesignGaps.revealDelay * 0.5)
             run { [self] in
-                midway?()
-                if let after { c.revealController?.testConditions = after }
+                let stepMS = (CACurrentMediaTime() - armed) * 1000
+                let ended = (c.revealController?.dwellVerdicts.count ?? 0) > count
+                if changes, inStep { change() }
+                if changes {
+                    note("sidebarpolish reveal \(label): change made \(inStep ? "in the step" : "by deadline") at "
+                         + "\(changedAt.map { String(format: "%.0f", ($0 - armed) * 1000) } ?? "-") ms; the step after wait(50 ms) ran at "
+                         + "\(String(format: "%.0f", stepMS)) ms, the dwell \(ended ? "already over" : "still running") (dwell \(Int(DesignGaps.revealDelay * 1000)) ms)")
+                }
             }
             step { [self] done in
                 waitUntil({ (self.c.revealController?.dwellVerdicts.count ?? 0) > count }, timeout: 1) {

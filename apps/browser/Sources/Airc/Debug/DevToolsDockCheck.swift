@@ -140,14 +140,18 @@ final class DevToolsDockCheck {
     }
     func fmt(_ r: NSRect) -> String { String(format: "%.0f,%.0f %.0f×%.0f", r.minX, r.minY, r.width, r.height) }
 
-    /// A picture's spread: distinct colours on a 24×24 grid (a blank frame has 1–2).
-    static func colours(_ image: CGImage?) -> Int {
-        guard let image else { return 0 }
-        let w = 24, h = 24
+    /// A picture's spread: distinct colours (5 bits a channel) over the whole picture, drawn at most 1600 px on its long
+    /// side (a blank frame has 1–2). redcleanup: this was a 24×24 nearest-neighbour grid (`grid: 24`), which steps over
+    /// thin text: Chromium 160's Console (two logged lines and a prompt) read 6 colours over the frontend and 1 over the
+    /// panel, where its picture has 115.
+    static func colours(_ image: CGImage?, grid: Int? = nil) -> Int {
+        guard let image, image.width > 0, image.height > 0 else { return 0 }
+        let scale = min(1, 1600 / Double(max(image.width, image.height)))
+        let w = grid ?? max(1, Int(Double(image.width) * scale)), h = grid ?? max(1, Int(Double(image.height) * scale))
         var px = [UInt8](repeating: 0, count: w * h * 4)
         guard let ctx = CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
                                   space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return 0 }
-        ctx.interpolationQuality = .none
+        ctx.interpolationQuality = grid == nil ? .medium : .none
         ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
         var set = Set<UInt32>()
         for i in stride(from: 0, to: px.count, by: 4) {
@@ -354,15 +358,16 @@ final class DevToolsDockCheck {
         return ((v["tabs"] as? [String: [Double]]) ?? [:], (v["ids"] as? [String]) ?? [], (v["selected"] as? String) ?? "", v["more"] as? [Double])
     }
     /// The selected panel's root view: its size and how many elements it has (shadow roots too).
-    func panelState() async -> (id: String, w: Double, h: Double, elements: Int)? {
+    func panelState() async -> (id: String, x: Double, y: Double, w: Double, h: Double, elements: Int)? {
         let v = await frontend("(async () => {\(Self.js)" + """
-          const view = tp.visibleView; if (!view) return {id: tp.selectedTabId, w: 0, h: 0, n: 0};
+          const view = tp.visibleView; if (!view) return {id: tp.selectedTabId, x: 0, y: 0, w: 0, h: 0, n: 0};
           const r = rect(view.element);
-          return {id: tp.selectedTabId, w: r[2], h: r[3], n: deep(view.element, '*').length};
+          return {id: tp.selectedTabId, x: r[0], y: r[1], w: r[2], h: r[3], n: deep(view.element, '*').length};
         })()
         """) as? [String: Any]
         guard let v else { return nil }
-        return ((v["id"] as? String) ?? "", (v["w"] as? Double) ?? 0, (v["h"] as? Double) ?? 0, (v["n"] as? Int) ?? 0)
+        func d(_ k: String) -> Double { (v[k] as? Double) ?? 0 }
+        return ((v["id"] as? String) ?? "", d("x"), d("y"), d("w"), d("h"), (v["n"] as? Int) ?? 0)
     }
     /// Rect of the first element (deep) matching `selector`, optionally with exact trimmed text.
     func element(_ selector: String, text: String? = nil) async -> [Double]? {
@@ -392,10 +397,14 @@ final class DevToolsDockCheck {
         let opened = await until(12) { self.tools(t) != nil && self.layout(t).inWindow && ["right", "bottom", "left"].contains(self.layout(t).side) }
         note("devtools \(engine): after context-menu Inspect: \(describe(t))")
         let l = layout(t)
-        check(opened && l.sameHost && l.tools == l.host && ["right", "bottom", "left"].contains(l.side),
-              "context-menu Inspect docks DevTools in the page's own window (\(l.side))")
+        let docked = opened && l.sameHost && l.tools == l.host && ["right", "bottom", "left"].contains(l.side)
+        // redcleanup: Chromium 160's known Inspect defect (the frontend is made but never attached to the page; the same on
+        // the .149 control) is named on its FAIL lines, with the follow-up that owns it, so a ruling can't hide a new red
+        // behind it. The second line only follows from the first when nothing docked.
+        let known = " [M160 Inspect attach, owner chromium160-devtools-followup]"
+        check(docked, "context-menu Inspect docks DevTools in the page's own window (\(l.side))\(docked ? "" : known)")
         check(NSApp.windows.filter({ $0.isVisible && $0.title == "Developer Tools" }).isEmpty, "no separate Developer Tools window")
-        check(l.side == "bottom", "a new profile's DevTools open at the bottom (\(l.side))")
+        check(l.side == "bottom", "a new profile's DevTools open at the bottom (\(l.side))\(l.side == "none" ? known + ", nothing docked" : "")")
         await sleep(0.8)
         let p = await panelState()
         let picked = await element(".elements-disclosure li.selected")
@@ -485,13 +494,25 @@ final class DevToolsDockCheck {
             await sleep(0.8)   // let it draw
             let p = await panelState()
             let pic = await devToolsPicture(t)
-            let spread = Self.colours(pic)
+            // redcleanup: the selected panel's own rect of the frontend's picture (the frontend spans the page's card, its
+            // tab strip and toolbar always have colours), every pixel of it (`colours`). The whole picture if that fails.
+            let panelPic: CGImage? = {
+                guard let pic, let p, p.w > 0, p.h > 0, tv.bounds.width > 0, tv.bounds.height > 0 else { return nil }
+                let sx = Double(pic.width) / tv.bounds.width, sy = Double(pic.height) / tv.bounds.height
+                let r = CGRect(x: p.x * sx, y: p.y * sy, width: p.w * sx, height: p.h * sy).integral
+                    .intersection(CGRect(x: 0, y: 0, width: pic.width, height: pic.height))
+                return r.width < 8 || r.height < 8 ? nil : pic.cropping(to: r)
+            }()
+            let spread = Self.colours(panelPic ?? pic)
+            note("devtools \(engine): \(name) picture \(pic.map { "\($0.width)×\($0.height)" } ?? "none"), "
+                 + "\(panelPic.map { "panel \($0.width)×\($0.height)" } ?? "panel crop failed, whole picture"): \(spread) colours; "
+                 + "the old 24×24 grid saw \(Self.colours(pic, grid: 24)) over the frontend")
             let w: Double = p?.w ?? 0, h: Double = p?.h ?? 0, n: Int = p?.elements ?? 0
             let selected: Bool = p?.id == id
             let sized: Bool = w > 100 && h > 50 && n > 10
             check(clicked && selected && sized && spread > 6,
                   "\(name): its tab, clicked, shows the panel (selected \(p?.id ?? "-"), root \(Int(w))×\(Int(h)), \(n) elements, picture \(spread) colours)")
-            if id == "network" || id == "elements" {
+            if id == "network" || id == "elements" || id == "console" {
                 picture("devtools-chromium-panel-\(id)", parts: [(t.core.view, await snapshot(t)), (tv, pic)])
             }
         }

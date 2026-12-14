@@ -265,6 +265,7 @@ extension SnapshotRunner {
             var keysOK = true, keysOut = ""
             var skip = false
             var exitsBefore = 0
+            var stallProbe: MainStallProbe?   // redcleanup: the fullscreen case's main-queue stalls around ⌘T
 
             // 1. The case's state.
             run { [self] in
@@ -369,6 +370,9 @@ extension SnapshotRunner {
             }
             step { [self] done in
                 guard !skip else { return done() }
+                if name == "fullscreen" {
+                    stallProbe = MainStallProbe(samplePath: dir.appendingPathComponent("cbfocus-\(engineName.lowercased())-fullscreen-stall-sample.txt").path)
+                }
                 func then(_ ok: Bool, _ out: String) {
                     keysOK = ok; keysOut = out
                     DispatchQueue.main.asyncAfter(deadline: .now() + (name == "held" ? 2.3 : 0.5)) { done() }
@@ -448,6 +452,10 @@ extension SnapshotRunner {
                             let exits = Array(CommandBarView.fullscreenExits.dropFirst(exitsBefore))
                             let ms = exits.first.flatMap(Double.init)
                             let v = page(target)?.view
+                            if let probe = stallProbe {
+                                stallProbe = nil
+                                self.note("\(label): from just before ⌘T to here, \(probe.stop())")
+                            }
                             self.check(exits.count == 1 && ms.map { $0 <= exitBudget } == true,
                                        "\(label): ⌘T left element full screen within \(Int(exitBudget)) ms (exits \(exits) ms)")
                             self.check(!inFullscreen(page(target)) && s["fs"] as? Bool != true && v?.window === self.c.window && !fullscreenWindowShowing()
