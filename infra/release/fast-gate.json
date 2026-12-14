@@ -32,7 +32,9 @@
       "timeout_seconds": 75,
       "covers": [
         "pip-rapid-open-close"
-      ]
+      ],
+      "engines": [],
+      "exempt": "0.1.91 cut only (lead 2026-12-14T11:55:58Z, approved 12:08Z): the build Mac's system picture in picture is still degraded on both engines (pipreturn-rapid WebKit hard-timed-out in 5 of 5 dev runs, 73.3-78.0 s against 75 s, 0 FAIL, close->reopen waits 2.9-3.6 s against ~0.6 s through 0.1.89). The 0.1.91 gate runs pipreturn-bg on both engines, pipcontrols on Chromium and pipautoclose instead; pipreturn still runs in the release tail. Revert right after 0.1.91 is LIVE."
     },
     {
       "script": "onboarding-e2e",
