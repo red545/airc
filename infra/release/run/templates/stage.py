@@ -36,11 +36,15 @@ else: sys.exit("engine read timed out")
     held=subprocess.Popen(['ssh','buildmac',holder],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
     line=held.stdout.readline();print(line,flush=True);assert line.strip()=='BUILDLOCKED'
     # release107 (lead 2026-12-15T19:58:35Z): buildmac -> Linux downloads stall on this network; release.sh's
-    # mac.sh get (stage + dSYMs) runs through stage-rsync.py (chunked fetch, retries, sha256 vs the build Mac).
-    sbin=out/'stage-bin';sbin.mkdir(exist_ok=True);wrap=sbin/'rsync'
-    wrap.write_bytes((out/'stage-rsync.py').read_bytes());wrap.chmod(0o755)
-    env=dict(os.environ,AIRC_RELEASE_CONFIG=str(out/'release.env'),PATH=f"{sbin}:{os.environ.get('PATH','/usr/bin:/bin')}",
-             AIRC_STAGE_RSYNC_LOG=str(out/'stage-rsync.log'))
+    # mac.sh get (stage + dSYMs) can run through stage-rsync.py (chunked fetch, retries, sha256 vs the build Mac).
+    # Opt-in: <out>/fetch-chunked (README, stage-rsync.py).
+    env=dict(os.environ,AIRC_RELEASE_CONFIG=str(out/'release.env'))
+    if (out/'fetch-chunked').exists():
+        sbin=out/'stage-bin';sbin.mkdir(exist_ok=True)
+        for n in ('rsync','scp'):
+            wrap=sbin/n;wrap.write_bytes((out/'stage-rsync.py').read_bytes());wrap.chmod(0o755)
+        if str(sbin) not in env.get('PATH','').split(':'):env['PATH']=f"{sbin}:{env.get('PATH','/usr/bin:/bin')}"
+        env.setdefault('AIRC_STAGE_RSYNC_LOG',str(out/'stage-rsync.log'))
     release=subprocess.Popen(['bash',str(root/'scripts/release/release.sh'),'--revision',cut,'--fast-gate',str(out/'gate/fast-gate-result.json')],cwd=root,env=env,stdout=(out/'stage.log').open('w'),stderr=subprocess.STDOUT)
     while held.poll() is None:
         if release.poll() is not None:

@@ -5,6 +5,7 @@
 # unit, post "@@AGENT@@ UI done", the social studio note and DONE. Any red or doubt STOPS here and is posted as an ASK
 # (never self-ruled). Texts: msg/headlines.txt (LIVE/DONE), msg/social.txt (social studio FYI).
 # Dry folder: no upload (publish.sh), no push (the notes stay local), posts go to dry-queue.md, no tail/aidemo units.
+[[ -f @@OUT@@/fetch-path.sh ]] && source @@OUT@@/fetch-path.sh   # release107: chunked build Mac downloads (opt-in)
 set -uo pipefail
 exec < /dev/null
 out=@@OUT@@; cd $out; s=@@STATUS@@; q=@@QUEUE@@; K=$out/kit/kitlib.py; dry=@@DRY@@

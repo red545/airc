@@ -5,6 +5,7 @@
 # (kit.json tail_timing), then deletes every @@AGENT@@ folder on buildmac (final-cleanup.sh). Never holds the release.
 # Timing rows and signed timing steps start only at 1-min load < 8 (wait up to 30 min, re-checked every 60 s; tail
 # timing rows wait once more at the end of the tail); otherwise they are "not measured (load)", never a red (kitfix4).
+[[ -f @@OUT@@/fetch-path.sh ]] && source @@OUT@@/fetch-path.sh   # release107: chunked build Mac downloads (opt-in)
 set -uo pipefail
 exec < /dev/null
 out=@@OUT@@; cd $out; s=@@STATUS@@

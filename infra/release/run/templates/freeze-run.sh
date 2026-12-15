@@ -1,6 +1,7 @@
 #!/bin/bash
 # kit: freeze-run.sh [extra notes items...]: notes, freeze, then the gate + after-gate + chain units.
 # In a dry folder (or with KIT_DRY=1) it stops after the freeze: no units start.
+[[ -f @@OUT@@/fetch-path.sh ]] && source @@OUT@@/fetch-path.sh   # release107: chunked build Mac downloads (opt-in)
 set -euo pipefail
 out=@@OUT@@; cd $out
 [[ -f $out/extras.env ]] && { set -a; source $out/extras.env; set +a; }

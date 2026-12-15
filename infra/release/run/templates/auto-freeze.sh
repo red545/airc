@@ -2,6 +2,7 @@
 # kit: unit @@AGENT@@-autofreeze: poll smokes.py blockers every 60 s; when it says OK (or the lead's exact ruling in
 # blockers-ruled.txt matches), run freeze-run.sh (notes, freeze, gate/after-gate/chain units). A failed freeze posts an
 # ASK and stops. Logs to pipeline.log. Message text: msg/frozen.txt (what the gate carries for this release's brief).
+[[ -f @@OUT@@/fetch-path.sh ]] && source @@OUT@@/fetch-path.sh   # release107: chunked build Mac downloads (opt-in)
 set -uo pipefail
 exec < /dev/null
 out=@@OUT@@; cd $out; q=@@QUEUE@@; K=$out/kit/kitlib.py

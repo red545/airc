@@ -1,27 +1,38 @@
 #!/usr/bin/env python3
-"""kit (release107, lead 2026-12-15T19:58:35Z): buildmac -> Linux downloads stall on this network (the Linux box is on
-Wi-Fi): one TCP stream stops dead after ~1-2 MB whatever --bwlimit says, uploads are fine, and fresh connections that
-carry < 1 MB finish in ~0.5 s. stage.py puts a copy of this file first on release.sh's PATH as `rsync`.
+"""kit (release107, lead 2026-12-15T19:58:35Z): build Mac -> Linux downloads stall on this network (the Linux box is
+on Wi-Fi): one TCP stream stops dead after ~1-2 MB whatever --bwlimit says, uploads are fine, and fresh connections
+that carry < 1 MB finish in ~0.5 s. Opt-in per release folder: `touch <out>/fetch-chunked`. Then fetch-path.sh (sourced
+by the kit's unit scripts) puts copies of this file first on PATH as `rsync` and `scp`, and stage.py does the same for
+release.sh.
 
-A DOWNLOAD (a non-option source argument host:path) of a directory (mac.sh get build/stable-stage/ <stage>/, and the
-dSYMs) is fetched in 512 KiB chunks, each over its own ssh connection with a timeout, AIRC_STAGE_PAR at a time,
-size-checked and retried; mtimes are set from the build Mac, then the real rsync runs (with --timeout, retried) to settle
-anything else (permissions, links, empty folders; the quick check skips the fetched files), and every *.dmg / *.zip /
-*.delta is compared by sha256 with the build Mac's copy (mismatch = exit 1). Anything else (uploads, local copies)
-runs the real rsync unchanged. Log: AIRC_STAGE_RSYNC_LOG (default stderr).
+A DOWNLOAD from the build Mac (a non-option source argument `buildmac:path`, or the stage's `$host:` alias) is fetched
+in 512 KiB chunks, each over its own ssh connection with a timeout, AIRC_STAGE_PAR at a time (default 6), size-checked
+and retried; mtimes are set from the build Mac. For rsync, the real rsync then runs (with --timeout, retried) to settle
+anything else (permissions, links, empty folders; the quick check skips the fetched files). Every *.dmg / *.zip /
+*.delta fetched is compared by sha256 with the build Mac's copy (mismatch = exit 1). Everything else (uploads, other
+hosts, local copies) runs the real program unchanged. Log: AIRC_STAGE_RSYNC_LOG (default stderr).
 """
-import concurrent.futures as cf, datetime, hashlib, os, shlex, subprocess, sys, time
+import concurrent.futures as cf, datetime, fnmatch, hashlib, os, shlex, subprocess, sys, time
 
 CHUNK = 512 * 1024
+SMALL = 64 * 1024   # rsync: smaller files are left to the settle pass (one stream, little data)
 PAR = int(os.environ.get('AIRC_STAGE_PAR', '6'))
 LOG = os.environ.get('AIRC_STAGE_RSYNC_LOG')
-me = os.path.realpath(__file__)
-REAL = next(p for p in (os.path.join(d, 'rsync') for d in ('/usr/local/bin', '/usr/bin', '/bin'))
-            if os.path.exists(p) and os.path.realpath(p) != me)
+HOSTS = set(os.environ.get('AIRC_STAGE_HOSTS', 'buildmac').split(','))
+ME = os.path.realpath(__file__)
+PROG = 'scp' if os.path.basename(sys.argv[0]).startswith('scp') else 'rsync'
+
+
+def real(prog):
+    for d in ('/usr/local/bin', '/usr/bin', '/bin'):
+        p = os.path.join(d, prog)
+        if os.path.exists(p) and os.path.realpath(p) != ME:
+            return p
+    raise SystemExit(f'stage-rsync: no real {prog}')
 
 
 def log(msg):
-    line = f'{datetime.datetime.now(datetime.timezone.utc):%Y-%m-%dT%H:%M:%SZ} stage-rsync: {msg}\n'
+    line = f'{datetime.datetime.now(datetime.timezone.utc):%Y-%m-%dT%H:%M:%SZ} stage-{PROG}: {msg}\n'
     if LOG:
         with open(LOG, 'a') as f:
             f.write(line)
@@ -37,7 +48,7 @@ def ssh(host, cmd, timeout):
 def real_rsync(argv, tries=10):
     rc = 1
     for t in range(1, tries + 1):
-        rc = subprocess.run([REAL, '--timeout=30', '--partial'] + argv).returncode
+        rc = subprocess.run([real('rsync'), '--timeout=30', '--partial'] + argv).returncode
         if rc == 0 or rc not in (10, 12, 20, 23, 30, 35, 255):
             return rc
         log(f'real rsync rc {rc} on try {t}; again')
@@ -45,48 +56,50 @@ def real_rsync(argv, tries=10):
     return rc
 
 
-def main(argv):
-    src = None
-    for a in argv[:-1]:
-        if not a.startswith('-') and ':' in a:
-            src = a
-    if src is None or not src.endswith('/'):
-        os.execv(REAL, [REAL] + argv)
-    dest = argv[-1].rstrip('/') or '/'
-    host, rpath = src.split(':', 1)
-    q = shlex.quote(rpath)
+def listing(host, rpath):
+    """[(relative name, size, mtime)] of the remote regular files under rpath ('' = rpath itself is a file), or None."""
+    q = shlex.quote(rpath.rstrip('/') or '/')
+    cmd = (f"if [ -d {q} ]; then cd {q} && echo DIR && find . -type f -exec stat -f '%z %m %N' {{}} +; "
+           f"elif [ -f {q} ]; then echo FILE && stat -f '%z %m %N' {q}; else exit 3; fi")
     try:
-        r = ssh(host, f"cd {q} && find . -type f -exec stat -f '%z %m %N' {{}} +", 60)
+        r = ssh(host, cmd, 120)
     except subprocess.TimeoutExpired:
-        r = None
-    if r is None or r.returncode != 0:
-        log(f'listing {src} failed ({r.returncode if r else "timeout"}); real rsync only')
-        return real_rsync(argv, 3)
-    files = []
-    for line in r.stdout.decode(errors='surrogateescape').splitlines():
+        return None, None
+    if r.returncode != 0:
+        return None, None
+    lines = r.stdout.decode(errors='surrogateescape').splitlines()
+    kind, files = lines[0].strip(), []
+    for line in lines[1:]:
         size, mtime, name = line.split(' ', 2)
-        files.append((name[2:] if name.startswith('./') else name, int(size), int(mtime)))
-    total = sum(s for _, s, _ in files)
-    log(f'download {src} -> {dest}/: {len(files)} files, {total} bytes, {CHUNK // 1024} KiB chunks x {PAR}')
-    t0 = time.time()
-    jobs = []
-    for name, size, _ in files:
-        p = os.path.join(dest, name)
-        os.makedirs(os.path.dirname(p), exist_ok=True)
-        with open(p + '.stage-part', 'wb') as f:
+        if kind == 'DIR':
+            name = name[2:] if name.startswith('./') else name
+        else:
+            name = ''
+        files.append((name, int(size), int(mtime)))
+    return kind, files
+
+
+def fetch_all(host, rbase, items):
+    """items: [(remote path, local path, size, mtime)]; chunked fetch; returns True when all arrived."""
+    jobs, retries = [], [0]
+    total = sum(s for _, _, s, _ in items)
+    for rp, lp, size, _ in items:
+        os.makedirs(os.path.dirname(lp) or '.', exist_ok=True)
+        with open(lp + '.stage-part', 'wb') as f:
             f.truncate(size)
-        jobs += [(name, size, i) for i in range((size + CHUNK - 1) // CHUNK)]
-    retries = [0]
+        jobs += [(rp, lp, size, i) for i in range((size + CHUNK - 1) // CHUNK)]
+    log(f'download {host}:{rbase}: {len(items)} files, {total} bytes, {len(jobs)} chunks of {CHUNK // 1024} KiB x {PAR}')
+    t0 = time.time()
 
     def fetch(job):
-        name, size, i = job
+        rp, lp, size, i = job
         want = min(CHUNK, size - i * CHUNK)
-        cmd = f"dd if={shlex.quote(os.path.join(rpath, name))} bs={CHUNK} skip={i} count=1 2>/dev/null"
+        cmd = f"dd if={shlex.quote(rp)} bs={CHUNK} skip={i} count=1 2>/dev/null"
         for attempt in range(1, 41):
             try:
                 r = ssh(host, cmd, 20)
                 if r.returncode == 0 and len(r.stdout) == want:
-                    with open(os.path.join(dest, name) + '.stage-part', 'r+b') as f:
+                    with open(lp + '.stage-part', 'r+b') as f:
                         f.seek(i * CHUNK)
                         f.write(r.stdout)
                     return
@@ -94,44 +107,100 @@ def main(argv):
                 pass
             retries[0] += 1
             time.sleep(min(attempt, 5))
-        raise RuntimeError(f'chunk {i} of {name} failed 40 times')
+        raise RuntimeError(f'chunk {i} of {rp} failed 40 times')
 
     try:
         with cf.ThreadPoolExecutor(PAR) as ex:
             list(ex.map(fetch, jobs))
     except Exception as e:
         log(f'chunked fetch failed: {e}')
-        return 1
-    for name, size, mtime in files:
-        p = os.path.join(dest, name)
-        os.replace(p + '.stage-part', p)
-        os.utime(p, (mtime, mtime))
+        return False
+    for rp, lp, size, mtime in items:
+        os.replace(lp + '.stage-part', lp)
+        os.utime(lp, (mtime, mtime))
     dt = time.time() - t0
-    log(f'fetched {total} bytes in {dt:.0f} s ({total / max(dt, 1) / 1e6:.2f} MB/s), {len(jobs)} chunks, {retries[0]} retries')
-    rc = real_rsync(argv)
-    log(f'real rsync settle rc {rc}')
-    if rc != 0:
-        return rc
-    rel = [n for n, _, _ in files if n.endswith(('.dmg', '.zip', '.delta'))]
-    if rel:
-        cmd = f'cd {q} && shasum -a 256 ' + ' '.join(shlex.quote(n) for n in rel)
-        r = ssh(host, cmd, 300)
-        remote = {}
-        for line in r.stdout.decode().splitlines():
-            s, n = line.split(None, 1)
-            remote[n.strip()] = s
-        bad = 0
-        for n in rel:
-            h = hashlib.sha256()
-            with open(os.path.join(dest, n), 'rb') as f:
-                for b in iter(lambda: f.read(1 << 20), b''):
-                    h.update(b)
-            ok = remote.get(n) == h.hexdigest()
-            bad += not ok
-            log(f'sha256 {"OK" if ok else "MISMATCH"} {n}: build Mac {remote.get(n)}, here {h.hexdigest()}')
-        if bad or r.returncode != 0:
-            return 1
-    return 0
+    log(f'fetched {total} bytes in {dt:.0f} s ({total / max(dt, 1) / 1e6:.2f} MB/s), {retries[0]} retries')
+    return True
+
+
+def verify(host, items):
+    rel = [(rp, lp) for rp, lp, _, _ in items if rp.endswith(('.dmg', '.zip', '.delta'))]
+    if not rel:
+        return True
+    r = ssh(host, 'shasum -a 256 ' + ' '.join(shlex.quote(rp) for rp, _ in rel), 600)
+    remote = {}
+    for line in r.stdout.decode().splitlines():
+        s, n = line.split(None, 1)
+        remote[n.strip()] = s
+    bad = 0
+    for rp, lp in rel:
+        h = hashlib.sha256()
+        with open(lp, 'rb') as f:
+            for b in iter(lambda: f.read(1 << 20), b''):
+                h.update(b)
+        ok = remote.get(rp) == h.hexdigest()
+        bad += not ok
+        log(f'sha256 {"OK" if ok else "MISMATCH"} {os.path.basename(lp)}: build Mac {remote.get(rp)}, here {h.hexdigest()}')
+    return r.returncode == 0 and not bad
+
+
+def excludes(argv):
+    out, it = [], iter(argv[:-1])
+    for a in it:
+        if a.startswith('--exclude='):
+            out.append(a.split('=', 1)[1])
+        elif a == '--exclude':
+            out.append(next(it, ''))
+    return [x for x in out if x]
+
+
+def excluded(rel, pats):
+    parts = rel.split('/')
+    for p in pats:
+        p = p.strip('/')
+        if '/' in p:
+            if fnmatch.fnmatch(rel, p) or rel.startswith(p + '/'):
+                return True
+        elif any(fnmatch.fnmatch(c, p) for c in parts):
+            return True
+    return False
+
+
+def main(argv):
+    prog = real(PROG)
+    srcs = [a for a in argv[:-1] if not a.startswith('-') and ':' in a and a.split(':', 1)[0] in HOSTS]
+    if len(srcs) != 1 or ':' in argv[-1].split('/')[0]:
+        os.execv(prog, [prog] + argv)
+    src, dest = srcs[0], argv[-1]
+    host, rpath = src.split(':', 1)
+    kind, files = listing(host, rpath)
+    if kind is None:
+        log(f'{src}: no such file or folder on {host} (or listing failed); real {PROG}')
+        return real_rsync(argv, 3) if PROG == 'rsync' else subprocess.run([prog] + argv).returncode
+    if kind == 'FILE':
+        size, mtime = files[0][1], files[0][2]
+        lp = os.path.join(dest, os.path.basename(rpath)) if os.path.isdir(dest) else dest
+        items = [(rpath, lp, size, mtime)]
+    else:
+        excl = excludes(argv)
+        files = [f for f in files if not excluded(f[0], excl)]
+        if PROG == 'rsync':
+            files = [f for f in files if f[1] >= SMALL]
+        # rsync semantics: "dir/" copies the contents into dest, "dir" copies the folder into dest/dir;
+        # scp -r: into dest/dir when dest exists, else dest becomes the folder.
+        if PROG == 'rsync':
+            base = dest if rpath.endswith('/') else os.path.join(dest, os.path.basename(rpath.rstrip('/')))
+        else:
+            base = os.path.join(dest, os.path.basename(rpath.rstrip('/'))) if os.path.isdir(dest) else dest
+        items = [(os.path.join(rpath.rstrip('/') or '/', n), os.path.join(base, n), s, m) for n, s, m in files]
+    if not fetch_all(host, rpath, items):
+        return 1
+    if PROG == 'rsync':
+        rc = real_rsync(argv)
+        log(f'real rsync settle rc {rc}')
+        if rc != 0:
+            return rc
+    return 0 if verify(host, items) else 1
 
 
 if __name__ == '__main__':

@@ -2,6 +2,7 @@
 # release088: after-gate resumed at the stage after the gate count ruled under the lead 05:34Z ruling (agentpane2-real 222 = all but the allowed line).
 # kitfix2 (release090): a red gate resumes only with a matching gate-ruling.txt, and this writes the structured
 # "<time> gate RULED (…)" line the chain's red scan starts after (release090 had to insert it by hand).
+[[ -f @@OUT@@/fetch-path.sh ]] && source @@OUT@@/fetch-path.sh   # release107: chunked build Mac downloads (opt-in)
 set -uo pipefail
 cd @@OUT@@
 K=@@OUT@@/kit/kitlib.py
