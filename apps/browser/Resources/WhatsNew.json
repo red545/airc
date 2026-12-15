@@ -2,6 +2,17 @@
   "schema": 1,
   "releases": [
     {
+      "version": "0.1.94",
+      "highlights": [
+        {
+          "title": "Faster tab switching",
+          "lead": "Switching tabs is faster on Chromium pages",
+          "detail": "With the Chromium engine, the tab you switch to now shows sooner: Airc no longer waits on the graphics process to put away the page you're leaving.",
+          "icon": "bolt"
+        }
+      ]
+    },
+    {
       "version": "0.1.93",
       "highlights": [
         {
