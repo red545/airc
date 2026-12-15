@@ -2,6 +2,17 @@
   "schema": 1,
   "releases": [
     {
+      "version": "0.1.93",
+      "highlights": [
+        {
+          "title": "Inspect works again",
+          "lead": "Inspect from the right-click menu works again on Chromium",
+          "detail": "With the Chromium engine, right-click any page and choose Inspect: Developer Tools open docked in the window with that element selected, as before 0.1.90.",
+          "icon": "hammer"
+        }
+      ]
+    },
+    {
       "version": "0.1.92",
       "highlights": [
         {

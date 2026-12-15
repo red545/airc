@@ -129,15 +129,6 @@ release's hold with `priority-build.py leave <agent> --force --by lead`. See doc
   FAIL-ENV / ENGINE-FAIL. The chain then needs `hook-headlines.exit` = 0; preflight checks the rows;
   `headline-hook.py --plan` prints the commands. release104 wrote this by hand (`hooks/after-gate/translate.sh`).
 
-## Ruled "new" scenario names (release106)
-
-`smokes.py plan` calls every scenario name in a changed Debug file without a catalog row "new", and `plan-fix.py` stops
-the freeze on it. When the lead rules such names not new for the cut (0.1.93: the `paritytodayfolders-write`/`-read`
-relaunch halves, unchanged in todaycrash's diff, never catalogued), put them in `kit.json` as
-`"new_scripts_ruled": {"<script>": "LEAD <time>: <ruling>"}` and re-render. Only those exact names with a non-empty ruling
-pass; plan.txt prints each and plan.json keeps them (`new_scripts_ruled`). A real new check still needs a catalog or
-`--extra` entry with its owner's PASS count.
-
 ## Dry run
 
 `kit.py init … --dry-run --out <dir> [--tree <worktree>] [--notes-tree <worktree>]` renders a folder whose queue posts
