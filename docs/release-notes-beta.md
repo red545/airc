@@ -1,16 +1,26 @@
-# Airc 0.1.91 public beta
+# Airc 0.1.92 public beta
 
 Airc is an Arc-style browser with a native macOS interface on Chromium 160.0.8195.20.
-This update lets you translate a page from its right-click menu, on your Mac, fixes Copy Quote Link on Chromium and
-makes switching Spaces faster. It includes everything from 0.1.90. The release manifest records the exact build,
-source and checksums.
+This update makes switching to a tab that's already loaded much faster with the Chromium engine, and gets text you
+type after ⌘T in a full-screen video into the Command Bar sooner. It includes everything from 0.1.91. The release
+manifest records the exact build, source and checksums.
 
 - **Mac:** Apple silicon only, macOS 14 or later. Tested on macOS 26.
 - **Installing:** open the signed, notarized DMG and drag Airc to Applications.
 - **Updates:** Stable checks automatically. Choose Nightly in Settings → General to try newer builds.
   Switching back never downgrades your data.
 
-## New since 0.1.90
+## New since 0.1.91
+
+- **Faster switching to loaded tabs.** Switching to a tab that is already loaded is much quicker with the Chromium
+  engine: Airc no longer makes macOS redraw the window in the middle of the switch, so the page you pick appears
+  about four times sooner. This also fixes the slower switching to loaded tabs that 0.1.90 listed as a known issue.
+- **Typing after ⌘T in full screen shows up sooner.** With the Safari engine, when you press ⌘T while a video or
+  other page element is in full screen and start typing right away, your text now reaches the Command Bar as soon as
+  the page is back in the window, about a second sooner, instead of waiting until macOS has made the window active
+  again.
+
+## Included from 0.1.91
 
 - **Translate a page.** Right-click a page (or ⌃-click) and choose Translate to English, or your own language. The
   text changes in place, and Show Original, in the menu or the message that appears, puts it back. Translation runs
@@ -37,8 +47,6 @@ source and checksums.
 - **Quit no longer hangs.** With the pointer resting on a window's green button, macOS opens its tile menu, and a
   quit asked for meanwhile (from the Dock, at logout or when an update restarts Airc) could wait on that menu
   forever. Airc now closes the menu and quits.
-- **Known issue: slightly slower switching to loaded tabs.** With the new Chromium engine, switching to a tab that is
-  already loaded can take a little longer than in 0.1.89. We're investigating a fix.
 
 ## Included from 0.1.89
 
