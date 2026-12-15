@@ -731,6 +731,9 @@ enum KeyMonitor {
         }
         return NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             // cbfocus: keys typed while a page leaves full screen for the Command Bar wait for it (CommandBarView.holdKeys).
+            #if AIRC_TESTING
+            CommandBarView.noteKey(event)
+            #endif
             if let bar = CommandBarView.holdingKeys { bar.hold(event); return nil }
             // cbfocus: ⌘T, ⌘L, ⇧⌘A in a Safari-engine page's element full screen (WebKit's own window, no browser window's)
             // open the bar at once, as anywhere else, not after the page had the key: keys typed meanwhile were lost.

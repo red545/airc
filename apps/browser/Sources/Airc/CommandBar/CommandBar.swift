@@ -686,29 +686,81 @@ final class CommandBarView: NSView, NSTextFieldDelegate {
     #endif
 
     /// Keys held while a Safari-engine page leaves element full screen after ⌘T, replayed into the bar in order once the
-    /// page is back in this window (or after 2 s). The app's key monitor hands every key-down to `holdingKeys`.
+    /// page is back in this window (or after `holdLimit`). The app's key monitor hands every key-down to `holdingKeys`.
     private(set) static weak var holdingKeys: CommandBarView?
     private var heldKeys: [NSEvent] = []
+    /// fsexitkeys: the held keys were typed (the page is back here), but the window isn't key yet: keys still come to the
+    /// bar through the monitor, typed straight in, until it is (they'd go to WebKit's leaving window or to no window).
+    private var passesKeys = false
 
-    func holdKeys(until ready: @escaping () -> Bool) {
+    #if AIRC_TESTING
+    /// fsexitkeys' before arm: `AIRC_FSKEYS_ON_KEY=1` holds the keys until the window is key too, as before.
+    static let releasesOnPageBack = ProcessInfo.processInfo.environment["AIRC_FSKEYS_ON_KEY"] != "1"
+    /// fsexitkeys: ms from ⌘T to this window being key again, per exit ("timeout"/"closed" otherwise).
+    static var fullscreenKeyed: [String] = []
+    /// fsexitkeys: keys typed straight into the bar after the page was back, before its window was key.
+    static var passedKeyCount = 0
+    /// fsexitkeys: every key-down the app's monitor saw within 8 s of the last ⌘T full-screen exit's start: its key, ms
+    /// from ⌘T to the event's creation and to the monitor, the window it came for and the route (held/passed/free).
+    static var exitKeyTrail: [String] = []
+    private static var exitStart: TimeInterval?
+    static func noteKey(_ e: NSEvent) {
+        guard let t0 = exitStart, ProcessInfo.processInfo.systemUptime - t0 < 8 else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        let route = holdingKeys.map { $0.passesKeys ? "passed" : "held" } ?? "free"
+        exitKeyTrail.append(String(format: "%@ made+%.0f seen+%.0f %@ %@", e.charactersIgnoringModifiers ?? "?", (e.timestamp - t0) * 1000,
+                                   (now - t0) * 1000, e.window.map { String(describing: Swift.type(of: $0)) } ?? "nil", route))
+    }
+    #else
+    static let releasesOnPageBack = true
+    #endif
+
+    /// `back`: the page is out of full screen in this window. `keyed`: this window has the keyboard again. The held keys
+    /// are typed on `back` (fsexitkeys: macOS took another 0.1-1.5 s to make the window key, and the bar stayed empty
+    /// meanwhile); the bar keeps taking keys until `keyed`. `AIRC_FSKEYS_ON_KEY=1`: both before anything is typed.
+    func holdKeys(back: @escaping () -> Bool, keyed: @escaping () -> Bool = { true }) {
         Self.holdingKeys = self
         heldKeys = []
+        passesKeys = false
+        #if AIRC_TESTING
+        Self.exitStart = ProcessInfo.processInfo.systemUptime
+        #endif
         let start = CACurrentMediaTime()
+        func ms() -> String { String(format: "%.0f", (CACurrentMediaTime() - start) * 1000) }
         func poll() {
             guard Self.holdingKeys === self else { return }
-            let isReady = ready()
-            if isReady || isParked || CACurrentMediaTime() - start > Self.holdLimit {
+            let over = isParked || CACurrentMediaTime() - start > Self.holdLimit
+            if !passesKeys {
+                let isBack = back() && (Self.releasesOnPageBack || keyed())
+                if isBack || over {
+                    #if AIRC_TESTING
+                    Self.fullscreenExits.append(isBack ? ms() : isParked ? "closed" : "timeout")
+                    #endif
+                    typeHeldKeys()
+                    passesKeys = true
+                }
+            }
+            if passesKeys, case let isKeyed = keyed(), isKeyed || over {
                 #if AIRC_TESTING
-                Self.fullscreenExits.append(isReady ? String(format: "%.0f", (CACurrentMediaTime() - start) * 1000) : isParked ? "closed" : "timeout")
+                Self.fullscreenKeyed.append(isKeyed ? ms() : isParked ? "closed" : "timeout")
                 #endif
-                return releaseKeys()
+                Self.holdingKeys = nil
+                passesKeys = false
+                return
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.02, execute: poll)
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.02, execute: poll)
     }
 
-    func hold(_ event: NSEvent) { heldKeys.append(event) }
+    /// A key-down while the bar holds keys: kept for later, or (the page back) typed into the bar now.
+    func hold(_ event: NSEvent) {
+        guard passesKeys else { return heldKeys.append(event) }
+        #if AIRC_TESTING
+        Self.passedKeyCount += 1
+        #endif
+        typeIntoBar([event])
+    }
 
     /// The longest keys wait for the page's way back (wkfsnative: WebKit's window takes 2.4-3.9 s to leave a busy Mac's
     /// full-screen Space, and keys released at 2 s went to it). `AIRC_WKFSWIN_OFF=1` (test builds): 2 s, as before.
@@ -718,13 +770,17 @@ final class CommandBarView: NSView, NSTextFieldDelegate {
     static let holdLimit: Double = 4
     #endif
 
-    private func releaseKeys() {
-        Self.holdingKeys = nil
+    private func typeHeldKeys() {
         let keys = heldKeys
         heldKeys = []
         #if AIRC_TESTING
         Self.heldKeyCounts.append(keys.count)
         #endif
+        typeIntoBar(keys)
+    }
+
+    /// Types keys into the bar: through its window, whether or not that is key yet (its first responder is the bar).
+    private func typeIntoBar(_ keys: [NSEvent]) {
         for e in keys {
             guard !isParked, let w = window,
                   let moved = NSEvent.keyEvent(with: e.type, location: .zero, modifierFlags: e.modifierFlags, timestamp: e.timestamp,
@@ -3104,17 +3160,18 @@ extension WindowController: CommandBarHost {
             // fskeys (release072, 0.1.60 smokes: the first key lost 3 times in 4, nothing held): WebKit's state and the
             // page's window come back before its full-screen window gives up the key; keys then went to that window or to
             // no key window at all. Held until this window is key again too (2 s at most, then typed in anyway).
-            bar.holdKeys { [weak self, weak page] in
+            // fsexitkeys: they're typed once the page is back in this window; the window's key comes 0.1-1.5 s later.
+            bar.holdKeys(back: { [weak self, weak page] in
                 guard let self, let page else { return true }
-                return page.webView.fullscreenState == .notInFullscreen && page.view.window === self.window && self.window.isKeyWindow
-            }
+                return page.webView.fullscreenState == .notInFullscreen && page.view.window === self.window
+            }, keyed: { [weak self] in self?.window.isKeyWindow ?? true })
         }
         #if canImport(AircCore)
         if CommandBarView.retargetsKeys, let page = engineTab(for: shownTabID ?? "") as? ChromiumTab, page.isElementFullscreen {
             // fskeys: a Chromium page's element full screen fills its card in this window, under the bar; it leaves too
             // (Chrome's ⌘T), and keys typed until the engine says so are held and typed into the bar the same way.
             page.leaveElementFullscreen()
-            bar.holdKeys { [weak page] in page.map { !$0.isElementFullscreen } ?? true }
+            bar.holdKeys(back: { [weak page] in page.map { !$0.isElementFullscreen } ?? true })
         }
         #endif
         Perf.time("cb.open.focus") { bar.focus(with: URLRules.isNewTab(current) ? "" : current) }

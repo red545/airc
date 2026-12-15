@@ -478,10 +478,11 @@ extension SnapshotRunner {
                         ?? "Chromium full screen \(inFullscreen(t))") + ", page view in \(windowName(t?.view))"
                 }
                 note("\(tag) fullscreen: event discards so far \(DiscardLog.entries)")
-                note("\(tag) fullscreen: after typing: \(fs()); keys held and replayed per exit \(CommandBarView.heldKeyCounts), ⌘T exits \(CommandBarView.fullscreenExits) ms, "
+                note("\(tag) fullscreen: after typing: \(fs()); keys held and replayed per exit \(CommandBarView.heldKeyCounts), ⌘T exits \(CommandBarView.fullscreenExits) ms, window key again \(CommandBarView.fullscreenKeyed) ms, keys typed between page back and key \(CommandBarView.passedKeyCount) "
+                     + "(keys typed \(CommandBarView.releasesOnPageBack ? "on page back" : "on window key, AIRC_FSKEYS_ON_KEY")), "
                      + "presentation closes \(WebKitTab.presentationCloses)")
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
-                    self.note("\(tag) fullscreen: +1 s: \(fs())")
+                    self.note("\(tag) fullscreen: +1 s: \(fs()); keys the app saw since ⌘T: \(CommandBarView.exitKeyTrail)")
                     // wkfsnative: the full-screen windows and the last of WebKit's trail (ms before now; tab -1 = windows).
                     if t is WebKitTab {
                         let now = CACurrentMediaTime()
