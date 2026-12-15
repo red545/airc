@@ -313,19 +313,25 @@ final class PerfRun {
         // A loaded tab: switch between two loaded tabs of the first Space.
         var tabFrames: [Double] = []
         var tabIdle: [Double] = []
-        for i in 0..<6 {
+        var tabWork: [Double] = []
+        // loadedtab: AIRC_PERF_TAB_SWITCHES=n takes n samples instead of 6 (same-session A/Bs need more than six).
+        let tabSwitches = max(2, Int(ProcessInfo.processInfo.environment["AIRC_PERF_TAB_SWITCHES"] ?? "") ?? 6)
+        for i in 0..<tabSwitches {
             r.step { [self] done in
                 let space = c.store.orderedSpaces[0].id
                 let candidates = c.store.todayTabs(ofSpace: space).filter { c.engineTab(for: $0.id) != nil }
                 guard candidates.count >= 2 else { return done() }
                 let t = candidates[i % 2]
-                probed("tab \(i)", tag: 700 + i, { self.c.show(t.id, focus: false) }) { v, _ in tabFrames.append(v); tabIdle.append(self.lastIdle); done() }
+                probed("tab \(i)", tag: 700 + i, { self.c.show(t.id, focus: false) }) { v, _ in
+                    tabFrames.append(v); tabIdle.append(self.lastIdle); tabWork.append(self.lastWork); done()
+                }
             }
             r.wait(0.25)
         }
         r.run { [self] in
             timings["tab_paint_ms"] = tabFrames.isEmpty ? NSNull() : median(tabFrames)
             timings["tab_paint_samples_ms"] = tabFrames.map(round2)
+            timings["tab_paint_work_samples_ms"] = tabWork.map(round2)
             timings["tab_paint_idle_ms"] = tabIdle.isEmpty ? NSNull() : median(tabIdle)
             timings["tab_paint_note"] = "input to the presented frame (hidden windows: the commit) that shows the already-loaded page view; the engine's own paint is not observable. *_idle_ms: the pre-2026-11-25 value, to the run loop's first idle after the action"
             timings["tab_paint_sections"] = Array(sectionLines.dropFirst(spaceFrames.count))
@@ -552,6 +558,7 @@ final class PerfRun {
                 }
                 controlLines.append(line)
             }
+            lastWork = w
             if Self.sections { sectionLines.append(String(format: "%@ %.2f/%.2f: ", label, v, w) + Perf.report()); Perf.enabled = false }
             if FrameProbe.enabled {
                 MainThreadSampler.tag = 0
@@ -588,6 +595,8 @@ final class PerfRun {
     }
     /// The last `frame`'s value by the pre-2026-11-25 definition (to the run loop's first before-waiting).
     private var lastIdle: Double = 0
+    /// The last probed action's main-thread time in the action itself (ms); the rest is layout, drawing and the commit.
+    private var lastWork: Double = 0
 
     // MARK: Control (the 100-tab leak cycle)
 

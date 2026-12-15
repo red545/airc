@@ -938,6 +938,16 @@ final class WindowController: NSObject, NSWindowDelegate {
         #endif
     }()
 
+    /// loadedtab: the same for a tab switch (`show`); test builds keep the old in-switch title with
+    /// `AIRC_TAB_SWITCH_TITLE_BASELINE=1`, to compare in one binary.
+    static let defersTabSwitchTitle: Bool = {
+        #if AIRC_TESTING
+        return ProcessInfo.processInfo.environment["AIRC_TAB_SWITCH_TITLE_BASELINE"] != "1"
+        #else
+        return true
+        #endif
+    }()
+
     /// The window title is about to be set by a moving Space switch: it waits for the slide (`retitleAfterMotion`).
     private func deferTitleForMotion() {
         guard Self.defersSwitchTitle else { return }
@@ -1177,6 +1187,11 @@ final class WindowController: NSObject, NSWindowDelegate {
         } else if reloadsForStore, !Self.tabReloadBaseline {
             scheduleReloadAfterFrame()
         }
+        // loadedtab: a tab switch retitles the window after its frame, as a Space switch does (`retitleAfterMotion`):
+        // set here, the window-server fence of `NSWindow.title` was most of a loaded-tab switch on a busy window
+        // server (probe pair of 13 Dec: 771 of 862 and 832 of 894 main-thread samples in `_WMWindow setTitle:`, both
+        // engines), and it holds that frame's commit back too.
+        if previous != tabID, Self.defersTabSwitchTitle { defersMotionTitle = true; retitleAfterMotion() }
         Perf.time("show.refreshChrome") { refreshChrome() }
         queueArchiveReschedule()
         if previous != tabID { protectedMediaPageShown(tabID) }

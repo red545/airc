@@ -5,7 +5,12 @@
 # so a too-long title stops there with a clear message, not at the freeze; release094's first freeze failed on one).
 # lines.json: {"intro": "makes Airc open faster", "subject": "Airc opens faster",
 #              "lines": [{"lead": ..., "rest": ..., "title": ..., "detail": ..., "action": "none", "icon": "bolt",
-#                         "image": null}], "extras": {"<name>": {<same as a line>}}}
+#                         "image": null}], "extras": {"<name>": {<same as a line>}},
+#              "drop": ["<lead-in of an older release's bullet>"]}
+# "drop" (optional, release105): bullets of older sections that are no longer true once this release ships (a
+# "Known issue" this release fixes). Each is the exact bold lead-in without the full stop; it must match exactly one
+# bullet below "## Included from", or the writer stops. Removed in the notes commit, so the live notes keep the line
+# until this release is published.
 # Checked against the landed commits by the release agent; this writer only formats.
 import json, pathlib, re, sys, textwrap
 
@@ -70,7 +75,24 @@ def problems(spec, extra_names, all_extras=False):
         action = l.get('action', 'none')
         if action not in (None, 'none') and ACTIONS and action not in ACTIONS:
             out.append(f'{where}: action {action!r} is not "none" or one of whatsnew.py ACTIONS ({", ".join(ACTIONS)})')
+    drop = spec.get('drop', [])
+    if not isinstance(drop, list) or not all(isinstance(d, str) and d.strip() and not d.endswith('.') for d in drop):
+        out.append('"drop" must be a list of bullet lead-ins without the final full stop')
     return out
+
+
+def drop_bullets(text, leads):
+    """Remove each older bullet whose bold lead-in is exactly one of leads (with its continuation lines)."""
+    lines = text.split('\n')
+    for lead in leads:
+        hits = [i for i, l in enumerate(lines) if l.startswith(f'- **{lead}.**')]
+        if len(hits) != 1:
+            sys.exit(f'drop: {lead!r} matches {len(hits)} bullets in the older notes, need exactly 1')
+        i = hits[0]; j = i + 1
+        while j < len(lines) and lines[j].startswith('  '):
+            j += 1
+        del lines[i:j]
+    return '\n'.join(lines)
 
 
 if __name__ == '__main__' and sys.argv[1:2] == ['--check']:
@@ -122,6 +144,7 @@ Airc is an Arc-style browser with a native macOS interface on Chromium @@CHROMIU
 
 ## Included from @@PREV_VERSION@@
 """
+rest = drop_bullets(rest, spec.get('drop', []))
 p.write_text(new + rest)
 tp = N / 'scripts/release/whatsnew-titles.json'
 titles = json.loads(tp.read_text())

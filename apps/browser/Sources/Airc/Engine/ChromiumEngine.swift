@@ -542,14 +542,35 @@ final class ChromiumWindow: NSObject, EngineWindow, AircWindowDelegate {
             wrappedTabs.values.filter { $0 !== tab }.forEach { $0.core.setPageVisible(false) }
         }
         selected = tab
+        // loadedtab: Chromium shows and hides a page's view inside its own CATransaction begin/commit
+        // (RenderWidgetHostNSViewBridge::SetVisible, ScopedCAActionDisabler; the same in M156 and M160). With no
+        // transaction open yet in this turn, each of those is a top-level commit, sent to the window server
+        // synchronously (on macOS 26 with the window's fence) in the middle of the switch: 4121 of 4490 main-thread
+        // samples of loaded-tab switches on a busy window server. Opening the turn's implicit transaction first nests
+        // them, so the swap reaches the screen in this turn's one commit, as every other change does. Paired A/B
+        // (NIOOINNIO, 87 switches each): engine call 154 -> 2.8 ms median, switch to its commit 271 -> 150 ms.
+        let swap = Self.tabSwapTransaction
+        if swap == "outer" { CATransaction.begin() }
+        if swap == "implicit" { CATransaction.setDisableActions(CATransaction.disableActions()) }
         core.activate(tab.core)
         tab.core.attach(to: hostView)
+        if swap == "outer" { CATransaction.commit() }
         devToolsDock.watch()
         // Do not steal first responder from the command bar. UI calls focus() explicitly.
     }
     /// Pages whose layer is hidden in this frame and whose engine hide waits for the commit (`activateChromiumTab`).
     private var pendingHides: [ObjectIdentifier: ChromiumTab] = [:]
     private var hideObserver: CFRunLoopObserver?
+
+    /// How the page swap sits in Core Animation transactions: "implicit" (the default). Test builds can compare in
+    /// one binary with `AIRC_TAB_SWAP_CA=none` (before loadedtab) or `outer` (one explicit transaction around it).
+    static let tabSwapTransaction: String = {
+        #if AIRC_TESTING
+        return ProcessInfo.processInfo.environment["AIRC_TAB_SWAP_CA"] ?? "implicit"
+        #else
+        return "implicit"
+        #endif
+    }()
 
     /// Test builds can hide the page leaving before the commit, as before spaceframes
     /// (`AIRC_SPACEFRAMES_HIDE_BASELINE=1`), to compare in one binary.

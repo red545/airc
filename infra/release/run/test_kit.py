@@ -260,6 +260,23 @@ class WhatsNewPreflight(unittest.TestCase):
             self.assertIn("breaks the What's New rules", r.stderr)
             self.assertIn('34 characters, at most 26', r.stderr)
 
+    def test_drop_removes_exactly_one_older_bullet(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = rendered(d)
+            ok = dict(R094_LINE, title='Smooth split view resizing')
+            spec = {'intro': 'x', 'subject': 'y', 'lines': [ok], 'extras': {}, 'drop': ['Known issue: slow.']}
+            (out / 'notes/lines.json').write_text(json.dumps(spec))
+            self.assertIn('"drop" must be a list', check(out).stdout)
+            ns = {}
+            src = (out / 'notes/write-notes.py').read_text().split("\nif __name__ == '__main__' and")[0]
+            exec(compile(src, 'write-notes', 'exec'), ns)
+            old = ('## Included from 0.1.90\n\n- **Quit.** Fixed.\n- **Known issue: slow tabs.** Slower\n'
+                   '  than before.\n\n## Included from 0.1.89\n')
+            self.assertEqual(ns['drop_bullets'](old, ['Known issue: slow tabs']),
+                             '## Included from 0.1.90\n\n- **Quit.** Fixed.\n\n## Included from 0.1.89\n')
+            with self.assertRaises(SystemExit):
+                ns['drop_bullets'](old, ['Known issue: fast tabs'])
+
     def test_preflight_and_freeze_run_the_check(self):
         with tempfile.TemporaryDirectory() as d:
             out = rendered(d)
