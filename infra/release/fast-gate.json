@@ -32,7 +32,9 @@
       "timeout_seconds": 75,
       "covers": [
         "pip-rapid-open-close"
-      ]
+      ],
+      "engines": [],
+      "exempt": "0.1.94 cut only (lead brief for release107, 2026-12-15, same handling as 0.1.91-0.1.93): the build Mac's system picture in picture is still degraded (pipreturn-rapid red in all 4 dev runs, Chromium twice and WebKit twice: hard timeouts with 0 FAIL after 2.8-5.0 s system PiP waits, no crash). The 0.1.94 gate runs pipreturn-bg on both engines and pipcontrols on Chromium instead; pipreturn still runs in the release tail. Revert after 0.1.94 is LIVE and its notes deploy is READY."
     },
     {
       "script": "onboarding-e2e",
