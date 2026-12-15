@@ -1,5 +1,5 @@
 # Chromium 160.0.8195.20: reviewed exact-position hooks.
-# 86 active upstream paths; 43 one-concern patches.
+# 87 active upstream paths; 44 one-concern patches.
 # Old M156 retirement migrations require restoration before the source sync.
 # M160 removed the remoting prompt (037); ambient UI (038) is held off by upstream features.
 
@@ -174,3 +174,7 @@
 
 # FILE chrome/browser/browser_process_impl.cc | Keep Airc v10 writes and both v10/v11 reads during the rollback window. | Seam: upstream provider registration is private and marks v10 unavailable for every custom data root.
 045-safe-storage-providers.patch
+
+# FILE content/browser/renderer_host/browser_compositor_view_mac.mm | Register only per-view Mac compositors for asynchronous GPU sink teardown. | Seam: creation is private; no production compositor observer factory.
+# FILE content/browser/compositor/viz_process_transport_factory.cc | Select the existing maybe_wait_on_destruction argument for registered Mac tab compositors. | Seam: ContextFactory exposes no per-compositor destruction policy; Windows/Ozone and unregistered Mac compositors stay upstream.
+046-mac-tab-compositor-destruction.patch

@@ -24,6 +24,7 @@ extension SnapshotRunner {
         let runs = env["AIRC_FRAMES_RUNS"].flatMap(Int.init) ?? 10
         func wanted(_ name: String) -> Bool { only == nil || only == name }
         if only == "mem3" { gapMemoryScenario(); return }
+        if only == "hidesink" { compositorHideScenario(); return }
         seedFramesWorkload()
         // cmdfast: `AIRC_FRAMES_ATTACH_WAIT=<s>` gives a profiler (xctrace --attach) time to attach before anything is timed.
         if let s = env["AIRC_FRAMES_ATTACH_WAIT"].flatMap(Double.init), s > 0 {

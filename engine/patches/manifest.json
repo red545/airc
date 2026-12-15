@@ -271,6 +271,10 @@
     "before": "b5bd527980dc79ea7ddd8bd9008eab89a2b60b0190d196c64624e481488ab9a6",
     "after": "3355f53b73270119794e3a03ecc8147f1eff841b3de1e2dd8beb3cf3b35d2cfd"
   },
+  "content/browser/compositor/viz_process_transport_factory.cc": {
+    "before": "6e709ae88ecc456d84fcc245d4fda1faf8b3f684cccfb8aaf902e34946241798",
+    "after": "ad1272d3b97e19db95e9fcefe3b5e8b0d765d0259191cbc3c5b2cf0b4077d2b8"
+  },
   "content/browser/download/save_file_manager.cc": {
     "before": "44e413640790644b2223636fb9515f3c9220d02cb169ddd8e5324c763b840b5b",
     "after": "206c9a10d25ebb6189b034d6eff3a4ae12225aebb51f5e60e6926a34d8e61656"
@@ -281,7 +285,7 @@
   },
   "content/browser/renderer_host/browser_compositor_view_mac.mm": {
     "before": "1579b8073ab9c8682f11edd12227324048bbf7c5ae6b3d6b924cb285d0eca665",
-    "after": "049c917f0e6f2fa39056426e0b5b742d3fa852d080e609fffc78379fab20fa7d"
+    "after": "122c7bdee2633e28425e34d6056edb79a76cdd6ef11c1712bb5b606763e680a6"
   },
   "content/browser/renderer_host/media/media_devices_dispatcher_host.cc": {
     "before": "7db6b0071dc0c11107b19bb30dfcb0af272dd626fb400bed64b214bfa04a316d",

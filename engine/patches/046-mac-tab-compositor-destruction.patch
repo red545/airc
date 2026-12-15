@@ -1,0 +1,62 @@
+# Copyright 2026 The Airc Authors; Apache-2.0.
+# Mac tab frame sinks use ordered asynchronous invalidation (policy in core).
+# Browser compositor hunks follow patch 042; no change to its frame holds.
+--- a/content/browser/renderer_host/browser_compositor_view_mac.mm
++++ b/content/browser/renderer_host/browser_compositor_view_mac.mm
+@@ -3,6 +3,7 @@
+ // found in the LICENSE file.
+ 
+ #include "content/browser/renderer_host/browser_compositor_view_mac.h"
++#include "airc/core/airc_compositor_hooks.h"  // nogncheck
+ 
+ #import <Cocoa/Cocoa.h>
+ #include <stdint.h>
+@@ -31,6 +32,8 @@
+ #include "ui/gfx/geometry/size_conversions.h"
+ 
+ namespace content {
++
++void (*g_airc_browser_compositor_created)(ui::Compositor*) = nullptr;
+ 
+ namespace {
+ 
+@@ -352,6 +355,8 @@
+     airc_held_frame_id_ = 0;
+     recyclable_compositor_ = std::make_unique<ui::RecyclableCompositorMac>(
+         content::GetContextFactory());
++    if (g_airc_browser_compositor_created)
++      g_airc_browser_compositor_created(recyclable_compositor_->compositor());
+     display::ScreenInfo current = client_->GetCurrentScreenInfo();
+     recyclable_compositor_->UpdateSurface(
+         dfh_size_pixels_, current.device_scale_factor,
+--- a/content/browser/compositor/viz_process_transport_factory.cc
++++ b/content/browser/compositor/viz_process_transport_factory.cc
+@@ -60,6 +60,7 @@
+ #endif
+ 
+ #if BUILDFLAG(IS_MAC)
++#include "airc/core/airc_compositor_hooks.h"  // nogncheck
+ #include "ui/compositor/display_link_mac_mojo.h"
+ #include "ui/display/mac/display_link_mac.h"
+ #endif
+@@ -69,6 +70,9 @@
+ #endif  // BUILDFLAG(IS_OZONE)
+ 
+ namespace content {
++#if BUILDFLAG(IS_MAC)
++bool (*g_airc_wait_for_mac_compositor_destruction)(ui::Compositor*) = nullptr;
++#endif
+ namespace {
+ 
+ // The client id for the browser process. It must not conflict with any
+@@ -501,6 +505,10 @@
+           kSkipWaitForRootCompositorFrameSinkDestruction);
+   GetHostFrameSinkManager()->CreateRootCompositorFrameSink(
+       std::move(root_params), wait_on_destruction);
++#elif BUILDFLAG(IS_MAC)
++  GetHostFrameSinkManager()->CreateRootCompositorFrameSink(
++      std::move(root_params), !g_airc_wait_for_mac_compositor_destruction ||
++                                 g_airc_wait_for_mac_compositor_destruction(compositor));
+ #else
+   GetHostFrameSinkManager()->CreateRootCompositorFrameSink(
+       std::move(root_params));

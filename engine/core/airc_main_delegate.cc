@@ -55,6 +55,7 @@
 #include "services/cert_verifier/public/mojom/cert_verifier_service_factory.mojom.h"
 #include "services/network/public/mojom/network_context.mojom.h"
 #include "airc/core/airc_content_hooks.h"
+#include "airc/core/airc_compositor_hooks.h"
 #include "airc/core/airc_hooks.h"
 #include "airc/core/airc_launch_switches.h"
 #include "airc/core/airc_lifetime.h"
@@ -592,6 +593,7 @@ void AircMainDelegate::PreSandboxStartup() {
     InitializeTestGateAtStartup();
     InstallAppOverrides();
     InstallChromeHooks();
+    InstallMacCompositorDestructionPolicy();
   }
   ChromeMainDelegate::PreSandboxStartup();
 }
