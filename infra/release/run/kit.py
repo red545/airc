@@ -55,6 +55,8 @@ DEFAULTS = {
     'tail_timing': ['timeline-late chromium 3', 'timeline-late webkit', 'linkpaint webkit', 'launchcount chromium'],
     # Headline checks the planner leaves in the tail that this release's brief wants in the gate.
     'gate_force': [], 'gate_need': [], 'gate_add': [],
+    # Scenario names the planner calls new that the lead ruled not new for this cut ({script: ruling}; plan-fix).
+    'new_scripts_ruled': {},
     'aidemo': '--if-changed',
     # engine_mode new: the new framework's UUID when known (the engine agent's REPORT); mic-first and run-gate assert it.
     'expect_engine_uuid': '',

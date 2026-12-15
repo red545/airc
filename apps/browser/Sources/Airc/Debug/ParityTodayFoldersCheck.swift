@@ -95,6 +95,9 @@ extension SnapshotRunner {
         }
         key("\u{1b}", 53)
         wait(0.2)
+        run { [self] in
+            if c.store.item(folder) == nil { note("\(tag): after Esc the new folder is \(folder.isEmpty ? "not made" : "gone") (\(tfTitles(space)))") }
+        }
 
         // 2. Drag two tabs onto the folder's row.
         for (n, i) in [0, 1].enumerated() {
@@ -102,10 +105,29 @@ extension SnapshotRunner {
                 guard let page = c.pageView(for: space), let row = todayRow(ids[i], in: page), let f = tfFolderRow(folder, in: space) else {
                     check(false, "\(tag): the rows to drag are drawn"); return done()
                 }
-                drag(from: tfPoint(row), to: tfPoint(f, x: 110)) {
+                let end = tfPoint(f, x: 110), before = f.frame
+                // The folder row's place in the window while the drag runs (the drop is judged on the list's layout).
+                var seen: [NSRect] = []
+                let sampler = Timer(timeInterval: 1.0 / 30, repeats: true) { _ in
+                    MainActor.assumeIsolated {
+                        guard let r = self.tfFolderRow(folder, in: space), let l = r.superview else { return }
+                        let w = l.convert(r.frame, to: nil)
+                        if seen.last != w { seen.append(w) }
+                    }
+                }
+                RunLoop.main.add(sampler, forMode: .common)
+                drag(from: tfPoint(row), to: end) {
+                    sampler.invalidate()
                     let inside = self.c.store.todayFolderTabs(folder).map(\.id)
-                    self.check(inside == Array(ids[0...n]),
-                               "\(tag): a Today tab dragged onto the folder's row goes inside, at its end (\(self.tfTitles(space)))")
+                    let ok = inside == Array(ids[0...n])
+                    self.check(ok, "\(tag): a Today tab dragged onto the folder's row goes inside, at its end (\(self.tfTitles(space)))")
+                    if !ok {
+                        // Where the drop went, against the folder row it aimed at (window point, row frame then and now).
+                        let now = self.tfFolderRow(folder, in: space)?.frame
+                        self.note("\(tag): drag \(n + 1) let go at \(end), folder row \(before) at the press, \(now.map { "\($0)" } ?? "gone") "
+                                    + "after; folder \(self.c.store.item(folder) == nil ? "gone" : "there"), releases lost "
+                                    + "\(SpacePageView.releasesLost), its window frames during the drag \(seen.prefix(8))")
+                    }
                     done()
                 }
             }
@@ -116,7 +138,13 @@ extension SnapshotRunner {
             let row = todayRow(ids[0], in: page), f = tfFolderRow(folder, in: space)
             check(row?.depth == 1 && (row?.frame.minY ?? 0) > (f?.frame.minY ?? .greatestFiniteMagnitude),
                   "\(tag): the tabs in the folder are drawn under it, one level in (depth \(row?.depth ?? -1))")
-            let titles = c.menu(for: .folder(c.store.item(folder)!, depth: 0)).items.map(\.title)
+            // A folder that is gone by now (or was never made) is a FAIL line, not a trap (0.1.91 tail, WebKit).
+            guard let item = c.store.item(folder) else {
+                check(false, "\(tag): the folder's menu: the folder is still there (\(folder.isEmpty ? "never made" : "gone"), "
+                        + "\(tfTitles(space)))")
+                return
+            }
+            let titles = c.menu(for: .folder(item, depth: 0)).items.map(\.title)
             check(["Rename…", "Change Icon…", "Copy All Links", "Ungroup", "Delete Folder"].allSatisfy(titles.contains),
                   "\(tag): the folder's menu has Rename…, Change Icon…, Copy All Links, Ungroup and Delete Folder (\(titles))")
             try? c.store.renameItem(folder, to: "Lisbon")

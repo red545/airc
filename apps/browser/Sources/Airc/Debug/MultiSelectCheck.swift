@@ -232,12 +232,16 @@ extension SnapshotRunner {
         let leg = 0.33, t0 = CACurrentMediaTime()
         var last = start
         func toward(_ a: NSPoint, _ b: NSPoint, _ f: CGFloat) -> NSPoint { NSPoint(x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f) }
+        // Each phase starts when the one before it really ended: on a busy main thread one tick can come after the whole
+        // leg and hold, and the release then went at a point on the way (todaycrash, EventTests' drag).
+        var atEnd: CFTimeInterval?   // when the drag reached `end`
         let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { t in
-            let dt = CACurrentMediaTime() - t0
+            let now = CACurrentMediaTime(), dt = now - t0
             var p: NSPoint?
-            if dt <= leg { p = toward(start, end, CGFloat(dt / leg)) }
-            else if dt <= leg + hold { p = end }
-            else if let then, dt <= 2 * leg + hold { p = toward(end, then, CGFloat((dt - leg - hold) / leg)) }
+            if atEnd == nil, dt <= leg { p = toward(start, end, CGFloat(dt / leg)) }
+            else if atEnd == nil { p = end; atEnd = now }
+            else if let reached = atEnd, now - reached <= hold { p = end }
+            else if let then, let reached = atEnd, now - reached <= leg + hold { p = toward(end, then, CGFloat((now - reached - hold) / leg)) }
             else {
                 t.invalidate()
                 if let then, last != then, let e = mouse(.leftMouseDragged, then) { last = then; NSApp.postEvent(e, atStart: false) }

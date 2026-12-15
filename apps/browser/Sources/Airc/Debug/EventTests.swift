@@ -520,20 +520,26 @@ extension SnapshotRunner {
                                windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
                                pressure: type == .leftMouseUp ? 0 : 1)
         }
-        // Phases by the clock (the timer fires less often inside the drag loop than 60 Hz).
+        // Phases by the clock (the timer fires less often inside the drag loop than 60 Hz). Each phase starts when the
+        // one before it really ended: on a busy main thread one tick can come after the whole leg and hold, and the
+        // release then went at a point on the way (todaycrash: Today rows dropped on the row they passed over).
         let leg = 0.33
         let t0 = CACurrentMediaTime()
         var last = start
+        var atEnd: CFTimeInterval?   // when the drag reached `end`
         let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { t in
-            let dt = CACurrentMediaTime() - t0
-            if dt <= leg {
+            let now = CACurrentMediaTime(), dt = now - t0
+            if atEnd == nil, dt <= leg {
                 let f = CGFloat(dt / leg)
                 last = NSPoint(x: start.x + (end.x - start.x) * f, y: start.y + (end.y - start.y) * f)
                 if let e = mouse(.leftMouseDragged, last) { NSApp.postEvent(e, atStart: false) }
-            } else if dt <= leg + hold {
-                if last != end, let e = mouse(.leftMouseDragged, end) { last = end; NSApp.postEvent(e, atStart: false) }
-            } else if let then, dt <= 2 * leg + hold {
-                let f = CGFloat((dt - leg - hold) / leg)
+            } else if atEnd == nil {
+                if let e = mouse(.leftMouseDragged, end) { last = end; NSApp.postEvent(e, atStart: false) }
+                atEnd = now
+            } else if let reached = atEnd, now - reached <= hold {
+                // Holding at `end`.
+            } else if let then, let reached = atEnd, now - reached <= leg + hold {
+                let f = CGFloat((now - reached - hold) / leg)
                 last = NSPoint(x: end.x + (then.x - end.x) * f, y: end.y + (then.y - end.y) * f)
                 if let e = mouse(.leftMouseDragged, last) { NSApp.postEvent(e, atStart: false) }
             } else {
