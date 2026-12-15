@@ -394,17 +394,16 @@ final class DevToolsDockCheck {
         check(titles?.contains("Inspect") == true, "a real ⌃-click on the page opens its context menu with Inspect")
         // tailreds5: in the window comes first; the engine's dock layout (the page shrinking to its side) can land
         // later under load (0.1.67 tail, load 15: "side full", page = host = frontend). Wait for a docked side.
+        let asked = Date()
         let opened = await until(12) { self.tools(t) != nil && self.layout(t).inWindow && ["right", "bottom", "left"].contains(self.layout(t).side) }
-        note("devtools \(engine): after context-menu Inspect: \(describe(t))")
+        note("devtools \(engine): after context-menu Inspect (\(String(format: "%.2f", Date().timeIntervalSince(asked))) s): \(describe(t))")
         let l = layout(t)
         let docked = opened && l.sameHost && l.tools == l.host && ["right", "bottom", "left"].contains(l.side)
-        // redcleanup: Chromium 160's known Inspect defect (the frontend is made but never attached to the page; the same on
-        // the .149 control) is named on its FAIL lines, with the follow-up that owns it, so a ruling can't hide a new red
-        // behind it. The second line only follows from the first when nothing docked.
-        let known = " [M160 Inspect attach, owner chromium160-devtools-followup]"
-        check(docked, "context-menu Inspect docks DevTools in the page's own window (\(l.side))\(docked ? "" : known)")
+        // devtoolsinspect: on Chromium 160 nothing of ours ran after the menu's Inspect, so the frontend was made but never
+        // docked (side none, both lines red from 13 Dec); ChromiumDevToolsDock now watches after a context menu closes.
+        check(docked, "context-menu Inspect docks DevTools in the page's own window (\(l.side))")
         check(NSApp.windows.filter({ $0.isVisible && $0.title == "Developer Tools" }).isEmpty, "no separate Developer Tools window")
-        check(l.side == "bottom", "a new profile's DevTools open at the bottom (\(l.side))\(l.side == "none" ? known + ", nothing docked" : "")")
+        check(l.side == "bottom", "a new profile's DevTools open at the bottom (\(l.side))")
         await sleep(0.8)
         let p = await panelState()
         let picked = await element(".elements-disclosure li.selected")

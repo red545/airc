@@ -19,13 +19,41 @@ final class ChromiumDevToolsDock: NSObject {
     /// Every frontend view docked in a window now: the keyboard goes to DevTools first while one has it (KeyMonitor).
     static let docked = NSHashTable<NSView>.weakObjects()
 
-    init(window: ChromiumWindow) { self.window = window }
+    init(window: ChromiumWindow) {
+        self.window = window
+        super.init()
+        NotificationCenter.default.addObserver(self, selector: #selector(menuDidBegin(_:)),
+            name: NSMenu.didBeginTrackingNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(menuDidEnd(_:)),
+            name: NSMenu.didEndTrackingNotification, object: nil)
+    }
+
+    /// The page's own context menu's Inspect is Chromium's command (IDC_CONTENT_CONTEXT_INSPECTELEMENT): it makes the
+    /// frontend without any call from us. Up to Chromium 156 something else woke the watch after it; with 160 nothing
+    /// did, so the frontend was made but never docked (no window). A context menu opened over this window starts the watch
+    /// once it closes, long enough for a cold frontend to load and ask to dock (GetInTabWebContents is nil until then).
+    /// A right-click doesn't make a background window key, so this doesn't ask for that.
+    private var menuOverWindow = false
+    @objc private func menuDidBegin(_ n: Notification) {
+        guard let menu = n.object as? NSMenu, menu.supermenu == nil, menu !== NSApp.mainMenu else { return }
+        // Where the right-click opened it: over this window, or over Little Airc showing one of its pages.
+        let at = NSEvent.mouseLocation
+        let over = { (w: NSWindow?) in w.map { $0.isVisible && $0.frame.contains(at) } ?? false }
+        menuOverWindow = over(window?.window) || (window?.dockTabs.contains { over($0.core.view.window) } ?? false)
+    }
+    @objc private func menuDidEnd(_ n: Notification) {
+        guard let menu = n.object as? NSMenu, menu.supermenu == nil, menu !== NSApp.mainMenu, menuOverWindow else { return }
+        menuOverWindow = false
+        // The picked item's command runs after tracking ends.
+        DispatchQueue.main.async { [weak self] in self?.watch(for: Self.menuCommandWatch) }
+    }
+    static let menuCommandWatch: CFTimeInterval = 10
 
     /// Starts following the window's pages' DevTools (after a command that may open them), and syncs now.
-    func watch() {
+    func watch(for seconds: CFTimeInterval = 3) {
         sync()
         // A command's frontend docks a moment later: keep watching at least that long.
-        watchUntil = CACurrentMediaTime() + 3
+        watchUntil = max(watchUntil, CACurrentMediaTime() + seconds)
         guard link == nil, let window else { return }
         // The window's link, not a host view's: a split's panes and Little Airc have their own hosts, and the main
         // host may be out of the window then (its link wouldn't fire).
