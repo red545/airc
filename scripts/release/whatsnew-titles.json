@@ -1234,5 +1234,17 @@
     "detail": "With a long history, the history rows in the Command Bar (⌘T) no longer flash while you type; they stay in place and only change when the results do.",
     "action": "commandBar",
     "image": null
+  },
+  "Faster switching to loaded tabs": {
+    "title": "Faster tab switching",
+    "detail": "Switching to a tab that's already loaded is much quicker with the Chromium engine: the page you pick shows up about four times sooner than before.",
+    "action": "none",
+    "image": null
+  },
+  "Typing after ⌘T in full screen shows up sooner": {
+    "title": "Faster ⌘T from full screen",
+    "detail": "With the Safari engine, text you type right after ⌘T in a full-screen video now shows up in the Command Bar about a second sooner.",
+    "action": "commandBar",
+    "image": null
   }
 }

@@ -2,6 +2,24 @@
   "schema": 1,
   "releases": [
     {
+      "version": "0.1.92",
+      "highlights": [
+        {
+          "title": "Faster tab switching",
+          "lead": "Faster switching to loaded tabs",
+          "detail": "Switching to a tab that's already loaded is much quicker with the Chromium engine: the page you pick shows up about four times sooner than before.",
+          "icon": "bolt"
+        },
+        {
+          "title": "Faster ⌘T from full screen",
+          "lead": "Typing after ⌘T in full screen shows up sooner",
+          "detail": "With the Safari engine, text you type right after ⌘T in a full-screen video now shows up in the Command Bar about a second sooner.",
+          "icon": "command",
+          "action": "commandBar"
+        }
+      ]
+    },
+    {
       "version": "0.1.91",
       "highlights": [
         {

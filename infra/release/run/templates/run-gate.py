@@ -21,6 +21,11 @@ if a.release:
     dest=out/('gate' if a.run=='release001' else 'gate-'+a.run)
 else: dest=history.parent/a.run
 assert not dest.exists(), 'Never overwrite an attempt'
+# release105: a counted retry reuses the run name (release001), so the previous attempt's remote folders must be moved
+# aside first; otherwise incident-watch refuses (FileExistsError) and the rsync below copies the OLD results back as if
+# this attempt had run (release103 attempts 2-3, release105 01:57Z).
+_r=subprocess.run(['ssh','-n','buildmac',f'test ! -e ~/arcfork/work/@@AGENT@@/build/fast-gate-{a.run} && test ! -e ~/arcfork/work/@@AGENT@@/build/alert-watch-{a.run}'])
+assert _r.returncode==0, f'buildmac still has build/fast-gate-{a.run} or build/alert-watch-{a.run} from an earlier attempt: move both to *-attemptN first'
 dest.mkdir()
 remote='build/fast-gate-'+a.run
 expected=(status/'buildmac-engine-ready').read_bytes()
