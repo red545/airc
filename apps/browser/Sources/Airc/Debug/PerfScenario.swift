@@ -316,6 +316,7 @@ final class PerfRun {
         var tabWork: [Double] = []
         // loadedtab: AIRC_PERF_TAB_SWITCHES=n takes n samples instead of 6 (same-session A/Bs need more than six).
         let tabSwitches = max(2, Int(ProcessInfo.processInfo.environment["AIRC_PERF_TAB_SWITCHES"] ?? "") ?? 6)
+        r.run { TabHideStats.reset() }
         for i in 0..<tabSwitches {
             r.step { [self] done in
                 let space = c.store.orderedSpaces[0].id
@@ -335,6 +336,13 @@ final class PerfRun {
             timings["tab_paint_idle_ms"] = tabIdle.isEmpty ? NSNull() : median(tabIdle)
             timings["tab_paint_note"] = "input to the presented frame (hidden windows: the commit) that shows the already-loaded page view; the engine's own paint is not observable. *_idle_ms: the pre-2026-11-25 value, to the run loop's first idle after the action"
             timings["tab_paint_sections"] = Array(sectionLines.dropFirst(spaceFrames.count))
+            // hidecommit: the leaving page's deferred engine hide after each switch (main-thread ms).
+            timings["tab_hide_settle_samples_ms"] = TabHideStats.settleMs.map(round2)
+            timings["tab_hide_commit_samples_ms"] = TabHideStats.commitMs.map(round2)
+            timings["tab_hide_now_samples_ms"] = TabHideStats.immediateMs.map(round2)
+            #if canImport(AircCore)
+            timings["tab_hide_mode"] = ChromiumWindow.hideTransaction
+            #endif
         }
         if FrameProbe.enabled {
             r.run { [self] in
@@ -920,6 +928,47 @@ extension SnapshotRunner {
             let report: [String: Any] = ["engine": app?.engine.name ?? "?", "mem3": result]
             if let data = try? JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys]) {
                 try? data.write(to: dir.appendingPathComponent("frames.json"))
+            }
+        }
+    }
+}
+
+/// hidecommit: the main thread's time in each deferred engine hide after a tab switch (`ChromiumEngine.hideAfterFrame`):
+/// the settle itself, and for the nested variant the Core Animation commit that carries it (the next turn's).
+enum TabHideStats {
+    nonisolated(unsafe) static var settleMs: [Double] = []
+    nonisolated(unsafe) static var commitMs: [Double] = []
+    nonisolated(unsafe) static var count = 0
+    /// Shown pages hidden in the switch itself (the leaving page when its view was already hidden).
+    nonisolated(unsafe) static var immediateMs: [Double] = []
+
+    static func reset() { settleMs = []; commitMs = []; count = 0; immediateMs = [] }
+
+    static func recordImmediate(start: CFTimeInterval) {
+        let end = CACurrentMediaTime()
+        immediateMs.append((end - start) * 1000)
+        if FrameProbe.enabled {
+            FrameProbe.marks.append(["label": "hidenow \(immediateMs.count - 1)", "t0_ms": start * 1000, "work_ms": (end - start) * 1000])
+        }
+    }
+
+    static func record(start: CFTimeInterval, nested: Bool) {
+        let end = CACurrentMediaTime()
+        let i = count
+        count += 1
+        settleMs.append((end - start) * 1000)
+        if FrameProbe.enabled {
+            FrameProbe.marks.append(["label": "hide \(i)", "t0_ms": start * 1000, "work_ms": (end - start) * 1000, "nested": nested])
+        }
+        guard nested else { return }
+        // The implicit transaction the hide opened commits at the next turn's before-waiting: time that commit.
+        var c0: CFTimeInterval?
+        FrameProbe.onCommitPhase(0) { if c0 == nil { c0 = CACurrentMediaTime() } }
+        FrameProbe.onCommitPhase(2) {
+            let c1 = CACurrentMediaTime(), s = c0 ?? c1
+            commitMs.append((c1 - s) * 1000)
+            if FrameProbe.enabled {
+                FrameProbe.marks.append(["label": "hidecommit \(i)", "t0_ms": s * 1000, "work_ms": (c1 - s) * 1000, "after_settle_ms": (s - end) * 1000])
             }
         }
     }

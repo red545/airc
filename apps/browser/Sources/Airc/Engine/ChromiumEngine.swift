@@ -524,6 +524,12 @@ final class ChromiumWindow: NSObject, EngineWindow, AircWindowDelegate {
         }
         hostView.subviews.filter { $0.identifier?.rawValue == "failedChromiumPage" }.forEach { $0.removeFromSuperview() }
         guard let tab = tab as? ChromiumTab, tab.owner === self, !tab.isClosed else { return }
+        // hidecommit: the pages hidden right here (a page whose view is already hidden, e.g. by an ordered-out
+        // window, or every page in the baseline arm) run Chromium's own begin/commit around the hide
+        // (RenderWidgetHostViewMac::Hide); opened first, the turn's implicit transaction nests that too, as it does
+        // the swap below (loadedtab probe: 271 of 4490 main-thread samples were that hide's synchronous commit).
+        let nestsHide = Self.hideTransaction == "nested"
+        if nestsHide { CATransaction.setDisableActions(CATransaction.disableActions()) }
         // Returning to normal presentation hides every other pane/overlay.
         if Self.defersPageHide {
             // spaceframes: the page leaving is hidden by its layer in this frame; its engine hide (NSView hidden →
@@ -534,12 +540,12 @@ final class ChromiumWindow: NSObject, EngineWindow, AircWindowDelegate {
                     layer.isHidden = true
                     pendingHides[ObjectIdentifier(other)] = other
                 } else if pendingHides[ObjectIdentifier(other)] == nil {
-                    other.core.setPageVisible(false)
+                    hideNow(other)
                 }
             }
             if !pendingHides.isEmpty { hideAfterFrame() }
         } else {
-            wrappedTabs.values.filter { $0 !== tab }.forEach { $0.core.setPageVisible(false) }
+            wrappedTabs.values.filter { $0 !== tab }.forEach { hideNow($0) }
         }
         selected = tab
         // loadedtab: Chromium shows and hides a page's view inside its own CATransaction begin/commit
@@ -557,6 +563,16 @@ final class ChromiumWindow: NSObject, EngineWindow, AircWindowDelegate {
         if swap == "outer" { CATransaction.commit() }
         devToolsDock.watch()
         // Do not steal first responder from the command bar. UI calls focus() explicitly.
+    }
+    /// A page hidden in the switch itself (`activateChromiumTab`). Test builds time the ones that were shown.
+    private func hideNow(_ t: ChromiumTab) {
+        #if AIRC_TESTING
+        let shown = t.core.pageVisible, t0 = CACurrentMediaTime()
+        t.core.setPageVisible(false)
+        if shown { TabHideStats.recordImmediate(start: t0) }
+        #else
+        t.core.setPageVisible(false)
+        #endif
     }
     /// Pages whose layer is hidden in this frame and whose engine hide waits for the commit (`activateChromiumTab`).
     private var pendingHides: [ObjectIdentifier: ChromiumTab] = [:]
@@ -600,24 +616,55 @@ final class ChromiumWindow: NSObject, EngineWindow, AircWindowDelegate {
         // (a pass that handled a source skips them), so a block queued by the switch (the Agent page's park) can run
         // before this hide. `AIRC_REDFIX_LATEHIDE=1` makes that order certain: the hide comes after the next main-queue turn.
         if ProcessInfo.processInfo.environment["AIRC_REDFIX_LATEHIDE"] == "1" {
-            DispatchQueue.main.async { DispatchQueue.main.async { [weak self] in self?.settlePendingHides() } }
+            DispatchQueue.main.async { DispatchQueue.main.async { [weak self] in self?.settlePendingHides(afterCommit: true) } }
             return
         }
         #endif
         let o = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, false, CFIndex.max) { [weak self] _, _ in
             self?.hideObserver = nil
-            self?.settlePendingHides()
+            self?.settlePendingHides(afterCommit: true)
         }
         hideObserver = o
         CFRunLoopAddObserver(CFRunLoopGetMain(), o, .commonModes)
     }
 
+    /// hidecommit: how the deferred hide (`hideAfterFrame`) sits in Core Animation transactions. "nested" (the
+    /// default) opens an implicit transaction first, as the switch itself does (loadedtab): Chromium's own
+    /// begin/commit around `setHidden:` (RenderWidgetHostNSViewBridge::SetVisible) then nests, and the change goes out
+    /// with the next turn's commit instead of a synchronous top-level one (with the window's fence on macOS 26) here.
+    /// Test builds can compare in one binary with `AIRC_TAB_HIDE_CA=sync` (before hidecommit).
+    static let hideTransaction: String = {
+        #if AIRC_TESTING
+        return ProcessInfo.processInfo.environment["AIRC_TAB_HIDE_CA"] ?? "nested"
+        #else
+        return "nested"
+        #endif
+    }()
+
     /// Runs the waiting engine hides now. Every other visibility path calls this first, so a page is never left
     /// with only its layer hidden.
-    func settlePendingHides() {
+    func settlePendingHides() { settlePendingHides(afterCommit: false) }
+
+    /// `afterCommit`: called once this turn's Core Animation commit is done (`hideAfterFrame`).
+    private func settlePendingHides(afterCommit: Bool) {
         guard !pendingHides.isEmpty else { return }
         let tabs = pendingHides.values
         pendingHides = [:]
+        #if AIRC_TESTING
+        let t0 = CACurrentMediaTime()
+        #endif
+        // hidecommit: CA's before-waiting commit for this turn (order 2000000) has already run, so this implicit
+        // transaction would wait for the next turn's; the wake-up makes that turn come now (it commits at its own
+        // before-waiting, after any event that arrived meanwhile, which then shares the commit). The layer has been
+        // hidden since the switch frame, so nothing on screen waits for it.
+        let nests = afterCommit && Self.hideTransaction == "nested"
+        if nests { CATransaction.setDisableActions(CATransaction.disableActions()) }
+        defer {
+            if nests { CFRunLoopWakeUp(CFRunLoopGetMain()) }
+            #if AIRC_TESTING
+            if afterCommit { TabHideStats.record(start: t0, nested: nests) }
+            #endif
+        }
         for t in tabs {
             // AppKit keeps a hidden view's layer hidden and shows it again with the view. A page shown again
             // meanwhile left this list then (`cancelPendingHide`); the selected page is never hidden here.
