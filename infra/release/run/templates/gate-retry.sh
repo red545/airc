@@ -15,7 +15,6 @@
 # A cut-only exemption (fast-gate.json change) still goes through the lead/brief first: commit it, move the tooling
 # worktree (detached, never the cut branch), set kit.json gate_basis, `kit.py render --force` (from origin/main), then
 # `gate-retry.sh start devNNN`.
-[[ -f @@OUT@@/fetch-path.sh ]] && source @@OUT@@/fetch-path.sh   # release107: chunked build Mac downloads (opt-in)
 set -uo pipefail
 exec < /dev/null
 out=@@OUT@@; cd $out; K=$out/kit/kitlib.py; dry=@@DRY@@

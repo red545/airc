@@ -1,16 +1,21 @@
-# Airc 0.1.93 public beta
+# Airc 0.1.94 public beta
 
 Airc is an Arc-style browser with a native macOS interface on Chromium 160.0.8195.20.
-This update makes right-click → Inspect on Chromium pages open Developer Tools docked in the window, with the element
-selected, again. It includes everything from 0.1.92. The release manifest records the exact build, source and
-checksums.
+This update makes switching tabs faster on pages that use the Chromium engine. It includes everything from 0.1.93.
+The release manifest records the exact build, source and checksums.
 
 - **Mac:** Apple silicon only, macOS 14 or later. Tested on macOS 26.
 - **Installing:** open the signed, notarized DMG and drag Airc to Applications.
 - **Updates:** Stable checks automatically. Choose Nightly in Settings → General to try newer builds.
   Switching back never downgrades your data.
 
-## New since 0.1.92
+## New since 0.1.93
+
+- **Switching tabs is faster on Chromium pages.** When you leave a page that uses the Chromium engine, Airc no longer
+  waits for the graphics process to finish tearing down that page's display before it shows the next tab, so the tab
+  you switch to appears sooner.
+
+## Included from 0.1.93
 
 - **Inspect from the right-click menu works again on Chromium.** Since 0.1.90, choosing Inspect after right-clicking
   (or ⌃-clicking) a page with the Chromium engine loaded Developer Tools but never showed them. They now open docked

@@ -202,13 +202,6 @@ listing, live site, relproxy). The meaningful dry run is a replay of a published
 - `kit.py`: init / render / preflight / fill / engine. `fill` writes the freeze's cut and build revision (and a new engine's
   UUID after the test build) into every rendered file except the running `freeze.sh`, and records it in `fills.json`.
 - `gate-retry.sh`: dev and counted fast-gate retries (see above).
-- `stage-rsync.py` + `fetch-path.sh` (release107, opt-in: `touch artifacts/<agent>/fetch-chunked`): every kit unit
-  script sources `fetch-path.sh`, which then puts copies of `stage-rsync.py` first on PATH as `rsync` and `scp` (and
-  stage.py does the same for release.sh). A download from the build Mac is fetched in 512 KiB chunks over separate ssh
-  connections (6 at a time, size-checked, retried; `--exclude` honoured, files under 64 KiB left to the real rsync's
-  settle pass), then every DMG/ZIP/delta is compared by sha256 with the build Mac's copy; uploads and other hosts run
-  the real program. Log `stage-rsync.log`. Why: on 15 Dec one TCP stream from the build Mac stalled after ~1-2 MB (the
-  Linux box is on Wi-Fi) while uploads and small transfers were fine; --bwlimit with resume reached ~45 KB/s.
 - `run-linkpaint.py` alternates which arm linkpaint.py times first on every run per engine (new-first, old-first, …;
   `linkpaint-<engine>.order` counts runs and survives moved attempt files; `LINKPAINT_ORDER` forces one).
 - `kitlib.py` (+ `test_kitlib.py`): the parsers the scripts call: freeze time (anchored line only), crash window

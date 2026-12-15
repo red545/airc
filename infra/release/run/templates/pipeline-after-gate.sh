@@ -3,7 +3,6 @@
 # groups via groups.tsv), this release's after-gate hooks (hooks/after-gate/*.sh, e.g. a brief's extra verdict over the
 # gate smokes' evidence; each writes hook-<name>.exit and the chain requires 0), then stage + notarize + distribution,
 # then the release-tier signed checks (ui-checks.sh). Any red stops here.
-[[ -f @@OUT@@/fetch-path.sh ]] && source @@OUT@@/fetch-path.sh   # release107: chunked build Mac downloads (opt-in)
 set -uo pipefail
 out=@@OUT@@; cd $out
 W=@@TREE@@

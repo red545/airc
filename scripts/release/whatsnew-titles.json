@@ -1252,5 +1252,11 @@
     "detail": "With the Chromium engine, right-click any page and choose Inspect: Developer Tools open docked in the window with that element selected, as before 0.1.90.",
     "action": "none",
     "image": null
+  },
+  "Switching tabs is faster on Chromium pages": {
+    "title": "Faster tab switching",
+    "detail": "With the Chromium engine, the tab you switch to now shows sooner: Airc no longer waits on the graphics process to put away the page you're leaving.",
+    "action": "none",
+    "image": null
   }
 }
