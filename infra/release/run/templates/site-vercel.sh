@@ -13,7 +13,19 @@ for i in $(seq 1 90); do
     state=$(python3 -c "import json;print(json.load(open('$out/site-deployment-inspect.json')).get('readyState',''))" 2>/dev/null || true)
     echo "$(date -u +%T) $url $state"
     [[ $state == READY ]] && exit 0
-    [[ $state == ERROR || $state == CANCELED ]] && exit 1
+    [[ $state == ERROR ]] && exit 1
+    if [[ $state == CANCELED ]]; then
+      # kitfix5b (release105): a later push cancelled the identity's deployment in Vercel's queue. Follow the newest
+      # deployment of a descendant that changes no site path since the identity (verify-site.py checks the same).
+      alt=$(python3 $out/kit/kitlib.py site-descendant $out/site-deployments.json $rev @@NOTES_TREE@@ 2>/dev/null || true)
+      [[ -n $alt ]] || { echo "$(date -u +%T) $url CANCELED and no site-identical descendant deployment yet"; sleep 20; continue; }
+      echo "$(date -u +%T) $url CANCELED; following ${alt#* } (descendant, no site-path change): ${alt%% *}"
+      vercel inspect "${alt%% *}" --scope "$AIRC_VERCEL_SCOPE" --format json > $out/site-deployment-inspect.json 2>>$out/site-vercel.err || true
+      state=$(python3 -c "import json;print(json.load(open('$out/site-deployment-inspect.json')).get('readyState',''))" 2>/dev/null || true)
+      echo "$(date -u +%T) ${alt%% *} $state"
+      [[ $state == READY ]] && exit 0
+      [[ $state == ERROR ]] && exit 1
+    fi
   else echo "$(date -u +%T) no deployment for $rev yet"; fi
   sleep 20
 done

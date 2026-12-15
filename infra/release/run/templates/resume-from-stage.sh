@@ -14,4 +14,11 @@ fi
 python3 @@PRIO@@ hold @@AGENT@@ >> pipeline.log 2>&1 || true
 bash after-gate-hooks.sh --resume < /dev/null || { python3 @@PRIO@@ unhold @@AGENT@@ --reason "resume: after-gate hook red" >> pipeline.log 2>&1 || true; exit 1; }
 bash run-stage.sh < /dev/null || { echo "$(date -u +%FT%TZ) stage STOP" >> pipeline.log; exit 1; }
-bash ui-checks.sh < /dev/null
+bash ui-checks.sh < /dev/null; rc=$?
+# kitfix5b (release105/106 ran chain-after-resume.sh by hand): the chain stopped when the after-gate did; start it again
+# once the UI checks are done, unless it already runs (it waits for this script when this runs as unit @@AGENT@@-resume).
+if [[ $rc == 0 && @@DRY@@ != 1 ]] && grep -qE '^[0-9T:.-]+Z ui checks done$' pipeline.log && ! systemctl --user is-active -q @@AGENT@@-chain; then
+  systemd-run --user --unit=@@AGENT@@-chain --collect /bin/bash @@OUT@@/release-chain.sh >> pipeline.log 2>&1 \
+    && python3 $K mark pipeline.log note "resume-from-stage: chain unit @@AGENT@@-chain started" > /dev/null
+fi
+exit $rc

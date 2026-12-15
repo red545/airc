@@ -22,11 +22,15 @@ CLI (used by the rendered scripts; exit 0 = yes/ok, 1 = no, 2 = usage or unreada
   kitlib.py mark PIPELINE.log KIND [NOTE]   append a structured anchor line; KIND resume | gate-ruled | note
   kitlib.py queue-done QUEUE.md AGENT [SINCE]  print the newest "## AGENT <time>: DONE" heading (exit 1 if none)
   kitlib.py deployment DEPLOYMENTS.json REV print the one deployment URL built from REV
+  kitlib.py site-descendant DEPLOYMENTS.json REV REPO   print "<url> <sha>" of a site-identical descendant's deployment
   kitlib.py notes-expect NOTES.md           print the visible lines the changelog page must show
   kitlib.py get KIT.json KEY                print a kit.json value (lists one per line)
   kitlib.py hold-cleanup OUT --by AGENT [--hours H] [--reason TEXT]   hold OUT's final cleanup (OUT/hold-cleanup)
   kitlib.py cleanup-held OUT                exit 0 while OUT/hold-cleanup holds (prints who/until), 1 when not/expired
   kitlib.py release-cleanup OUT             remove OUT/hold-cleanup
+  kitlib.py gate-env RUN_DIR KIT.json RULINGS.json [--attempt N]   SELF (exit 0) / RED (exit 1) for a stopped gate run
+  kitlib.py chain-stop-class PIPELINE.log KIT.json REASON   exit 0 + the ruling when a chain STOP is self-handled (FYI)
+  kitlib.py self-rules KIT.json             check kit.json self_rules and list them
   kitlib.py headline-runs FILE [--count]    check headline-runs.txt rows (kitfix4); print them as JSON (or the count)
 """
 from __future__ import annotations
@@ -172,6 +176,37 @@ def deployment_for(deployments: dict, rev: str) -> str:
     """The Vercel deployment built from exactly this commit (the pushed identity commit)."""
     m = [d for d in deployments.get('deployments', []) if (d.get('meta') or {}).get('githubCommitSha') == rev]
     return m[0]['url'] if len(m) == 1 else ''
+
+
+# apps/marketing/scripts/vercel-ignore.sh's paths, from the repo root: what the site build reads.
+SITE_PATHS = ('apps/marketing', 'docs/user', 'docs/release-notes-beta.md', 'assets/screenshots', 'CHROMIUM_VERSION')
+
+
+def site_descendant_ok(rev: str, sha: str, repo: str) -> tuple[bool, str]:
+    """release105: the identity commit's deployment was CANCELED in Vercel's queue by the next push 30 s later. A
+    deployment of a descendant that changes no site path since the identity shows the same site."""
+    import subprocess
+    g = ['git', '-C', repo]
+    if subprocess.run(g + ['merge-base', '--is-ancestor', rev, sha], capture_output=True).returncode != 0:
+        return False, f'{sha[:8]} does not contain the identity {rev[:8]}'
+    ch = subprocess.run(g + ['diff', '--name-only', rev, sha, '--', *SITE_PATHS], capture_output=True, text=True)
+    if ch.returncode != 0:
+        return False, f'git diff {rev[:8]} {sha[:8]} failed: {ch.stderr.strip()[:120]}'
+    if ch.stdout.split():
+        return False, f'{sha[:8]} changes site paths since the identity {rev[:8]}: {ch.stdout.split()[:4]}'
+    return True, f'{sha[:8]} contains the identity {rev[:8]} and changes no site path since it'
+
+
+def descendant_deployment(deployments: dict, rev: str, repo: str) -> tuple[str, str]:
+    """The newest production deployment (not CANCELED/ERROR) of a site-identical descendant of rev: (url, sha)."""
+    ds = sorted(deployments.get('deployments', []), key=lambda d: -(d.get('createdAt') or 0))
+    for d in ds:
+        sha = (d.get('meta') or {}).get('githubCommitSha') or ''
+        if not sha or sha == rev or d.get('target') not in (None, 'production') or d.get('state') in ('CANCELED', 'ERROR'):
+            continue
+        if site_descendant_ok(rev, sha, repo)[0]:
+            return d['url'], sha
+    return '', ''
 
 
 def _visible(md: str) -> str:
@@ -348,6 +383,173 @@ def headline_verdict(r: dict, rc: int, log_text: str | None) -> tuple[bool, str]
     return ok, why
 
 
+# --- kitfix5b (release104-106): stops the release agent handles itself under a standing ruling --------------------
+
+# Self-rules a release brief can switch on in kit.json "self_rules" ({kind: "lead <time>: ..."} or
+# {kind: {"ruling": ..., "max": N}}). The standing fast-gate pipreturn ruling needs no entry: it comes from
+# infra/release/standing-rulings.json until the lead lifts it.
+SELF_RULE_KINDS = {
+    'osascript-window-state': "a counted fast-gate run stopped only by the runner's own osascript fast-window-state.js "
+                              "TimeoutExpired 5 s, 0 FAIL lines, no crash, app main thread idle in the run loop",
+    'pipreturn-exempt': 'an uncounted dev run stopped only by pipreturn-rapid (FAIL or its SIGTERM), no crash: the '
+                        "brief's cut-only exemption follows",
+    'prelive-linkpaint-abba': "the first pre-LIVE linkpaint red: the second (old-first) run and the lead's ABBA rule follow",
+    'prev-gate-reds': "gate smokes reds that were all red in the previous release's gate too, critical []: rerun + "
+                      'gate-ruling.txt follow',
+}
+GATE_GENERIC = re.compile(r"^(runner exit -?\d+|state [A-Z-]+|\d+ cases, not \d+)$")
+CASE_PROBLEM = re.compile(r"^(webkit|chromium)/([a-z0-9-]+) (FAIL|[A-Z-]+|exit \{.*\})$")
+SIGTERM_ONLY = re.compile(r"^exit \{'[0-9]+': 15\}$")
+OSASCRIPT_TIMEOUT = re.compile(r"TimeoutExpired\(\['/usr/bin/osascript', '-l', 'JavaScript', '[^']*fast-window-state\.js'"
+                               r"(, '[^']*')*\], 5\)")
+FAIL_LINE = re.compile(r'^(\[snapshot\] )?(FAIL|ENGINE-FAIL)\b')
+
+
+def self_rules(kit: dict) -> dict:
+    """kit.json self_rules as {kind: {"ruling": str, "max": int|None}}; an unknown kind or a missing ruling is a KitError
+    (preflight shows it), so a typo never silently turns an ASK into an FYI."""
+    out = {}
+    for kind, v in (kit.get('self_rules') or {}).items():
+        if kind not in SELF_RULE_KINDS:
+            raise KitError(f'kit.json self_rules: unknown kind {kind!r} (known: {", ".join(sorted(SELF_RULE_KINDS))})')
+        r = v if isinstance(v, dict) else {'ruling': v}
+        if not str(r.get('ruling', '')).strip().lower().startswith(('lead ', 'brief ')):
+            raise KitError(f'kit.json self_rules {kind}: "ruling" must quote the lead ruling ("lead <UTC time>: ..." or '
+                           f'"brief <agent> <date>: ...")')
+        out[kind] = {'ruling': str(r['ruling']).strip(), 'max': r.get('max')}
+    return out
+
+
+def standing_fast_gate(rulings: dict) -> dict | None:
+    """The standing pipreturn-rapid hard-timeout ruling (standing-rulings.json fast_gate), None once lifted."""
+    for e in rulings.get('fast_gate', []):
+        if 'pipreturn-rapid' in e.get('target', '') and not e.get('lifted'):
+            return e
+    return None
+
+
+def _case_text(c: Path, *names: str) -> str:
+    return ''.join((c / n).read_text(errors='replace') for n in names if (c / n).exists())
+
+
+def gate_env(run_dir: Path, kit: dict, rulings: dict, attempt: int | None = None) -> tuple[bool, str]:
+    """Classify a STOPped fast-gate run folder (gate-development/devNNN or gate/). (True, 'SELF ...') when every
+    problem is explained by the standing pipreturn ruling or a self_rules kind the brief switched on; else
+    (False, 'RED ...'). Never self-handled: no verdict, a run that did not launch, a crash report, a UserNotificationCenter
+    alert, a SLOW-QUIT, a teardown watchdog, a changed driver or any FAIL line outside an exempted case."""
+    d = Path(run_dir)
+    if not (d / 'verdict.json').is_file():
+        return False, f'RED {d.name}: no verdict.json'
+    v = json.loads((d / 'verdict.json').read_text())
+    if v.get('verdict') == 'GO':
+        return False, f'RED {d.name}: verdict GO, nothing to classify'
+    rl = _case_text(d, 'runner.log')
+    if '@@LOCKED@@' not in rl or 'FileExistsError' in rl:
+        return False, f'RED {d.name}: the run did not launch (runner.log without @@LOCKED@@ or with FileExistsError)'
+    if v.get('crash_reports'):
+        return False, f'RED {d.name}: crash reports {v["crash_reports"]}'
+    rules = self_rules(kit)
+    standing = standing_fast_gate(rulings)
+    counted = d.name == 'gate' or d.name.startswith('gate-attempt')
+    cases: dict[str, list[str]] = {}
+    for p in v.get('problems', []):
+        if GATE_GENERIC.match(p):
+            continue
+        m = CASE_PROBLEM.match(p)
+        if not m:
+            return False, f'RED {d.name}: {p}'
+        cases.setdefault(f'{m.group(1)}/{m.group(2)}', []).append(m.group(3))
+    if not cases:
+        return False, f'RED {d.name}: problems {v.get("problems")} name no case'
+    why, used = [], {}
+    for case, kinds in sorted(cases.items()):
+        engine, script = case.split('/')
+        c = d / f'{engine}-{script}'
+        r = json.loads((c / 'result.json').read_text()) if (c / 'result.json').is_file() else {}
+        err = str(r.get('error'))
+        text = _case_text(c, 'log.txt', 'stdout.txt')
+        fails = [l for l in text.splitlines() if FAIL_LINE.match(l)]
+        other = [k for k in kinds if k != 'FAIL' and not SIGTERM_ONLY.match(k)]
+        if other:
+            return False, f'RED {case}: {other}'
+        if script == 'pipreturn-rapid' and standing and 'Case/global hard timeout' in err and not fails:
+            waits = [float(x) for x in re.findall(r'open runs after waiting ([0-9.]+) s', _case_text(c, 'stderr.txt'))]
+            if re.search(r'^(\[snapshot\] )?PASS ', text, re.M) and waits and min(waits) >= 2:
+                why.append(f'{case} hard timeout, 0 FAIL, PiP waits {min(waits):.2f}-{max(waits):.2f} s')
+                used['standing pipreturn-rapid'] = standing.get('ruled', 'standing-rulings.json fast_gate')
+                continue
+        if 'osascript-window-state' in rules and 'FAIL' in kinds and OSASCRIPT_TIMEOUT.search(err) and not fails:
+            st = next(iter(sorted(c.glob('watchdog-sample-*.txt'))), None)
+            s = st.read_text(errors='replace') if st else ''
+            m = re.search(r'\b(\d+) __CFRunLoopServiceMachPort ', s)
+            if m and re.search(rf'\b{m.group(1)} mach_msg2_internal ', s):
+                mx = rules['osascript-window-state']['max']
+                if counted and mx and attempt and attempt > int(mx):
+                    return False, f'RED {case}: osascript timeout again in counted attempt {attempt} (self-rule allows {mx})'
+                why.append(f'{case} osascript fast-window-state.js TimeoutExpired 5 s, 0 FAIL, main thread idle ({m.group(1)} samples)')
+                used['osascript-window-state'] = rules['osascript-window-state']['ruling']
+                continue
+        if 'pipreturn-exempt' in rules and script == 'pipreturn-rapid' and not counted:
+            why.append(f'{case} {"+".join(kinds)} ({len(fails)} FAIL line(s)), no crash: cut-only exemption next')
+            used['pipreturn-exempt'] = rules['pipreturn-exempt']['ruling']
+            continue
+        return False, f'RED {case}: {err[:160]}' + (f'; FAIL lines {fails[:2]}' if fails else '')
+    rulings_s = '; '.join(f'{k} ({r})' for k, r in used.items())
+    return True, f'SELF {d.name}: {"; ".join(why)} - under {rulings_s}'
+
+
+GATE_ENV_LINE = re.compile(r'^\S+Z gate-env (\S+): (SELF|RED) (.*)$')
+GATE_RUN_LINE = re.compile(r'^\S+Z (dev\d{3}|release001)( attempt \d+)? (GO|STOP)\b')
+SMOKES_RED = re.compile(r"gate smokes red: .*?reds (\[.*?\]) critical (\[.*?\])")
+
+
+def _ids(s: str) -> set[str]:
+    return set(re.findall(r"'([^']+)'", s))
+
+
+def chain_stop_class(reason: str, pipeline_log: str, kit: dict, prev_pipeline_log: str | None = None) -> tuple[bool, str]:
+    """Is a chain STOP one the release agent handles under a standing ruling or a brief's self-rule? (True, '<kind>
+    (<ruling>): <evidence>') posts an FYI; (False, why) keeps the ASK @lead. Fails closed: anything unparsed is an ASK."""
+    rules = self_rules(kit)
+    lines = pipeline_log.splitlines()
+    if reason.startswith("after-gate ended without 'ui checks done'"):
+        if not any(re.match(r'^\S+Z release001 GO$', l) for l in lines):
+            run_i = max((i for i, l in enumerate(lines) if GATE_RUN_LINE.match(l)), default=-1)
+            env = [(i, GATE_ENV_LINE.match(l)) for i, l in enumerate(lines) if GATE_ENV_LINE.match(l)]
+            if run_i < 0 or not env or env[-1][0] < run_i:
+                return False, 'no gate-env classification after the last gate run'
+            i, m = env[-1]
+            after = [l for l in lines[i + 1:] if re.match(r'^\S+Z note: \(gate-retry: .*(INVALID|exceed|no attempts left)', l)]
+            if after:
+                return False, after[-1].split('note: ', 1)[1].strip('()')
+            if m.group(2) != 'SELF':
+                return False, m.group(3)
+            if m.group(1) == 'release001':     # a counted attempt: SELF only while the brief allows another one
+                done = sum(1 for _, e in env if e.group(1) == 'release001')
+                mx = int(kit.get('counted_attempts') or 1)
+                if done >= mx:
+                    return False, f'{m.group(3)} - but counted attempt {done} of kit.json counted_attempts {mx}: no retry left'
+            return True, m.group(3)
+        reason = 'gate smokes'
+    if reason.startswith(('gate smokes', 'gate reds differ')):
+        reds = [SMOKES_RED.search(l) for l in lines if 'gate smokes red:' in l and not l.split(' ', 1)[-1].startswith(('chain:', 'note:'))]
+        reds = [m for m in reds if m]
+        if 'prev-gate-reds' not in rules or not reds or prev_pipeline_log is None:
+            return False, 'gate smokes red (no prev-gate-reds self-rule or no previous gate record)'
+        cur, crit = _ids(reds[-1].group(1)), _ids(reds[-1].group(2))
+        prev = set().union(*[_ids(m.group(1)) for m in (SMOKES_RED.search(l) for l in prev_pipeline_log.splitlines()) if m] or [set()])
+        if crit or not cur or not cur <= prev:
+            return False, f'gate smokes reds {sorted(cur)} critical {sorted(crit)}; new vs the previous gate: {sorted(cur - prev)}'
+        return True, f'gate smokes reds {sorted(cur)} were red in the previous gate too, critical [] - under prev-gate-reds ({rules["prev-gate-reds"]["ruling"]})'
+    m = re.match(r'^prelive-linkpaint-([a-z]+)\.exit = [1-9]', reason)
+    if m:
+        n = sum(1 for l in lines if re.match(rf'^\S+Z prelive linkpaint {m.group(1)} rc [1-9]', l))
+        if 'prelive-linkpaint-abba' in rules and n == 1:
+            return True, f'first pre-LIVE linkpaint {m.group(1)} red; the old-first second run follows - under prelive-linkpaint-abba ({rules["prelive-linkpaint-abba"]["ruling"]})'
+        return False, f'pre-LIVE linkpaint {m.group(1)} red ({n} red run(s))'
+    return False, 'no standing ruling covers this stop'
+
+
 def main(argv: list[str]) -> int:
     if len(argv) < 2:
         print(__doc__); return 2
@@ -380,6 +582,9 @@ def main(argv: list[str]) -> int:
         if cmd == 'deployment':
             url = deployment_for(json.loads(Path(args[0]).read_text()), args[1])
             print(url); return 0 if url else 1
+        if cmd == 'site-descendant':
+            url, sha = descendant_deployment(json.loads(Path(args[0]).read_text()), args[1], args[2])
+            print(f'{url} {sha}' if url else ''); return 0 if url else 1
         if cmd == 'notes-expect':
             print('\n'.join(notes_expectations(Path(args[0]).read_text()))); return 0
         if cmd == 'get':
@@ -412,6 +617,21 @@ def main(argv: list[str]) -> int:
             p = Path(args[0])
             rows = headline_runs(p.read_text()) if p.is_file() else []
             print(len(rows) if '--count' in args[1:] else json.dumps(rows, indent=1)); return 0
+        if cmd == 'gate-env':
+            import argparse
+            a = argparse.ArgumentParser(prog='kitlib.py gate-env'); a.add_argument('run_dir'); a.add_argument('kit')
+            a.add_argument('rulings'); a.add_argument('--attempt', type=int)
+            a = a.parse_args(args)
+            ok, why = gate_env(Path(a.run_dir), json.loads(Path(a.kit).read_text()), json.loads(Path(a.rulings).read_text()), a.attempt)
+            print(why); return 0 if ok else 1
+        if cmd == 'chain-stop-class':
+            kit = json.loads(Path(args[1]).read_text())
+            prev = Path(kit['paths']['OUT']).parent / kit.get('prev_agent', '') / 'pipeline.log'
+            ok, why = chain_stop_class(args[2], Path(args[0]).read_text(), kit, prev.read_text() if kit.get('prev_agent') and prev.is_file() else None)
+            print(why); return 0 if ok else 1
+        if cmd == 'self-rules':
+            r = self_rules(json.loads(Path(args[0]).read_text()))
+            print('\n'.join(f'{k}: {v["ruling"]}' + (f' (max {v["max"]})' if v['max'] else '') for k, v in r.items())); return 0
         if cmd == 'release-cleanup':
             f = Path(args[0]) / 'hold-cleanup'
             f.unlink(missing_ok=True); print(f'{f}: released'); return 0

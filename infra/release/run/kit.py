@@ -6,6 +6,11 @@
       Derives the previous build, revision, cut and engine from the previous release's folder, writes
       <out>/kit.json, then renders. Never overwrites a frozen folder.
   kit.py render --out DIR [--force]   re-render from <out>/kit.json (after editing it, before the freeze)
+      --force on a FROZEN folder (a post-freeze change, e.g. a cut-only exemption; kitfix5b): the templates must be
+      origin/main's, never the tooling tree's (it sits at the cut, whose kit can be older). A kit.py whose
+      infra/release/run differs from origin/main re-runs itself from the worktree worktrees/<agent>-kit, detached at
+      origin/main (created or moved there; never the tooling or notes worktree); --no-main-kit refuses instead. The
+      freeze fills (fills.json, else frozen.json + plan.json) are applied again after the render.
   kit.py preflight --out DIR [--no-mac]   every dependency a freeze, stage, publish and tail need
   kit.py fill --out DIR NAME=VALUE ...   fill a freeze/test-build placeholder in every rendered file
   kit.py engine --out DIR --uuid UUID [--ready SHA] [--chromium V] [--variant official|release]
@@ -57,6 +62,10 @@ DEFAULTS = {
     'gate_force': [], 'gate_need': [], 'gate_add': [],
     # Scenario names the planner calls new that the lead ruled not new for this cut ({script: ruling}; plan-fix).
     'new_scripts_ruled': {},
+    # kitfix5b: chain stops the brief lets the release agent handle itself, posted as FYI ({kind: "lead <time>: ..."};
+    # kitlib SELF_RULE_KINDS), and how many counted fast-gate attempts gate-retry.sh may run (more than 1 only from the
+    # lead or the brief). Never inherited from the previous release.
+    'self_rules': {}, 'counted_attempts': 1,
     'aidemo': '--if-changed',
     # engine_mode new: the new framework's UUID when known (the engine agent's REPORT); mic-first and run-gate assert it.
     'expect_engine_uuid': '',
@@ -441,7 +450,97 @@ def fill(out: Path, pairs: list[str]) -> int:
             tmp.replace(p)
             n += 1
     print(f'filled {", ".join(subs)} in {n} files')
+    # kitfix5b: remembered, so a post-freeze `render --force` puts every fill back (release106 filled by hand).
+    fj = out / 'fills.json'
+    have = json.loads(fj.read_text()) if fj.is_file() else {}
+    have.update(subs)
+    tmp = fj.with_name('fills.json.tmp')
+    tmp.write_text(json.dumps(have, indent=1, sort_keys=True) + '\n')
+    tmp.replace(fj)
     return 0
+
+
+def freeze_fills(out: Path) -> dict:
+    """The fills a frozen folder had: fills.json (kit.py fill records every call), else what freeze.sh filled, derived
+    from frozen.json and plan.json (folders frozen before kitfix5b), plus NEW_UUID_TBD from engine-uuid.txt."""
+    fj = out / 'fills.json'
+    if fj.is_file():
+        return json.loads(fj.read_text())
+    fz = json.loads((out / 'frozen.json').read_text())
+    rev, cut = fz['buildrev'], fz['cut']
+    subs = dict(BUILDREV_TBD=rev, BUILDREV8_TBD=rev[:8], CUT_TBD=cut, CUT8_TBD=cut[:8])
+    if (out / 'plan.json').is_file():
+        subs['TAIL_N'] = str(len(json.loads((out / 'plan.json').read_text())['tail']))
+    if (out / 'engine-uuid.txt').is_file() and json.loads((out / 'kit.json').read_text()).get('engine_mode') == 'new':
+        subs['NEW_UUID_TBD'] = (out / 'engine-uuid.txt').read_text().strip()
+    return subs
+
+
+KIT_REL = 'infra/release/run'
+
+
+def fetch_origin(cwd: Path = HERE) -> None:
+    r = subprocess.run(['git', '-C', str(cwd), 'fetch', '-q', 'origin'], capture_output=True, text=True)
+    if r.returncode:
+        print(f'WARN git fetch origin failed ({r.stderr.strip()[:120]}): comparing with the last fetched origin/main')
+
+
+def kit_diff_main(cwd: Path = HERE) -> list[str]:
+    """Kit files where this checkout (HEAD plus uncommitted changes) differs from origin/main."""
+    r = subprocess.run(['git', '-C', str(cwd), 'diff', '--name-only', 'origin/main', '--', '.'],
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        raise SystemExit(f'cannot compare {cwd} with origin/main: {r.stderr.strip()}')
+    return r.stdout.split()
+
+
+def main_kit_worktree(kit: dict, repo: Path = REPO) -> Path:
+    """worktrees/<agent>-kit, detached at origin/main: created, or moved there when clean. Never the release's tooling
+    or notes worktree (a running release's tree must not move)."""
+    wt = Path(kit['paths']['TREE']).parent / (kit['agent'] + '-kit')
+    if wt.resolve() in {Path(kit['paths']['TREE']).resolve(), Path(kit['paths']['NOTES_TREE']).resolve()}:
+        raise SystemExit(f'{wt} is the tooling or notes worktree: not moving it')
+    if (wt / '.git').exists():
+        if git('status', '--porcelain', '--untracked-files=no', cwd=wt):
+            raise SystemExit(f'{wt} has uncommitted changes: not moving it to origin/main')
+        git('checkout', '-q', '--detach', 'origin/main', cwd=wt)
+    else:
+        git('worktree', 'add', '-q', '--detach', str(wt), 'origin/main', cwd=repo)
+    return wt
+
+
+def render_cli(out: Path, force: bool, main_kit: bool = True) -> int:
+    """kit.py render: a post-freeze render runs origin/main's kit (kitfix5b, release106) and re-applies the fills."""
+    frozen = (out / 'frozen.json').exists()
+    if frozen and force:
+        fetch_origin()
+        diff = kit_diff_main()
+        if diff:
+            msg = (f'!!! {HERE} is not origin/main\'s kit ({len(diff)} file(s) differ: {", ".join(diff[:4])}). A frozen '
+                   f'folder is re-rendered only from origin/main (the tooling tree sits at the cut and its templates '
+                   f'can be older than main\'s kit fixes; release106). !!!')
+            if not main_kit or os.environ.get('KIT_MAIN_REEXEC'):
+                raise SystemExit(msg + f'\n  git -C {REPO} worktree add --detach <dir> origin/main && python3 '
+                                       f'<dir>/{KIT_REL}/kit.py render --out {out} --force')
+            print(msg)
+            wt = main_kit_worktree(json.loads((out / 'kit.json').read_text()))
+            print(f'render: re-running from {wt} (origin/main {git("rev-parse", "--short=8", "HEAD", cwd=wt)})', flush=True)
+            os.execve(sys.executable, [sys.executable, str(wt / KIT_REL / 'kit.py'), 'render', '--out', str(out), '--force'],
+                      dict(os.environ, KIT_MAIN_REEXEC='1'))
+    elif not frozen:
+        try:
+            diff = kit_diff_main()
+        except SystemExit:
+            diff = []
+        if diff:
+            print(f'WARN this kit differs from origin/main in {len(diff)} file(s) ({", ".join(diff[:4])}): render from '
+                  f'a checkout at origin/main unless that is intended')
+    rc = render(out, force)
+    if rc == 0 and frozen and force:
+        subs = freeze_fills(out)
+        print(f'render: frozen folder, applying the freeze fills again ({", ".join(sorted(subs))})')
+        rc = fill(out, [f'{k}={v}' for k, v in subs.items()])
+    return rc
 
 
 # --- preflight ------------------------------------------------------------------------------------
@@ -488,7 +587,7 @@ def preflight(a) -> int:
     for f in man['files']:
         t = (out / f).read_text(errors='replace')
         left += [f'{f}: @@{m}@@' for m in PLACEHOLDER.findall(t) if m not in PROTOCOL_TOKENS]
-        if frozen:
+        if frozen and f != 'freeze.sh':   # freeze.sh is never filled (bash runs it while it fills): its fill line stays
             tbd += [f'{f}: {x}' for x in FREEZE_FILLS if x != 'NEW_UUID_TBD' and re.search(r'\b' + x + r'\b', t)]
     P.check(not left, 'no unrendered placeholders' + (f': {left[:3]}' if left else ''))
     if frozen:
@@ -599,6 +698,24 @@ def preflight(a) -> int:
             errs = [(r.stderr.strip().splitlines() or ['write-notes.py --check failed'])[-1]]
         P.check(r.returncode == 0, "notes/lines.json follows the What's New rules (write-notes.py --check)"
                 + ('' if r.returncode == 0 else ':\n     ' + '\n     '.join(errs)))
+    # 9d. kitfix5b: kit.json self_rules (chain stops posted as FYI) name known kinds and quote a ruling; counted_attempts.
+    sys.path.insert(0, str(HERE))
+    import kitlib
+    try:
+        sr = kitlib.self_rules(kit)
+        names = ', '.join(f'{k} ({v["ruling"][:40]})' for k, v in sr.items()) or 'none'
+        P.check(True, f'kit.json self_rules: {names}')
+    except kitlib.KitError as e:
+        P.check(False, str(e))
+    ca = kit.get('counted_attempts', 1)
+    P.check(isinstance(ca, int) and 1 <= ca <= 9, f'kit.json counted_attempts {ca!r} is 1-9 (gate-retry.sh; > 1 only from '
+            f'the lead or the brief)')
+    kc = man.get('kit_commit', '')
+    repo = REPO if (REPO / '.git').exists() else ARCFORK / 'airc'
+    if kc and (repo / '.git').exists():
+        r = subprocess.run(['git', '-C', str(repo), 'diff', '--quiet', kc, 'origin/main', '--', KIT_REL])
+        P.check(r.returncode == 0, f'rendered by kit {kc[:8]}, same {KIT_REL} as origin/main (re-render: kit.py render '
+                f'--out {out}{" --force (re-runs from origin/main)" if frozen else ""})', warn=True)
     # 9c. kitfix4: headline-runs.txt (after-gate hook "headlines", e.g. checks on the Chromium engine test gate).
     hl = out / 'headline-runs.txt'
     if hl.is_file():
@@ -668,6 +785,8 @@ def main() -> int:
     r = sp.add_parser('render')
     r.add_argument('--out', required=True)
     r.add_argument('--force', action='store_true')
+    r.add_argument('--no-main-kit', action='store_true', help='on a frozen folder: refuse instead of re-running from '
+                   'worktrees/<agent>-kit at origin/main')
     p = sp.add_parser('preflight')
     p.add_argument('--out', required=True)
     p.add_argument('--no-mac', action='store_true')
@@ -689,7 +808,7 @@ def main() -> int:
     if a.cmd == 'init':
         return init(a)
     if a.cmd == 'render':
-        return render(Path(a.out), a.force)
+        return render_cli(Path(a.out), a.force, not a.no_main_kit)
     if a.cmd == 'preflight':
         return preflight(a)
     return fill(Path(a.out), a.pairs)

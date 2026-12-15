@@ -1,16 +1,22 @@
-# Airc 0.1.92 public beta
+# Airc 0.1.93 public beta
 
 Airc is an Arc-style browser with a native macOS interface on Chromium 160.0.8195.20.
-This update makes switching to a tab that's already loaded much faster with the Chromium engine, and gets text you
-type after ⌘T in a full-screen video into the Command Bar sooner. It includes everything from 0.1.91. The release
-manifest records the exact build, source and checksums.
+This update makes right-click → Inspect on Chromium pages open Developer Tools docked in the window, with the element
+selected, again. It includes everything from 0.1.92. The release manifest records the exact build, source and
+checksums.
 
 - **Mac:** Apple silicon only, macOS 14 or later. Tested on macOS 26.
 - **Installing:** open the signed, notarized DMG and drag Airc to Applications.
 - **Updates:** Stable checks automatically. Choose Nightly in Settings → General to try newer builds.
   Switching back never downgrades your data.
 
-## New since 0.1.91
+## New since 0.1.92
+
+- **Inspect from the right-click menu works again on Chromium.** Since 0.1.90, choosing Inspect after right-clicking
+  (or ⌃-clicking) a page with the Chromium engine loaded Developer Tools but never showed them. They now open docked
+  in the same window again, with the element you clicked selected in Elements, as ⌥⌘I and ⌥⌘C already did.
+
+## Included from 0.1.92
 
 - **Faster switching to loaded tabs.** Switching to a tab that is already loaded is much quicker with the Chromium
   engine: Airc no longer makes macOS redraw the window in the middle of the switch, so the page you pick appears
@@ -1319,3 +1325,5 @@ Source: `cf2771d02e297daccee2ffa9fef8f4573a17dabd`. Build: `202612132248`. Chann
 Source: `4cdf7a1e82af61fd96113bcd6f09c16a88bfddf8`. Build: `202612141305`. Channel: stable. Engine: release (non-official, AIRC_ENGINE_OUT=release).
 
 Source: `206bccc4e0c969ca09e23c24d5958b0450fdfa6a`. Build: `202612150259`. Channel: stable. Engine: release (non-official, AIRC_ENGINE_OUT=release).
+
+Source: `680664f1d9936859f8bf7d3fdce3bdf06e9a0525`. Build: `202612150901`. Channel: stable. Engine: release (non-official, AIRC_ENGINE_OUT=release).

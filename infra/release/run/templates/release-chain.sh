@@ -12,9 +12,20 @@ N=@@NOTES_TREE@@
 log(){ echo "$(date -u +%FT%TZ) chain: $*" >> $out/pipeline.log; }
 hist(){ echo "$(date -u +%FT%TZ) $*$([[ $dry == 1 ]] && echo ' (DRY RUN)')" >> $out/HISTORY.md; }
 post(){ printf '\n## @@AGENT@@ %s: %s\n' "$(date -u +%Y-%m-%dT%H:%MZ)" "$1" >> $q; }
-stop(){ log "STOP: $1"; hist "chain STOP: $1"; post "ASK chain stopped before the next step: $1 (evidence artifacts/@@AGENT@@/pipeline.log). @lead"; exit 1; }
+# kitfix5b (release104-106): a stop the release agent handles itself under a standing ruling or a kit.json self_rules
+# kind (gate STOP retries, a cut-only exemption, the fast-window-state self-rule, the pre-LIVE linkpaint ABBA run,
+# reds already red in the previous gate) posts an FYI naming the ruling; everything else, and anything the classifier
+# can't read, stays an ASK @lead (kitlib chain-stop-class fails closed).
+stop(){ log "STOP: $1"; hist "chain STOP: $1"
+  local sr; if sr=$(python3 $K chain-stop-class pipeline.log kit.json "$1" 2>/dev/null); then
+    log "STOP self-handled: $sr"
+    post "FYI chain stopped before the next step, self-handled under a standing ruling (no lead action needed): $1. $sr (evidence artifacts/@@AGENT@@/pipeline.log)"
+  else post "ASK chain stopped before the next step: $1 (evidence artifacts/@@AGENT@@/pipeline.log). @lead"; fi
+  exit 1; }
 
-while systemctl --user is-active -q @@AGENT@@-gate || systemctl --user is-active -q @@AGENT@@-after-gate; do sleep 30; done
+# release105: the chain also waits for a resume (resume-from-stage.sh as unit @@AGENT@@-resume) and gate retries.
+busy(){ local u; for u in gate after-gate resume; do systemctl --user is-active -q @@AGENT@@-$u && return 0; done; return 1; }
+while busy; do sleep 30; done
 grep -qE '^[0-9T:.-]+Z ui checks done$' pipeline.log ||   # release102: whole line; the STOP text quotes the phrase
    stop "after-gate ended without 'ui checks done' (gate, stage or signed checks red)"
 # A red gate goes on only after a ruling: gate-ruling.txt's first line must be the exact "gate smokes red: …" text in

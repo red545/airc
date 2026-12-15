@@ -138,6 +138,56 @@ relaunch halves, unchanged in todaycrash's diff, never catalogued), put them in 
 pass; plan.txt prints each and plan.json keeps them (`new_scripts_ruled`). A real new check still needs a catalog or
 `--extra` entry with its owner's PASS count.
 
+## After the freeze: render from main, refreeze, gate retries, FYI stops (kitfix5b, release104-106)
+
+- **Post-freeze render.** A change after the freeze (e.g. a cut-only gate exemption) re-renders with
+  `python3 infra/release/run/kit.py render --out artifacts/<agent> --force` from **any** checkout: on a frozen folder,
+  a kit whose `infra/release/run` differs from origin/main (the tooling tree sits at the cut; release106's templates
+  predated 08501569) re-runs itself from `worktrees/<agent>-kit`, detached at origin/main (created, or moved there when
+  clean; never the tooling or notes worktree). `--no-main-kit` refuses instead and prints the commands. The freeze
+  fills come back by themselves: `kit.py fill` records every call in `fills.json` (older folders: from `frozen.json`
+  and `plan.json`). Preflight no longer FAILs on `freeze.sh`'s own fill line, and WARNs when the folder was rendered by
+  a kit other than origin/main's.
+- **Refreeze.** After a freeze that stopped before `frozen.json` (e.g. at plan-fix) and a fix on main, freeze again on
+  the same cut with the committed notes: `bash freeze-run.sh --refreeze` (or start the autofreeze unit with
+  `auto-freeze.sh --refreeze`). It reads the cut from the notes worktree (its two `<version>` notes commits on top) and
+  sets `NOTES_BASE=<cut>` + `KIT_SKIP_NOTES=1`; it refuses on a frozen folder, when the notes commits aren't on top, or
+  when a `NOTES_BASE` you set names another commit. HISTORY's freeze line says `(refreeze)`.
+- **Tooling tree detached.** `freeze.sh` leaves the tooling worktree detached at the build revision, not on
+  `release/<v>-cut`, so a cut-only exemption committed there never moves the cut branch (release105).
+- **Gate stops are classified.** Every dev/counted STOP writes `<time> gate-env <run>: SELF|RED …` (`kitlib gate-env`).
+  SELF = every problem is the standing pipreturn-rapid hard-timeout ruling (`standing-rulings.json` fast_gate, until
+  lifted) or a kind the brief switched on in `kit.json` `self_rules` (below). Never SELF: a run that did not launch, a
+  crash report, a UserNotificationCenter alert, SLOW-QUIT, a teardown watchdog, a changed driver, any other FAIL.
+- **Retries: `gate-retry.sh start [devNNN ...]`** (replaces release104-106's hand-made resume-gate/counted-gate). It runs
+  as unit `<agent>-gate` and starts the after-gate and chain units like freeze-run.sh. Named dev runs go one by one
+  until a GO (a RED stop ends it); then the counted release001: the earlier attempt is moved aside first, here
+  (`gate` → `gate-attemptN`) and on buildmac (`build/fast-gate-release001`, `build/alert-watch-release001` →
+  `*-attemptN`), an attempt without `@@LOCKED@@` (or with FileExistsError) is INVALID and stops, and a SELF stop is
+  retried while the attempt number is at most `kit.json` `counted_attempts` (default 1; more only from the lead or the
+  brief).
+- **Self-handled chain stops post an FYI.** The chain's STOP asks `kitlib chain-stop-class`; when a standing ruling or a
+  `self_rules` kind covers the stop, it posts `FYI chain stopped before the next step, self-handled under a standing
+  ruling (no lead action needed): <stop>. <ruling and evidence>`; everything else, and anything it can't parse, stays
+  `ASK … @lead`. Covered: a SELF gate stop (a counted one only while `counted_attempts` allows another), the first
+  pre-LIVE linkpaint red (`prelive-linkpaint-abba`), gate smokes reds that were all red in the previous release's gate
+  with critical [] (`prev-gate-reds`). `self_rules` kinds, each with the ruling quoted (`"lead <UTC time>: …"` or
+  `"brief <agent> <date>: …"`; preflight checks them):
+  ```json
+  "counted_attempts": 3,
+  "self_rules": {"osascript-window-state": {"ruling": "lead 2026-12-15T01:56:59Z: …", "max": 3},
+                 "pipreturn-exempt": "brief release106 2026-12-15: cut-only exemption",
+                 "prelive-linkpaint-abba": "lead … : ABBA mean diff <= +0.15 s",
+                 "prev-gate-reds": "brief release106 2026-12-15: reds also red in the previous gate are pre-existing"}
+  ```
+  None of this changes what blocks: the chain still stops, and the release agent still rules, reruns or resumes.
+- **Resume restarts the chain.** The chain also waits while `<agent>-resume` runs (start `resume-from-stage.sh` as that
+  unit), and `resume-from-stage.sh` starts the chain unit itself once "ui checks done" is logged, unless it is running.
+- **Identity deploy cancelled.** If a later push cancels the identity commit's Vercel deployment in the queue
+  (release105's exemption revert 30 s later), `site-vercel.sh` follows the newest deployment of a descendant that changes
+  no site path since the identity, and `verify-site.py` accepts exactly that. Still: revert an exemption only after
+  site-vercel is READY.
+
 ## Dry run
 
 `kit.py init … --dry-run --out <dir> [--tree <worktree>] [--notes-tree <worktree>]` renders a folder whose queue posts
@@ -150,7 +200,8 @@ listing, live site, relproxy). The meaningful dry run is a replay of a published
 ## Files
 
 - `kit.py`: init / render / preflight / fill / engine. `fill` writes the freeze's cut and build revision (and a new engine's
-  UUID after the test build) into every rendered file except the running `freeze.sh`.
+  UUID after the test build) into every rendered file except the running `freeze.sh`, and records it in `fills.json`.
+- `gate-retry.sh`: dev and counted fast-gate retries (see above).
 - `run-linkpaint.py` alternates which arm linkpaint.py times first on every run per engine (new-first, old-first, …;
   `linkpaint-<engine>.order` counts runs and survives moved attempt files; `LINKPAINT_ORDER` forces one).
 - `kitlib.py` (+ `test_kitlib.py`): the parsers the scripts call: freeze time (anchored line only), crash window

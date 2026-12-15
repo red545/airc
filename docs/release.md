@@ -373,6 +373,12 @@ release's artifacts folder** and never hand-edit rendered scripts: put brief-spe
 the privacy scanner in `infra/release/public-privacy-scan.py`, the upload config only in `secrets/`. A dry run
 (`--dry-run`) runs the freeze checks and the chain without a cut branch, upload, push or units.
 
+**After the freeze (kitfix5b).** A post-freeze `kit.py render --force` always renders origin/main's kit (it re-runs
+itself from `worktrees/<agent>-kit` at origin/main) and puts the freeze fills back. A freeze that stopped before
+`frozen.json` is repeated on the same cut with `freeze-run.sh --refreeze` (NOTES_BASE + KIT_SKIP_NOTES=1 in one flag).
+Gate retries run with `gate-retry.sh start [devNNN ...]`. Chain stops covered by a standing ruling or a `kit.json`
+`self_rules` kind (with the lead's ruling quoted) post an FYI instead of an ASK; see infra/release/run/README.md.
+
 **What's New rules at preflight.** `kit/kit.py preflight` runs `notes/write-notes.py --check`, the same rules the
 freeze applies when it writes the notes: 1 to 7 items, What's New title at most 26 characters, detail 61 to 280,
 lead-in at most 120 characters and without the final full stop, no TODO, an SF Symbol icon name and an action that is

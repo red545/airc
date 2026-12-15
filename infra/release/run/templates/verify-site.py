@@ -18,7 +18,10 @@ d = json.loads((out / 'site-deployment-ready.json').read_text())
 assert d['readyState'] == 'READY' and d['target'] == 'production', (d.get('readyState'), d.get('target'))
 rev = (out / 'notes-revision.txt').read_text().strip()
 sha = (d.get('meta') or {}).get('githubCommitSha')
-assert sha in (None, rev), f'READY deployment is for {sha}, not the pushed identity {rev}'
+if sha not in (None, rev):   # kitfix5b (release105): the identity's deployment was CANCELED by a later push
+    ok, why = kitlib.site_descendant_ok(rev, sha, '@@NOTES_TREE@@')
+    assert ok, f'READY deployment is for {sha}, not the pushed identity {rev}: {why}'
+    print(f'NOTE READY deployment {why}')
 proof = out / 'site-proof'; proof.mkdir(exist_ok=True)
 checks = json.loads((out / 'kit/site-checks.json').read_text())
 expected_site = json.loads((out / 'site-expected.json').read_text())
