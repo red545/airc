@@ -1343,5 +1343,3 @@ Source: `206bccc4e0c969ca09e23c24d5958b0450fdfa6a`. Build: `202612150259`. Chann
 Source: `680664f1d9936859f8bf7d3fdce3bdf06e9a0525`. Build: `202612150901`. Channel: stable. Engine: release (non-official, AIRC_ENGINE_OUT=release).
 
 Source: `44d3c4a2902caf3dee06f4fe0c724507712f3b84`. Build: `202612152109`. Channel: stable. Engine: release (non-official, AIRC_ENGINE_OUT=release).
-
-Source: `da5ca8a5df0a60e86d861b4c9184a29002dba24e`. Build: `202612160946`. Channel: stable. Engine: release (non-official, AIRC_ENGINE_OUT=release).
