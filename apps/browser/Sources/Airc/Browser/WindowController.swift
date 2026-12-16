@@ -755,6 +755,11 @@ final class WindowController: NSObject, NSWindowDelegate {
             DispatchQueue.main.async {
                 guard let self, self.reloadScheduled else { return }
                 self.reloadScheduled = false
+                #if canImport(AircCore)
+                if Self.nestsReloadTransaction, self.app?.engine is ChromiumEngine {
+                    CATransaction.setDisableActions(CATransaction.disableActions())
+                }
+                #endif
                 self.reloadAll(animated: true)
             }
         }
@@ -775,6 +780,17 @@ final class WindowController: NSObject, NSWindowDelegate {
     private static let defersReloadPastFrame: Bool = {
         #if AIRC_TESTING
         return ProcessInfo.processInfo.environment["AIRC_SPACE_SWITCH_BASELINE"] != "1"
+        #else
+        return true
+        #endif
+    }()
+
+    /// Keep Chromium's deferred sidebar refresh in the turn's transaction. After the page-switch commit it can
+    /// send each row's own begin/commit (favicon, selection and developer outline) to WindowServer separately.
+    /// Preserve the surrounding animation policy; the row-level transactions still choose their own actions.
+    private static let nestsReloadTransaction: Bool = {
+        #if AIRC_TESTING
+        return ProcessInfo.processInfo.environment["AIRC_SIDEBAR_RELOAD_CA"] != "none"
         #else
         return true
         #endif

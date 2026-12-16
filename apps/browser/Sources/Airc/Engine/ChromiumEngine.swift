@@ -558,8 +558,8 @@ final class ChromiumWindow: NSObject, EngineWindow, AircWindowDelegate {
         let swap = Self.tabSwapTransaction
         if swap == "outer" { CATransaction.begin() }
         if swap == "implicit" { CATransaction.setDisableActions(CATransaction.disableActions()) }
-        core.activate(tab.core)
-        tab.core.attach(to: hostView)
+        Perf.time("tab.activate") { core.activate(tab.core) }
+        Perf.time("tab.attach") { tab.core.attach(to: hostView) }
         if swap == "outer" { CATransaction.commit() }
         devToolsDock.watch()
         // Do not steal first responder from the command bar. UI calls focus() explicitly.
