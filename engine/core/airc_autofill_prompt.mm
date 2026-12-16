@@ -18,12 +18,16 @@
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/global_features.h"
 #include "chrome/browser/ui/autofill/address_bubbles_controller.h"
+#include "chrome/browser/ui/autofill/autofill_ai/autofill_ai_import_data_controller_impl.h"
 #include "chrome/browser/ui/autofill/autofill_bubble_base.h"
+#include "chrome/browser/ui/autofill/payments/filled_card_information_bubble_controller_impl.h"
 #include "chrome/browser/ui/autofill/payments/iban_bubble_controller_impl.h"
+#include "chrome/browser/ui/autofill/payments/mandatory_reauth_bubble_controller_impl.h"
 #include "chrome/browser/ui/autofill/payments/offer_notification_bubble_controller_impl.h"
 #include "chrome/browser/ui/autofill/payments/save_card_bubble_controller.h"
 #include "chrome/browser/ui/autofill/payments/save_card_bubble_controller_impl.h"
 #include "chrome/browser/ui/autofill/payments/save_card_ui.h"
+#include "chrome/browser/ui/autofill/payments/virtual_card_enroll_bubble_controller_impl.h"
 #include "chrome/browser/ui/autofill/save_address_bubble_controller.h"
 #include "chrome/browser/ui/autofill/update_address_bubble_controller.h"
 #include "components/application_locale_storage/application_locale_storage.h"
@@ -420,6 +424,59 @@ autofill::AutofillBubbleBase* SkipAddressSignInPromo(
       [](base::OnceClosure closed, content::WebContents*, autofill::AutofillBubbleBase*) {
         std::move(closed).Run();
       }, std::move(on_bubble_closed_callback)));
+}
+
+autofill::AutofillBubbleBase* SkipMandatoryReauthBubble(content::WebContents* contents) {
+  return new SkippedBubble(
+      contents,
+      base::BindOnce([](content::WebContents* contents, autofill::AutofillBubbleBase* bubble) {
+        auto* controller =
+            autofill::MandatoryReauthBubbleControllerImpl::FromWebContents(contents);
+        if (controller && controller->GetBubbleView() == bubble) {
+          // kNotInteracted runs none of the opt-in callbacks: reauth stays as
+          // it was, and the promo counter and opt-out are untouched.
+          controller->OnBubbleClosed(autofill::PaymentsUiClosedReason::kNotInteracted);
+        }
+      }));
+}
+
+autofill::AutofillBubbleBase* SkipAutofillAiBubble(content::WebContents* contents) {
+  // The controller exposes no bubble getter; SkippedBubble never runs this
+  // after Hide(), which the controller calls whenever it drops its bubble.
+  return new SkippedBubble(
+      contents,
+      base::BindOnce([](content::WebContents* contents, autofill::AutofillBubbleBase*) {
+        if (auto* controller =
+                autofill::AutofillAiImportDataControllerImpl::FromWebContents(contents)) {
+          controller->OnBubbleClosed(
+              autofill::AutofillClient::AutofillAiBubbleResult::kNotInteracted);
+        }
+      }));
+}
+
+autofill::AutofillBubbleBase* SkipFilledCardInformationBubble(content::WebContents* contents) {
+  return new SkippedBubble(
+      contents,
+      base::BindOnce([](content::WebContents* contents, autofill::AutofillBubbleBase* bubble) {
+        auto* controller =
+            autofill::FilledCardInformationBubbleControllerImpl::FromWebContents(contents);
+        if (controller && controller->GetBubble() == bubble) {
+          controller->OnBubbleClosed(autofill::PaymentsUiClosedReason::kNotInteracted);
+        }
+      }));
+}
+
+autofill::AutofillBubbleBase* SkipVirtualCardEnrollBubble(content::WebContents* contents) {
+  return new SkippedBubble(
+      contents,
+      base::BindOnce([](content::WebContents* contents, autofill::AutofillBubbleBase* bubble) {
+        auto* controller =
+            autofill::VirtualCardEnrollBubbleControllerImpl::FromWebContents(contents);
+        if (controller && controller->GetVirtualCardBubbleView() == bubble) {
+          controller->GetOnBubbleClosedCallback().Run(
+              autofill::PaymentsUiClosedReason::kNotInteracted);
+        }
+      }));
 }
 
 NSDictionary<NSString*, id>* AutofillPrompt(content::WebContents* contents) {

@@ -37,6 +37,17 @@ autofill::AutofillBubbleBase* SkipOfferNotification(content::WebContents* conten
 autofill::AutofillBubbleBase* SkipAddressSignInPromo(
     content::WebContents* contents, base::OnceClosure on_bubble_closed_callback);
 
+// Inert stand-ins for upstream bubbles Airc does not draw. M160 controllers
+// CHECK the bubble their DoShowBubble() gets back, so returning nullptr kills
+// the browser (mandatory reauth after a saved-card fill did). Each returns a
+// non-null bubble that closes itself on the next task as not-interacted: no
+// accept/cancel/close callback runs, so no preference, opt-in or promo counter
+// changes.
+autofill::AutofillBubbleBase* SkipMandatoryReauthBubble(content::WebContents* contents);
+autofill::AutofillBubbleBase* SkipAutofillAiBubble(content::WebContents* contents);
+autofill::AutofillBubbleBase* SkipFilledCardInformationBubble(content::WebContents* contents);
+autofill::AutofillBubbleBase* SkipVirtualCardEnrollBubble(content::WebContents* contents);
+
 NSDictionary<NSString*, id>* AutofillPrompt(content::WebContents* contents);
 
 void ResolveAutofillPrompt(content::WebContents* contents,

@@ -14,6 +14,9 @@ namespace airc {
 AircAutofillBubbleHandler::AircAutofillBubbleHandler() = default;
 AircAutofillBubbleHandler::~AircAutofillBubbleHandler() = default;
 
+// Only for bubbles whose M160 controllers handle a null bubble (omnibox
+// autofill, churned users, wallet reminder). Controllers that CHECK the result
+// get an inert Skip*() bubble instead (airc_autofill_prompt.h).
 #define AIRC_NO_BUBBLE(...) \
   {                       \
     return nullptr;       \
@@ -38,13 +41,16 @@ autofill::AutofillBubbleBase* AircAutofillBubbleHandler::
   return SkipOfferNotification(web_contents);
 }
 autofill::AutofillBubbleBase* AircAutofillBubbleHandler::
-    ShowSaveAutofillAiDataBubble(content::WebContents*,
-                                 autofill::AutofillAiImportDataController*)
-        AIRC_NO_BUBBLE()
+    ShowSaveAutofillAiDataBubble(content::WebContents* web_contents,
+                                 autofill::AutofillAiImportDataController*) {
+  return SkipAutofillAiBubble(web_contents);
+}
 autofill::AutofillBubbleBase* AircAutofillBubbleHandler::
     ShowAutofillAiLocalSaveNotification(
-        content::WebContents*,
-        autofill::AutofillAiImportDataController*) AIRC_NO_BUBBLE()
+        content::WebContents* web_contents,
+        autofill::AutofillAiImportDataController*) {
+  return SkipAutofillAiBubble(web_contents);
+}
 autofill::AutofillBubbleBase* AircAutofillBubbleHandler::
     ShowSaveAddressProfileBubble(
         content::WebContents* web_contents,
@@ -68,23 +74,30 @@ autofill::AutofillBubbleBase* AircAutofillBubbleHandler::
 }
 autofill::AutofillBubbleBase* AircAutofillBubbleHandler::
     ShowFilledCardInformationBubble(
-        content::WebContents*,
+        content::WebContents* web_contents,
         autofill::FilledCardInformationBubbleController*,
-        bool) AIRC_NO_BUBBLE()
+        bool) {
+  return SkipFilledCardInformationBubble(web_contents);
+}
 autofill::AutofillBubbleBase* AircAutofillBubbleHandler::
-    ShowVirtualCardEnrollBubble(content::WebContents*,
+    ShowVirtualCardEnrollBubble(content::WebContents* web_contents,
                                 autofill::VirtualCardEnrollBubbleController*,
-                                bool) AIRC_NO_BUBBLE()
+                                bool) {
+  return SkipVirtualCardEnrollBubble(web_contents);
+}
 autofill::AutofillBubbleBase* AircAutofillBubbleHandler::
     ShowVirtualCardEnrollConfirmationBubble(
-        content::WebContents*,
-        autofill::VirtualCardEnrollBubbleController*) AIRC_NO_BUBBLE()
+        content::WebContents* web_contents,
+        autofill::VirtualCardEnrollBubbleController*) {
+  return SkipVirtualCardEnrollBubble(web_contents);
+}
 autofill::AutofillBubbleBase* AircAutofillBubbleHandler::
-    ShowMandatoryReauthBubble(content::WebContents*,
+    ShowMandatoryReauthBubble(content::WebContents* web_contents,
                               autofill::MandatoryReauthBubbleController*,
                               bool,
-                              autofill::MandatoryReauthBubbleType)
-        AIRC_NO_BUBBLE()
+                              autofill::MandatoryReauthBubbleType) {
+  return SkipMandatoryReauthBubble(web_contents);
+}
 autofill::AutofillBubbleBase* AircAutofillBubbleHandler::
     ShowSaveCardConfirmationBubble(
         content::WebContents* web_contents,
@@ -92,9 +105,10 @@ autofill::AutofillBubbleBase* AircAutofillBubbleHandler::
   return ShowSaveCardPrompt(web_contents, controller);
 }
 autofill::AutofillBubbleBase* AircAutofillBubbleHandler::
-    ShowSaveIbanConfirmationBubble(content::WebContents*,
-                                   autofill::IbanBubbleController*)
-        AIRC_NO_BUBBLE()
+    ShowSaveIbanConfirmationBubble(content::WebContents* web_contents,
+                                   autofill::IbanBubbleController*) {
+  return SkipIbanBubble(web_contents);
+}
 autofill::AutofillBubbleBase* AircAutofillBubbleHandler::
     ShowOmniboxAutofillBubble(content::WebContents*,
                               autofill::OmniboxAutofillBubbleController*)
