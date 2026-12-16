@@ -1,15 +1,24 @@
-# Airc 0.1.94 public beta
+# Airc 0.1.95 public beta
 
 Airc is an Arc-style browser with a native macOS interface on Chromium 160.0.8195.20.
-This update makes switching tabs faster on pages that use the Chromium engine. It includes everything from 0.1.93.
-The release manifest records the exact build, source and checksums.
+This update stops Airc from freezing for seconds after you switch tabs on pages that use the Chromium engine. It
+includes everything from 0.1.94. The release manifest records the exact build, source and checksums.
 
 - **Mac:** Apple silicon only, macOS 14 or later. Tested on macOS 26.
 - **Installing:** open the signed, notarized DMG and drag Airc to Applications.
 - **Updates:** Stable checks automatically. Choose Nightly in Settings → General to try newer builds.
   Switching back never downgrades your data.
 
-## New since 0.1.93
+## New since 0.1.94
+
+- **No more freezes after switching tabs on Chromium pages.** After a tab switch on a page that uses the Chromium
+  engine, Airc could stop responding for a few seconds while it updated the sidebar row by row. It now updates the
+  sidebar in one step, so the app stays responsive.
+- **Selected text in a background window no longer keeps Airc busy.** While text is selected on a page, Airc checks
+  it for the Share Quote button. It now does that only while the page's window is in front, so a selection left in a
+  background window no longer costs battery.
+
+## Included from 0.1.94
 
 - **Switching tabs is faster on Chromium pages.** When you leave a page that uses the Chromium engine, Airc no longer
   waits for the graphics process to finish tearing down that page's display before it shows the next tab, so the tab
@@ -1334,3 +1343,5 @@ Source: `206bccc4e0c969ca09e23c24d5958b0450fdfa6a`. Build: `202612150259`. Chann
 Source: `680664f1d9936859f8bf7d3fdce3bdf06e9a0525`. Build: `202612150901`. Channel: stable. Engine: release (non-official, AIRC_ENGINE_OUT=release).
 
 Source: `44d3c4a2902caf3dee06f4fe0c724507712f3b84`. Build: `202612152109`. Channel: stable. Engine: release (non-official, AIRC_ENGINE_OUT=release).
+
+Source: `da5ca8a5df0a60e86d861b4c9184a29002dba24e`. Build: `202612160946`. Channel: stable. Engine: release (non-official, AIRC_ENGINE_OUT=release).

@@ -1258,5 +1258,17 @@
     "detail": "With the Chromium engine, the tab you switch to now shows sooner: Airc no longer waits on the graphics process to put away the page you're leaving.",
     "action": "none",
     "image": null
+  },
+  "No more freezes after switching tabs on Chromium pages": {
+    "title": "No more tab-switch freezes",
+    "detail": "With the Chromium engine, Airc no longer stops responding for seconds after you switch tabs: the sidebar now updates in one step instead of row by row.",
+    "action": "none",
+    "image": null
+  },
+  "Selected text in a background window no longer keeps Airc busy": {
+    "title": "Quieter background windows",
+    "detail": "Text left selected on a page in a background window no longer keeps Airc checking for the Share Quote button, so background windows use less battery.",
+    "action": "none",
+    "image": null
   }
 }

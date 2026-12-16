@@ -2,6 +2,23 @@
   "schema": 1,
   "releases": [
     {
+      "version": "0.1.95",
+      "highlights": [
+        {
+          "title": "No more tab-switch freezes",
+          "lead": "No more freezes after switching tabs on Chromium pages",
+          "detail": "With the Chromium engine, Airc no longer stops responding for seconds after you switch tabs: the sidebar now updates in one step instead of row by row.",
+          "icon": "bolt"
+        },
+        {
+          "title": "Quieter background windows",
+          "lead": "Selected text in a background window no longer keeps Airc busy",
+          "detail": "Text left selected on a page in a background window no longer keeps Airc checking for the Share Quote button, so background windows use less battery.",
+          "icon": "leaf"
+        }
+      ]
+    },
+    {
       "version": "0.1.94",
       "highlights": [
         {
