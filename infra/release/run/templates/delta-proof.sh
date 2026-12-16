@@ -2,6 +2,21 @@
 set -euo pipefail
 # On the build Mac: apply a staged public delta to its published base (read only) and compare the result with the
 # pending signed target in the release cache (read only). Writes only under ~/arcfork/work/release088-delta.noindex.
+# kitfix6 (release107): Apple's CloudKit ticket-delivery can answer HTTP 503 for ~30 min; `stapler validate` then
+# fails with "Error 68". Retry exactly that, every AIRC_STAPLER_RETRY_EVERY s (120) for at most AIRC_STAPLER_RETRY_S s
+# (2400); any other failure, or the limit, fails as before.
+stapler_validate() {
+ local out rc t=0 max=${AIRC_STAPLER_RETRY_S:-2400} every=${AIRC_STAPLER_RETRY_EVERY:-120}
+ while :; do
+  out=$(xcrun stapler validate "$1" 2>&1) && rc=0 || rc=$?
+  printf '%s\n' "$out"
+  [[ $rc == 0 ]] && return 0
+  grep -q 'The validate action failed! Error 68' <<< "$out" || return "$rc"
+  (( t + every <= max )) || { echo "stapler validate: Error 68 for ${t} s (Apple ticket-delivery), giving up"; return "$rc"; }
+  echo "stapler validate: Error 68 (Apple ticket-delivery 503); retry in ${every} s (${t} of ${max} s)"
+  sleep "$every"; t=$((t + every))
+ done
+}
 target_build=${1:?target build}; base_build=${2:?base build}
 base="$HOME/arcfork/updates-cache/public/$base_build/Airc.app"
 target="$HOME/arcfork/updates-cache/public/$target_build/Airc.app"
@@ -11,7 +26,7 @@ trap 'rm -rf ~/arcfork/work/@@AGENT@@-delta.noindex/reconstructed.app' EXIT
 rm -rf ~/arcfork/work/@@AGENT@@-delta.noindex/reconstructed.app
 "$HOME/arcfork/tools/sparkle/bin/BinaryDelta" apply "$base" "$work/reconstructed.app" "$work/Airc-$target_build-$base_build.delta"
 codesign --verify --deep --strict "$work/reconstructed.app"
-xcrun stapler validate "$work/reconstructed.app"
+stapler_validate "$work/reconstructed.app"
 python3 - "$target" "$work/reconstructed.app" "$base_build" "$target_build" <<'COMPARE'
 import hashlib,os,pathlib,stat,sys
 def inventory(root):

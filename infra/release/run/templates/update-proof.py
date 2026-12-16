@@ -4,6 +4,22 @@ Updates an unmodified copy of published @@PREV_VERSION@@ using its own Sparkle u
 from pathlib import Path
 import signal
 import json, os, plistlib, subprocess, sys, time, sqlite3, uuid, threading, hashlib, pwd
+def stapler_validate(app, every=int(os.environ.get('AIRC_STAPLER_RETRY_EVERY', '120')),
+                     limit=int(os.environ.get('AIRC_STAPLER_RETRY_S', '2400'))):
+    """kitfix6 (release107): retry `stapler validate` only on Error 68 (Apple's ticket-delivery 503, ~30 min),
+    every `every` s for at most `limit` s; notes go to stderr. Anything else raises at once, as check=True did."""
+    waited = 0
+    while True:
+        r = subprocess.run(['xcrun', 'stapler', 'validate', str(app)], capture_output=True, text=True)
+        if r.returncode == 0:
+            return r
+        if 'The validate action failed! Error 68' not in r.stdout + r.stderr or waited + every > limit:
+            sys.stderr.write(r.stdout + r.stderr)
+            raise subprocess.CalledProcessError(r.returncode, r.args, r.stdout, r.stderr)
+        sys.stderr.write(f'stapler validate {app}: Error 68 (Apple ticket-delivery 503); retry in {every} s ({waited} of {limit} s)\n')
+        time.sleep(every); waited += every
+
+
 expected=sys.argv[1]
 assert expected.isdigit() and len(expected)==12
 expected_source=sys.argv[3]
@@ -222,7 +238,7 @@ try:
             time.sleep(1)
         else:raise RuntimeError('Sparkle did not replace the scratch installation')
     subprocess.run(['codesign','--verify','--deep','--strict',str(app)],check=True)
-    subprocess.run(['xcrun','stapler','validate',str(app)],check=True)
+    stapler_validate(app)
     assert info()['CFBundleShortVersionString']=='@@VERSION@@'
     assert info()['AircRevision']==expected_source
     engine_uuid=subprocess.check_output(['dwarfdump','--uuid',str(app/'Contents/Frameworks/Airc Framework.framework/Airc Framework')],text=True)

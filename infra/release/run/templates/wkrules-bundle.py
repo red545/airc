@@ -15,8 +15,11 @@ app = f'~/arcfork/updates-cache/public/{build}/Airc.app'
 cmd = (f'set -e; A={app}; ls -l "$A/Contents/Resources/BlockingRules"; du -sk "$A/Contents/Resources/BlockingRules"; '
        f'grep -c "Resources/BlockingRules/" "$A/Contents/_CodeSignature/CodeResources"; '
        f'codesign --verify --deep --strict "$A" && echo CODESIGN-OK; spctl -a -t exec -vv "$A" 2>&1; '
-       f'xcrun stapler validate "$A" 2>&1 | tail -1')
-r = subprocess.run(['ssh', 'buildmac', cmd], capture_output=True, text=True, timeout=300)
+       # kitfix6: retry only Error 68 (Apple's ticket-delivery 503), every 120 s for at most 40 min
+       f'for i in $(seq 0 20); do o=$(xcrun stapler validate "$A" 2>&1); grep -q "validate action failed! Error 68" <<< "$o" '
+       f'&& [ $i -lt 20 ] || break; echo "stapler validate: Error 68 (Apple ticket-delivery 503); retry $((i + 1)) in 120 s"; sleep 120; done; '
+       f'echo "$o" | tail -1')
+r = subprocess.run(['ssh', 'buildmac', cmd], capture_output=True, text=True, timeout=3000)
 res['mac'] = r.stdout; res['rc'] = r.returncode
 print(r.stdout, r.stderr)
 assert r.returncode == 0 and 'CODESIGN-OK' in r.stdout and 'accepted' in r.stdout and 'Notarized Developer ID' in r.stdout \

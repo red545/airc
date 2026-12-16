@@ -14,6 +14,8 @@ whose latest rerun on the same build is PASS no longer blocks; crash/hang-class 
 tail's record is kept in status/release-tails/ (written by the tail, blockers and tail-status), so a later run that
 rewrites release-tail.json (release095: an older smokes.py's `run --tier tail` reset it to "running, 0 done" and an
 autofreeze froze on "OK") is judged against the record. blockers fails closed on "running, 0 done".
+A tail that YIELDS to another release's staging (rc 75) is resumed by the next `run --tier tail` of the same release,
+work and plan rev (kitfix6): same `started`, results kept, only the rows left run; never a reset to 0 results.
 
 The catalog (smoke-catalog.json) lists every smoke releases ran since 0.1.61 with the paths it covers. The gate
 runs the core set plus every smoke whose paths, Debug check file or SnapshotRunner case changed since the last
@@ -681,6 +683,18 @@ def archive_tail(status, s):
     return rec
 
 
+def archive_superseded(status, prev, release):
+    """kitfix6: a new release's tail replaces release-tail.json while the previous release's tail never ended (it gave
+    up yielding, or died): keep that unfinished state as evidence in release-tails/<release>.unfinished.json. It is not
+    a record (blockers judges FINAL records only); nothing about blocking changes."""
+    if not prev or prev.get('state') in FINAL or prev.get('rerun_of') or not prev.get('release') or prev.get('release') == release:
+        return None
+    f = tail_record_file(status, prev['release'])
+    f = f.with_name(f.stem + '.unfinished.json')
+    _write_json(f, dict(prev, superseded_by=release, superseded_at=now()))
+    return f
+
+
 def rerun_cleared(rec):
     """Red ids whose LATEST rerun on the tail's own test build (same work folder) passed."""
     latest = {}
@@ -688,6 +702,90 @@ def rerun_cleared(rec):
         if x.get('work') == rec.get('work'):
             latest[x['id']] = x
     return {i for i, x in latest.items() if x.get('verdict') == 'PASS' and not x.get('critical')}
+
+
+VERDICT_LINE = re.compile(r'^(\S+) smoke tail (?:group (\S+): rc (-?\d+) -> (PASS|FAIL)'
+                          r'|(\S+) (\S+) (\S+): PASS (\d+) \(want >= [^)]*\) FAIL (\d+).* rc (\S+) .*-> (PASS|FAIL|SKIP-ENV)( CRITICAL)?'
+                          r'|(\S+): .* -> NOT-MEASURED)')
+
+
+def results_from_log(log, items):
+    """kitfix6: rebuild tail results from smokes.log (its verdict lines) for a tail whose release-tail.json lost them
+    (release106-tail: an older smokes.py reset it to 0 results on every restart after a yield). Rows are matched by
+    group case, by id (NOT-MEASURED) or by engine + script + mode+tag; FAIL details stay in smokes.log."""
+    log = Path(log)
+    if not log.exists():
+        return []
+    by_key = {}
+    for r in items:
+        by_key.setdefault(('run', r.get('engine'), r.get('script'), r.get('mode', '') + r.get('tag', '')), r)
+        by_key.setdefault(('group', r.get('case')), r) if r.get('kind') == 'group' else None
+        by_key.setdefault(('id', r['id']), r)
+    out = []
+    for line in log.read_text(errors='replace').splitlines():
+        m = VERDICT_LINE.match(line)
+        if not m:
+            continue
+        at = m.group(1)
+        if m.group(2):
+            r = by_key.get(('group', m.group(2)))
+            if r:
+                out.append(dict(id=r['id'], script=r['script'], verdict=m.group(4), rc=int(m.group(3)), at=at,
+                                note='rebuilt from smokes.log'))
+        elif m.group(5):
+            r = by_key.get(('run', m.group(5), m.group(6), m.group(7)))
+            if r:
+                rc = m.group(10)
+                out.append(dict(id=r['id'], script=r['script'], mode=m.group(7), verdict=m.group(11),
+                                critical=bool(m.group(12)), rc=int(rc) if rc.lstrip('-').isdigit() else None,
+                                passes=int(m.group(8)), want=r.get('want'), fails=[], at=at,
+                                note=f'rebuilt from smokes.log ({m.group(9)} FAIL lines there)'))
+        elif m.group(13):
+            r = by_key.get(('id', m.group(13)))
+            if r:
+                out.append(dict(id=r['id'], script=r['script'], verdict='NOT-MEASURED', at=at, note='rebuilt from smokes.log'))
+    return out
+
+
+def tally(results):
+    """reds / critical / skip_env / not_measured lists, as run() builds them, for a list of results."""
+    t = dict(reds=[], critical=[], skip_env=[], not_measured=[])
+    for x in results:
+        v = x.get('verdict')
+        if v == 'FAIL':
+            t['reds'].append(x['id'])
+        elif v == 'SKIP-ENV':
+            t['skip_env'].append(x['id'])
+        elif v == 'NOT-MEASURED':
+            t['not_measured'].append(x['id'])
+        if x.get('critical'):
+            t['critical'].append(x['id'])
+    return t
+
+
+def resume_point(prev, args, rev, items, log):
+    """kitfix6: a tail restarted after a yield (rc 75) continues where it stopped instead of resetting
+    release-tail.json to 0 results. Same release, work and plan rev, state running/yielded: keep its results (or rebuild
+    them from smokes.log when an older smokes.py had reset them) and its `started`; return (results, rows left,
+    SKIP-ENV ids already re-queued) or None for a fresh tail."""
+    if not prev or prev.get('state') not in ('running', 'yielded') or not args.release:
+        return None
+    if (prev.get('release'), prev.get('work'), prev.get('rev')) != (args.release, args.work, rev):
+        return None
+    results = list(prev.get('results') or [])
+    if not results:
+        results = results_from_log(log, items)
+    seen = {}
+    for x in results:
+        seen.setdefault(x['id'], []).append(x.get('verdict'))
+    left, reran = [], set()
+    for r in items:
+        v = seen.get(r['id'])
+        if not v:
+            left.append(r)
+        elif v[-1] == 'SKIP-ENV' and len(v) == 1:
+            reran.add(r['id']); left.append(r)              # its one end-of-tail rerun is still owed
+    return results, left, reran
 
 
 class _Locked:
@@ -718,6 +816,7 @@ def run(args):
         if line.strip() and not line.startswith('#'):
             k, _, v = line.partition('\t'); groups[k.strip()] = v.strip()
     rerun_of = getattr(args, 'rerun_of', None)
+    resume = None
     if rerun_of is not None:
         state_file = out / 'rerun-smokes.json'          # a rerun never touches status/release-tail.json (kitfix5)
     elif args.tier == 'tail':
@@ -728,12 +827,30 @@ def run(args):
                 print(f"smokes.py: the {args.release} tail already ended ({prev.get('state')}); rerun its rows with "
                       f"`smokes.py rerun --ids …`, never `run --tier tail` (it would reset release-tail.json)", file=sys.stderr)
                 return 2
-            archive_tail(STATUS, prev)                  # keep the previous release's tail as its record
+            resume = resume_point(prev, args, p['rev'], items, log)
+            if resume is None:
+                archive_tail(STATUS, prev)              # keep the previous release's tail as its record
+                archive_superseded(STATUS, prev, args.release)
     else:
         state_file = out / 'gate-smokes.json'
     state = dict(tier=args.tier, rev=p['rev'], work=args.work, release=args.release, started=now(), state='running',
-                 planned=len(items), results=[], reds=[], critical=[],
+                 planned=len(items), results=[], reds=[], critical=[], out=str(out), plan=str(Path(args.plan).resolve()),
                  allow=[dict(target=t, regex=rx, max=mx) for t, rules in allow.items() for rx, mx in rules])
+    if resume is not None:
+        # kitfix6: continue the yielded tail: same `started` (its record key), its results, only the rows left
+        res, items, owed = resume
+        reran.update(owed)
+        t = tally(res)
+        state.update(started=prev['started'], results=res, reds=t['reds'], critical=t['critical'],
+                     resumed=list(prev.get('resumed', [])) + [now()])
+        for k in ('skip_env', 'not_measured'):
+            if t[k]:
+                state[k] = t[k]
+        for k in ('ruled', 'reruns'):
+            if prev.get(k):
+                state[k] = prev[k]
+        with log.open('a') as L:
+            print(f"{now()} tail resumes ({prev.get('state')}): {len(res)} results kept, {len(items)} rows left", file=L)
     if rerun_of is not None:
         state['rerun_of'] = rerun_of
     def save():
@@ -936,6 +1053,17 @@ def blockers(args):
         s = rec
     elif s.get('state') in FINAL:
         s = archive_tail(status, s) or s
+    if s.get('state') in ('running', 'yielded') and not s.get('results') and s.get('out'):
+        # kitfix6: a running/yielded tail whose file lost its results: its smokes.log still has the verdicts
+        try:
+            items = json.loads(Path(s.get('plan') or Path(s['out']).parent / 'plan.json').read_text())['tail']
+        except (OSError, ValueError, KeyError):
+            items = []
+        got = results_from_log(Path(s['out']) / 'smokes.log', items)
+        if got:
+            t = tally(got)
+            s = dict(s, results=got, reds=t['reds'], critical=t['critical'], skip_env=t['skip_env'], not_measured=t['not_measured'])
+            warn += f"; release-tail.json had 0 results: {len(got)} verdicts rebuilt from {s['out']}/smokes.log"
     if s.get('state') == 'running' and not s.get('results'):
         print(f"BLOCKED: {s.get('release')} tail running, 0 done (started {s.get('started')}): no evidence yet; a run that "
               f"reset release-tail.json looks like this too. Wait for its first result, or rule this line{warn}"); return 1

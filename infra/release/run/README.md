@@ -209,6 +209,21 @@ listing, live site, relproxy). The meaningful dry run is a replay of a published
   settle pass), then every DMG/ZIP/delta is compared by sha256 with the build Mac's copy; uploads and other hosts run
   the real program. Log `stage-rsync.log`. Why: on 15 Dec one TCP stream from the build Mac stalled after ~1-2 MB (the
   Linux box is on Wi-Fi) while uploads and small transfers were fine; --bwlimit with resume reached ~45 KB/s.
+  kitfix6: no longer opt-in. Every unit installs the wrapper (AIRC_FETCH_DIR = the release folder) and each download
+  picks: `fetch-chunked` = chunked; `fetch-plain` = the real program (explicit opt-out); otherwise a cached (20 min)
+  probe of one 4 MB ssh stream (25 s). A short probe writes `fetch-chunked` ("auto …") for the rest of the release; a
+  full one runs the real program with a stall watchdog (rsync --timeout=60, scp ServerAlive 15 s x 4) and redoes a
+  stalled download chunked (and writes the marker). sha256 of every DMG/ZIP/delta vs the build Mac as before.
+- Apple ticket 503 (kitfix6, release107): `stapler validate` is retried ONLY on "The validate action failed! Error 68"
+  (CloudKit ticket-delivery 503, ~30 min), every 120 s for at most 40 min (AIRC_STAPLER_RETRY_EVERY / _S), in
+  scripts/release/qualify.sh (stage), delta-proof.sh + continuity-proof.py (distribution), update-proof.py and
+  wkrules-bundle.py. Any other failure fails at once, as before.
+- Failed stage retry (kitfix6): stage.py moves a failed stage's build/stable-stage (engine-read.done) aside to
+  build/stable-stage.failed-<build> on the build Mac before its holder, unless a worker runs; no manual clear needed.
+- Tail yields (kitfix6): tail-unit.sh waits out every yield (no 12-try cap) and smokes.py resumes the yielded tail:
+  same `started`, its results kept (rebuilt from smokes.log if an older smokes.py had reset them), only the rows left
+  run. A new release's tail that replaces another release's unfinished tail keeps it as
+  status/release-tails/<release>.unfinished.json (evidence; blockers still judges FINAL records only).
 - `run-linkpaint.py` alternates which arm linkpaint.py times first on every run per engine (new-first, old-first, …;
   `linkpaint-<engine>.order` counts runs and survives moved attempt files; `LINKPAINT_ORDER` forces one).
 - `kitlib.py` (+ `test_kitlib.py`): the parsers the scripts call: freeze time (anchored line only), crash window

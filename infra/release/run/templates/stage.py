@@ -24,6 +24,19 @@ try:
     assert (status/'release-staging').read_text().startswith('@@AGENT@@ @@VERSION@@ cut CUT8_TBD')
     subprocess.run(['bash','-c','source infra/engine-inputs.sh; engine_inputs_diff . @@ENGINE_READY8@@ release/@@VERSION@@-cut'],cwd=root,check=True)
     subprocess.run(['ssh','buildmac','rm -f arcfork/work/@@AGENT@@-tools/stop-public-build'],check=True)
+    # kitfix6 (release107): a stage that failed after the engine read (e.g. qualify.sh on Apple's ticket 503) leaves
+    # build/stable-stage/package/engine-read.done, and the holder below then refuses every retry ("stale/active release
+    # state") until someone clears it by hand. Not while a worker runs (.release-running): move the failed stage aside
+    # inside build/ (kept for evidence next to the copy release.sh made here; the next successful release.sh deletes
+    # build/ as a whole).
+    aside=subprocess.run(['ssh','-n','buildmac','cd arcfork/work/launchprep/build 2>/dev/null || exit 0; '
+        'if [ -d .release-running ]; then echo ACTIVE; exit 0; fi; '
+        'if [ -e stable-stage/package/engine-read.done ]; then '
+        'b=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" stable-stage/Info.plist 2>/dev/null || date -u +%Y%m%d%H%M%S); '
+        'mv stable-stage "stable-stage.failed-$b" && echo "MOVED stable-stage.failed-$b"; fi'],
+        capture_output=True,text=True,timeout=120)
+    if 'MOVED' in aside.stdout:
+        print(f'kitfix6: a failed earlier stage left engine-read.done; {aside.stdout.strip()} on the build Mac (build/)',flush=True)
     holder="""cd ~/arcfork/work/@@AGENT@@-tools && python3 scripts/build-lock.py python3 -u -c 'import pathlib,time,sys
 p=pathlib.Path.home()/"arcfork/work/launchprep/build"
 if (p/".release-running").exists() or (p/"stable-stage/package/engine-read.done").exists(): sys.exit("stale/active release state")
@@ -37,9 +50,10 @@ else: sys.exit("engine read timed out")
     line=held.stdout.readline();print(line,flush=True);assert line.strip()=='BUILDLOCKED'
     # release107 (lead 2026-12-15T19:58:35Z): buildmac -> Linux downloads stall on this network; release.sh's
     # mac.sh get (stage + dSYMs) can run through stage-rsync.py (chunked fetch, retries, sha256 vs the build Mac).
-    # Opt-in: <out>/fetch-chunked (README, stage-rsync.py).
+    # kitfix6: always wrapped; stage-rsync.py picks chunked/plain itself (marker, fetch-plain, cached probe, watchdog).
     env=dict(os.environ,AIRC_RELEASE_CONFIG=str(out/'release.env'))
-    if (out/'fetch-chunked').exists():
+    if (out/'stage-rsync.py').exists():
+        env['AIRC_FETCH_DIR']=str(out)
         sbin=out/'stage-bin';sbin.mkdir(exist_ok=True)
         for n in ('rsync','scp'):
             wrap=sbin/n;wrap.write_bytes((out/'stage-rsync.py').read_bytes());wrap.chmod(0o755)

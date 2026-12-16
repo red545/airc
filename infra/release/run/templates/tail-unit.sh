@@ -15,12 +15,19 @@ until grep -qE '^[0-9T:.-]+Z post-live done$' pipeline.log; do sleep 30; done
 while [[ -e $s/release-staging ]] && grep -q '^@@AGENT@@ ' $s/release-staging; do sleep 30; done
 ALLOW=(); [[ -f $out/allows.txt ]] && while IFS= read -r l; do [[ -z $l || $l == \#* ]] || ALLOW+=(--allow "$l"); done < $out/allows.txt
 log "start ($(python3 -c "import json;print(len(json.load(open('$out/plan.json'))['tail']))") launches)"
-for attempt in $(seq 1 12); do
+# kitfix6: a yield (rc 75: another release stages) is not an end. Until kitfix6 the loop gave up after 12 yields (2 h;
+# release106-tail stopped 24 rows short during release107's staging) and every restart reset release-tail.json to
+# 0 results; smokes.py now resumes the yielded tail (same `started`, results kept, only the rows left). Restart only
+# once release-staging is gone, so the restart itself never yields at once.
+yields=0
+while :; do
   # The tail judges with the cut's smokes.py (tooling worktree at the cut).
   python3 $W/infra/release/smokes.py run --plan $out/plan.json --tier tail --work @@AGENT@@ --out $out/tail-smokes \
     --release @@VERSION@@ --groups $out/groups.tsv "${ALLOW[@]}" >> $out/tail-smokes.driver.log 2>&1
   r=$?; [[ $r == 75 ]] || break
-  log "yielded to another release's staging; retry in 10 min"; sleep 600
+  yields=$((yields + 1))
+  log "yielded to another release's staging (yield $yields); resumes when release-staging is gone"
+  sleep 60; while [[ -e $s/release-staging ]]; do sleep 60; done
 done
 log "smokes rc $r: $(tail -1 $out/tail-smokes/smokes.log 2>/dev/null)"
 # The signed timing steps go after buildmac's measurement agents' reserved windows (quiet-pending / timing-run) and

@@ -11,8 +11,18 @@ and retried; mtimes are set from the build Mac. For rsync, the real rsync then r
 anything else (permissions, links, empty folders; the quick check skips the fetched files). Every *.dmg / *.zip /
 *.delta fetched is compared by sha256 with the build Mac's copy (mismatch = exit 1). Everything else (uploads, other
 hosts, local copies) runs the real program unchanged. Log: AIRC_STAGE_RSYNC_LOG (default stderr).
+
+kitfix6: AUTO mode. The kit now installs this wrapper in every unit (fetch-path.sh, stage.py) with AIRC_FETCH_DIR =
+the release folder, and decides per download:
+- <dir>/fetch-chunked exists: chunked (as above).
+- <dir>/fetch-plain exists: the real program (an explicit opt-out).
+- otherwise a quick probe (cached PROBE_TTL s in <dir>/fetch-probe.json): one ssh stream of PROBE_BYTES from the build
+  Mac within PROBE_TIMEOUT s. Short = the stall: write <dir>/fetch-chunked ("auto ...", so every later download of
+  the release goes chunked) and fetch chunked. Full = the real program with a stall watchdog (rsync --timeout=60, scp
+  ServerAlive 15 s x 4); when it then fails the way a stall does and the source exists, fetch-chunked is written and
+  the download is redone chunked. Without AIRC_FETCH_DIR (an older rendered kit): chunked, as before.
 """
-import concurrent.futures as cf, datetime, fnmatch, hashlib, os, shlex, subprocess, sys, time
+import concurrent.futures as cf, datetime, fcntl, fnmatch, hashlib, json, os, shlex, subprocess, sys, time
 
 CHUNK = 512 * 1024
 SMALL = 64 * 1024   # rsync: smaller files are left to the settle pass (one stream, little data)
@@ -21,6 +31,11 @@ LOG = os.environ.get('AIRC_STAGE_RSYNC_LOG')
 HOSTS = set(os.environ.get('AIRC_STAGE_HOSTS', 'buildmac').split(','))
 ME = os.path.realpath(__file__)
 PROG = 'scp' if os.path.basename(sys.argv[0]).startswith('scp') else 'rsync'
+FETCH_DIR = os.environ.get('AIRC_FETCH_DIR')
+PROBE_BYTES = int(os.environ.get('AIRC_FETCH_PROBE_BYTES', str(4 * 1000 * 1000)))
+PROBE_TIMEOUT = int(os.environ.get('AIRC_FETCH_PROBE_TIMEOUT', '25'))
+PROBE_TTL = int(os.environ.get('AIRC_FETCH_PROBE_TTL', '1200'))
+STALL_RSYNC = {10, 12, 30, 35, 255}     # socket I/O, data stream, I/O timeout, connect timeout, ssh
 
 
 def real(prog):
@@ -166,6 +181,68 @@ def excluded(rel, pats):
     return False
 
 
+def probe(host, run=subprocess.run, clock=time.time):
+    """Bytes one ssh stream from host delivers within PROBE_TIMEOUT s (PROBE_BYTES = no stall)."""
+    t0 = clock()
+    try:
+        r = run(['ssh', '-n', '-o', 'ConnectTimeout=10', '-o', 'ControlMaster=no', '-o', 'ControlPath=none', host,
+                 f'head -c {PROBE_BYTES} /dev/urandom'], capture_output=True, timeout=PROBE_TIMEOUT)
+        got = len(r.stdout)
+    except subprocess.TimeoutExpired as e:
+        got = len(e.stdout or b'')
+    return got, round(clock() - t0, 1)
+
+
+def mark_chunked(why):
+    """Make every later download of this release chunked (fetch-path.sh, stage.py and this file read the marker)."""
+    f = os.path.join(FETCH_DIR, 'fetch-chunked')
+    if not os.path.exists(f):
+        with open(f + '.tmp', 'w') as fh:
+            fh.write(f'auto {datetime.datetime.now(datetime.timezone.utc):%Y-%m-%dT%H:%M:%SZ} {why}\n')
+        os.replace(f + '.tmp', f)
+    log(f'fetch-chunked on: {why}')
+
+
+def mode(host, run=subprocess.run, clock=time.time):
+    """'chunked' or 'plain' for a download from host (see the module doc)."""
+    if not FETCH_DIR:
+        return 'chunked'
+    if os.path.exists(os.path.join(FETCH_DIR, 'fetch-chunked')):
+        return 'chunked'
+    if os.path.exists(os.path.join(FETCH_DIR, 'fetch-plain')):
+        return 'plain'
+    pf = os.path.join(FETCH_DIR, 'fetch-probe.json')
+    with open(pf + '.lock', 'a') as lk:
+        fcntl.flock(lk, fcntl.LOCK_EX)              # one probe at a time; the others reuse its result
+        if os.path.exists(os.path.join(FETCH_DIR, 'fetch-chunked')):
+            return 'chunked'
+        try:
+            with open(pf) as fh:
+                last = json.load(fh)
+        except (OSError, ValueError):
+            last = {}
+        if last.get('host') == host and clock() - last.get('t', 0) < PROBE_TTL and last.get('ok'):
+            return 'plain'
+        got, secs = probe(host, run, clock)
+        ok = got >= PROBE_BYTES
+        with open(pf + '.tmp', 'w') as fh:
+            json.dump(dict(host=host, t=clock(), bytes=got, seconds=secs, ok=ok), fh)
+        os.replace(pf + '.tmp', pf)
+        log(f'probe {host}: {got} of {PROBE_BYTES} bytes in {secs} s -> {"plain" if ok else "STALL"}')
+        if not ok:
+            mark_chunked(f'probe: one ssh stream from {host} gave {got} of {PROBE_BYTES} bytes in {PROBE_TIMEOUT} s')
+            return 'chunked'
+        return 'plain'
+
+
+def watched(prog, argv):
+    """The real program with a stall watchdog: a stalled stream fails instead of hanging the unit."""
+    if PROG == 'rsync':
+        extra = [] if any(a.startswith('--timeout') for a in argv) else ['--timeout=60']
+        return [prog] + extra + argv
+    return [prog, '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=4'] + argv
+
+
 def main(argv):
     prog = real(PROG)
     srcs = [a for a in argv[:-1] if not a.startswith('-') and ':' in a and a.split(':', 1)[0] in HOSTS]
@@ -173,6 +250,13 @@ def main(argv):
         os.execv(prog, [prog] + argv)
     src, dest = srcs[0], argv[-1]
     host, rpath = src.split(':', 1)
+    if mode(host) == 'plain':
+        rc = subprocess.run(watched(prog, argv)).returncode
+        if rc == 0 or (PROG == 'rsync' and rc not in STALL_RSYNC):
+            return rc
+        if listing(host, rpath)[0] is None:
+            return rc                                 # no such source (or the Mac is gone): not a stall
+        mark_chunked(f'{PROG} {src} failed rc {rc} with the stall watchdog')
     kind, files = listing(host, rpath)
     if kind is None:
         log(f'{src}: no such file or folder on {host} (or listing failed); real {PROG}')

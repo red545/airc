@@ -12,6 +12,21 @@ cleanup() {
  rm -rf "$work"
 }
 trap cleanup EXIT
+# kitfix6 (release107): Apple's CloudKit ticket-delivery can answer HTTP 503 for ~30 min; `stapler validate` then
+# fails with "Error 68". Retry exactly that, every AIRC_STAPLER_RETRY_EVERY s (120) for at most AIRC_STAPLER_RETRY_S s
+# (2400); any other failure, or the limit, fails as before.
+stapler_validate() {
+ local out rc t=0 max=${AIRC_STAPLER_RETRY_S:-2400} every=${AIRC_STAPLER_RETRY_EVERY:-120}
+ while :; do
+  out=$(xcrun stapler validate "$1" 2>&1) && rc=0 || rc=$?
+  printf '%s\n' "$out"
+  [[ $rc == 0 ]] && return 0
+  grep -q 'The validate action failed! Error 68' <<< "$out" || return "$rc"
+  (( t + every <= max )) || { echo "stapler validate: Error 68 for ${t} s (Apple ticket-delivery), giving up"; return "$rc"; }
+  echo "stapler validate: Error 68 (Apple ticket-delivery 503); retry in ${every} s (${t} of ${max} s)"
+  sleep "$every"; t=$((t + every))
+ done
+}
 # spctl's origin includes the private signing identity; do not print or retain it.
 assess() {
  local rc=0
@@ -19,7 +34,7 @@ assess() {
  sed '/^origin=/d' "$work/assessment"
  [[ $rc == 0 ]] || return "$rc"
 }
-xcrun stapler validate "$dmg"
+stapler_validate "$dmg"
 assess -t open --context context:primary-signature "$dmg"
 cp "$dmg" "$work/download.dmg"
 xattr -w com.apple.quarantine "0083;$(printf '%x' "$(date +%s)");AircReleaseProof;" "$work/download.dmg"
@@ -31,7 +46,7 @@ hdiutil attach -readonly -nobrowse -quiet -mountpoint "$work/mount" "$work/downl
 ditto "$work/mount/Airc.app" "$work/installed/Airc.app"
 xattr -w com.apple.quarantine "0083;$(printf '%x' "$(date +%s)");AircReleaseProof;" "$work/installed/Airc.app"
 codesign --verify --deep --strict "$work/installed/Airc.app"
-xcrun stapler validate "$work/installed/Airc.app"
+stapler_validate "$work/installed/Airc.app"
 assess --type exec "$work/installed/Airc.app"
 # Assessment above exercises quarantine. Remove it only on this throwaway copy before unattended
 # launch: App Translocation changes its executable path and breaks the smoke's PID isolation.
