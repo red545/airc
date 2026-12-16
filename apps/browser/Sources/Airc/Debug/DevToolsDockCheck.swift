@@ -236,13 +236,18 @@ final class DevToolsDockCheck {
     }
 
     var menuTitles: [String]?
+    /// Whether the pointer was over the window when the last page context menu began.
+    var menuPointerInWindow: Bool?
     /// The page's context menu (a real ⌃-click at `p`, window coordinates), then its item `pick` (type-select + Return,
     /// real keys; Escape when the menu doesn't have it). Returns the menu's titles (nil when no menu opened).
     func pageContextMenu(at p: NSPoint, pick: String) async -> [String]? {
         menuTitles = nil
         let observer = NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { [weak self] n in
             guard let m = n.object as? NSMenu, m !== NSApp.mainMenu, m.supermenu == nil else { return }
-            MainActor.assumeIsolated { self?.menuTitles = m.items.map(\.title).filter { !$0.isEmpty } }
+            MainActor.assumeIsolated {
+                self?.menuTitles = m.items.map(\.title).filter { !$0.isEmpty }
+                self?.menuPointerInWindow = self.map { $0.c.window.frame.contains(NSEvent.mouseLocation) }
+            }
         }
         defer { NotificationCenter.default.removeObserver(observer) }
         let g = global(p, in: c.window)
@@ -390,8 +395,22 @@ final class DevToolsDockCheck {
 
     func chromiumContextInspect() async {
         guard real, let t = chromium else { return skip("Inspect from the page's context menu needs real input") }
+        // dockpointer: Chromium shows the menu after a renderer round trip, and the driver puts the pointer back right
+        // after its click, so the menu may begin with the pointer elsewhere (45/2 on 16 Dec). Make that the case every
+        // time: the pointer starts outside the window and the page takes 400 ms over its contextmenu event once.
+        await withCheckedContinuation { (k: CheckedContinuation<Void, Never>) in
+            t.evaluate("addEventListener('contextmenu', () => { const end = performance.now() + 400; while (performance.now() < end) {} }, {once: true}); 1") { _ in k.resume() }
+        }
+        let frame = c.window.frame, screen = c.window.screen?.frame ?? frame
+        let away = NSPoint(x: frame.maxX + 40 < screen.maxX ? frame.maxX + 40 : max(screen.minX + 2, frame.minX - 40), y: frame.midY)
+        if !frame.contains(away) {
+            let g = CGPoint(x: away.x.rounded(), y: ((NSScreen.screens.first?.frame.maxY ?? 0) - away.y).rounded())
+            _ = await driver(["--move", "\(Int(g.x))", "\(Int(g.y))", "--steps", "1", "--duration", "0"])
+        }
+        menuPointerInWindow = nil
         let titles = await pageContextMenu(at: windowPoint(60, 40, in: t.core.view), pick: "Inspect")
         check(titles?.contains("Inspect") == true, "a real ⌃-click on the page opens its context menu with Inspect")
+        note("devtools \(engine): the context menu began with the pointer \(menuPointerInWindow.map { $0 ? "in" : "outside" } ?? "?") the window")
         // tailreds5: in the window comes first; the engine's dock layout (the page shrinking to its side) can land
         // later under load (0.1.67 tail, load 15: "side full", page = host = frontend). Wait for a docked side.
         let asked = Date()
@@ -428,7 +447,9 @@ final class DevToolsDockCheck {
         let t = chromium
         // DevTools remember their side per profile: start at the default with a scratch profile.
         check(await key("cmd+opt+i"), "⌥⌘I pressed (real key, PID-targeted)")
-        let opened = await until(8) { self.tools(t) != nil && self.layout(t).inWindow }
+        // As the context-menu case (tailreds5): the frontend can be in the window a moment before its dock layout lands
+        // (dockpointer A4: "side full" at the first look, docked right 0.2 s later). Wait for a docked side.
+        let opened = await until(8) { self.tools(t) != nil && self.layout(t).inWindow && ["right", "bottom", "left"].contains(self.layout(t).side) }
         note("devtools \(engine): after ⌥⌘I: \(describe(t))")
         check(opened, "⌥⌘I opens DevTools docked in the page's own window")
         let l = layout(t)

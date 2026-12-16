@@ -22,6 +22,7 @@ final class ChromiumDevToolsDock: NSObject {
     init(window: ChromiumWindow) {
         self.window = window
         super.init()
+        _ = Self.pressMonitor
         NotificationCenter.default.addObserver(self, selector: #selector(menuDidBegin(_:)),
             name: NSMenu.didBeginTrackingNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(menuDidEnd(_:)),
@@ -36,10 +37,29 @@ final class ChromiumDevToolsDock: NSObject {
     private var menuOverWindow = false
     @objc private func menuDidBegin(_ n: Notification) {
         guard let menu = n.object as? NSMenu, menu.supermenu == nil, menu !== NSApp.mainMenu else { return }
-        // Where the right-click opened it: over this window, or over Little Airc showing one of its pages.
-        let at = NSEvent.mouseLocation
-        let over = { (w: NSWindow?) in w.map { $0.isVisible && $0.frame.contains(at) } ?? false }
+        // Where the right-click opened it: over this window, or over Little Airc showing one of its pages. Chromium shows
+        // the page's menu after a renderer round trip, so the pointer may have left by now: the press that asked for the
+        // menu decides, and the current pointer only when there was none (a menu opened from the keyboard).
+        let press = Self.lastPress.flatMap { CACurrentMediaTime() - $0.time <= Self.pressValidity ? $0 : nil }
+        let at = press?.point ?? NSEvent.mouseLocation
+        let over = { (w: NSWindow?) -> Bool in
+            guard let w, w.isVisible else { return false }
+            if let press, let pw = press.window { return pw === w || pw.parent === w }
+            return w.frame.contains(at)
+        }
         menuOverWindow = over(window?.window) || (window?.dockTabs.contains { over($0.core.view.window) } ?? false)
+    }
+    /// The app's last right-click or ⌃-click: its window and screen point, and when. One local monitor for the whole app.
+    private struct Press { weak var window: NSWindow?; let point: NSPoint; let time: CFTimeInterval }
+    private static var lastPress: Press?
+    /// How long a press may decide a menu that begins after it (a busy renderer answers well within this).
+    static let pressValidity: CFTimeInterval = 2
+    private static let pressMonitor: Any? = NSEvent.addLocalMonitorForEvents(matching: [.rightMouseDown, .leftMouseDown]) { e in
+        if e.type == .rightMouseDown || e.modifierFlags.contains(.control) {
+            let point = e.window.map { $0.convertPoint(toScreen: e.locationInWindow) } ?? e.locationInWindow
+            lastPress = Press(window: e.window, point: point, time: CACurrentMediaTime())
+        }
+        return e
     }
     @objc private func menuDidEnd(_ n: Notification) {
         guard let menu = n.object as? NSMenu, menu.supermenu == nil, menu !== NSApp.mainMenu, menuOverWindow else { return }
