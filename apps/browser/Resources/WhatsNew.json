@@ -2,6 +2,17 @@
   "schema": 1,
   "releases": [
     {
+      "version": "0.1.96",
+      "highlights": [
+        {
+          "title": "Inspect docks every time",
+          "lead": "Inspect on Chromium pages always opens DevTools docked in the window",
+          "detail": "Right-click a page that uses the Chromium engine and choose Inspect: DevTools now always opens docked in the window, even if the pointer moved away before the menu appeared.",
+          "icon": "macwindow"
+        }
+      ]
+    },
+    {
       "version": "0.1.95",
       "highlights": [
         {

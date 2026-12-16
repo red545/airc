@@ -1,15 +1,21 @@
-# Airc 0.1.95 public beta
+# Airc 0.1.96 public beta
 
 Airc is an Arc-style browser with a native macOS interface on Chromium 160.0.8195.20.
-This update stops Airc from freezing for seconds after you switch tabs on pages that use the Chromium engine. It
-includes everything from 0.1.94. The release manifest records the exact build, source and checksums.
+This update makes Inspect on a Chromium page open DevTools docked in the window every time. It includes everything
+from 0.1.95. The release manifest records the exact build, source and checksums.
 
 - **Mac:** Apple silicon only, macOS 14 or later. Tested on macOS 26.
 - **Installing:** open the signed, notarized DMG and drag Airc to Applications.
 - **Updates:** Stable checks automatically. Choose Nightly in Settings → General to try newer builds.
   Switching back never downgrades your data.
 
-## New since 0.1.94
+## New since 0.1.95
+
+- **Inspect on Chromium pages always opens DevTools docked in the window.** When you right-clicked a page that uses
+  the Chromium engine and chose Inspect, DevTools could fail to dock if the pointer had moved off the window before
+  the menu appeared. Airc now goes by where you right-clicked, so DevTools opens docked every time.
+
+## Included from 0.1.95
 
 - **No more freezes after switching tabs on Chromium pages.** After a tab switch on a page that uses the Chromium
   engine, Airc could stop responding for a few seconds while it updated the sidebar row by row. It now updates the

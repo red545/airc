@@ -1270,5 +1270,11 @@
     "detail": "Text left selected on a page in a background window no longer keeps Airc checking for the Share Quote button, so background windows use less battery.",
     "action": "none",
     "image": null
+  },
+  "Inspect on Chromium pages always opens DevTools docked in the window": {
+    "title": "Inspect docks every time",
+    "detail": "Right-click a page that uses the Chromium engine and choose Inspect: DevTools now always opens docked in the window, even if the pointer moved away before the menu appeared.",
+    "action": "none",
+    "image": null
   }
 }
