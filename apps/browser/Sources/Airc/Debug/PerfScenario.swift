@@ -642,6 +642,23 @@ final class PerfRun {
                   "scope": "main CFRunLoop, all described modes; excludes dispatch and engine worker timers (the harness counts idle wakeups for those)"])
             return
         }
+        if cmd["action"] as? String == "select" {
+            // mem6: a selection left in the shown page with the Share Quote chip up (the chip's idle state).
+            guard let id = c.shownTabID, let page = c.engineTab(for: id) else {
+                emit(["event": "selection", "shown": false, "error": "no shown page"])
+                return
+            }
+            let pick = "(function(){var p=document.querySelector('p');if(!p)return '';var r=document.createRange();"
+                + "r.selectNodeContents(p);getSelection().removeAllRanges();getSelection().addRange(r);return String(r)})()"
+            page.evaluate(pick) { [self] v in
+                c.quotePill?.refresh()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [self] in
+                    emit(["event": "selection", "selected": (v as? String) ?? "", "shown": c.quotePill.map { !$0.isHidden } ?? false,
+                          "polling": c.quotePill?.pollingForTesting ?? false, "key": c.window.isKeyWindow])
+                }
+            }
+            return
+        }
         if cmd["action"] as? String == "measure", !measureRequested {
             measureRequested = true
             onMeasure?()

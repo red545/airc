@@ -3,6 +3,7 @@ import AircKit
 import Darwin
 import Foundation
 import Security
+import SystemConfiguration
 
 /// Other devices on the person's Tailscale network (Settings › Agents › Other devices; docs/user/agents.md, "From your
 /// other devices"). Off by default. When on, Airc serves the same MCP tools as the local helper over Streamable HTTP
@@ -10,8 +11,10 @@ import Security
 ///
 /// - It listens only on this Mac's Tailscale addresses (100.64.0.0/10, fd7a:115c:a1e0::/48), each socket bound to that
 ///   address *and* to the Tailscale interface (IP_BOUND_IF), never a wildcard. Every peer must be a tailnet address too.
-///   No Tailscale: nothing listens. Addresses are re-read every 10 s and the sockets follow them; an address that
-///   failed to bind is retried then too.
+///   No Tailscale: nothing listens. Addresses are re-read when the system says an interface's addresses changed
+///   (configd's State:/Network/Interface/*/IPv4|IPv6 keys) and the sockets follow them. Only while an address failed
+///   to bind (retried) or a session is open (ended after 15 idle minutes) does a 10 s timer run too (mem6, MEM-6: it
+///   used to run always, also with nothing to do).
 /// - Plain HTTP on purpose: Tailscale's WireGuard tunnel already encrypts and authenticates every packet between the
 ///   devices, and Claude Code takes an http:// MCP URL with no certificate setup (HTTPS would need the tailnet's HTTPS
 ///   certificates switched on and fetched, for no gain inside the tunnel).
@@ -80,16 +83,62 @@ final class RemoteAgentListener {
     func start() {
         queue.async {
             self.stopped = false
+            self.watchAddresses()
             self.rebind()
-            let t = DispatchSource.makeTimerSource(queue: self.queue)
-            t.schedule(deadline: .now() + 10, repeating: 10, leeway: .seconds(2))
-            t.setEventHandler { [weak self] in
-                self?.rebind()
-                self?.endIdleSessions()
-            }
-            t.resume()
-            self.timer = t
+            self.updateTimer()
         }
+    }
+
+    /// Server queue: the 10 s refresh, only while it has something to do: no address notifications (the store couldn't
+    /// be made), an address to retry, or a session that may go idle.
+    private func updateTimer() {
+        #if AIRC_TESTING
+        let always = ProcessInfo.processInfo.environment["AIRC_IDLEWAKE_BASELINE"] == "1"
+        #else
+        let always = false
+        #endif
+        let wanted = !stopped && (always || addressWatch == nil || needsRetry || lock.withLock { !sessions.isEmpty })
+        guard wanted != (timer != nil) else { return }
+        timer?.cancel()
+        timer = nil
+        guard wanted else { return }
+        let t = DispatchSource.makeTimerSource(queue: queue)
+        t.schedule(deadline: .now() + 10, repeating: 10, leeway: .seconds(2))
+        t.setEventHandler { [weak self] in
+            self?.rebind()
+            self?.endIdleSessions()
+            self?.updateTimer()
+        }
+        t.resume()
+        timer = t
+    }
+
+    /// configd's interface address keys (Tailscale's utun included): a change re-reads the addresses at once.
+    private var addressWatch: SCDynamicStore?
+    /// The store's callback reaches the listener through this weak box (the store retains the box, never the listener).
+    private final class WeakListener { weak var owner: RemoteAgentListener?; init(_ o: RemoteAgentListener) { owner = o } }
+    /// Server queue: an address that failed to bind waits for the next refresh.
+    private var needsRetry = false
+
+    private func watchAddresses() {
+        guard addressWatch == nil else { return }
+        let box = Unmanaged.passRetained(WeakListener(self))
+        defer { box.release() }   // the store keeps its own reference (retain/release below)
+        var context = SCDynamicStoreContext(version: 0, info: box.toOpaque(), retain: { info in
+            _ = Unmanaged<WeakListener>.fromOpaque(info).retain()
+            return info
+        }, release: { info in
+            Unmanaged<WeakListener>.fromOpaque(info).release()
+        }, copyDescription: nil)
+        guard let store = SCDynamicStoreCreate(nil, "Airc agents (other devices)" as CFString, { _, _, info in
+            guard let info, let me = Unmanaged<WeakListener>.fromOpaque(info).takeUnretainedValue().owner else { return }
+            // On the server queue (SCDynamicStoreSetDispatchQueue).
+            me.rebind()
+            me.updateTimer()
+        }, &context) else { return }
+        let patterns = ["State:/Network/Interface/[^/]+/IPv4", "State:/Network/Interface/[^/]+/IPv6"] as CFArray
+        guard SCDynamicStoreSetNotificationKeys(store, nil, patterns), SCDynamicStoreSetDispatchQueue(store, queue) else { return }
+        addressWatch = store
     }
 
     /// Closes every socket and ends every session (Off, Stop Agents, quit).
@@ -97,6 +146,8 @@ final class RemoteAgentListener {
         queue.sync {
             stopped = true
             timer?.cancel(); timer = nil
+            if let addressWatch { SCDynamicStoreSetDispatchQueue(addressWatch, nil) }
+            addressWatch = nil
             closeListeners()
         }
         let ended: [RemoteSession] = lock.withLock {
@@ -122,12 +173,13 @@ final class RemoteAgentListener {
         let now = TailnetAddress.current()
         let plan = RemoteBindPlan(wanted: now, listening: bound)
         if plan.isSteady {   // every address has its socket (or there's none, said once)
+            needsRetry = false
             if now.isEmpty, lastPublished != .noTailscale { publish(.noTailscale, host: nil) }
             return
         }
         for l in listeners where plan.close.contains(l.iface) { l.source.cancel() }
         listeners.removeAll { plan.close.contains($0.iface) }
-        guard !now.isEmpty else { bound = []; return publish(.noTailscale, host: nil) }
+        guard !now.isEmpty else { bound = []; needsRetry = false; return publish(.noTailscale, host: nil) }
         var failure: String?
         for iface in plan.open {
             switch listen(on: iface) {
@@ -146,6 +198,7 @@ final class RemoteAgentListener {
         bound = listeners.map(\.iface)
         if let failure, failure != lastFailure { onLog?(["event": listeners.isEmpty ? "remote-failed" : "remote-partial", "reason": failure]) }
         lastFailure = failure
+        needsRetry = failure != nil
         if listeners.isEmpty {
             return publish(.failed(failure ?? "Airc couldn't listen on the Tailscale network."), host: nil)
         }
@@ -563,6 +616,7 @@ final class RemoteAgentListener {
             return s
         }
         if let evicted { end(evicted) }
+        if created { queue.async { self.updateTimer() } }   // its idle end needs the refresh
         guard let s = found else {
             return .json(404, ["jsonrpc": "2.0", "id": message?["id"] ?? NSNull(),
                                "error": ["code": -32001, "message": "Session not found: start a new one (initialize)."]])

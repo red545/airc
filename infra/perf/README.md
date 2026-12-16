@@ -144,6 +144,11 @@ what it measured.
 - `python3 infra/perf/idle.py --app build/Airc-Chromium.app [--timeline 120] [--sample 5]`: the reference workload
   only; per-process CPU and idle wakeups once it is idle, 5-second per-process buckets (settling vs steady work), and
   `sample` stacks of the hottest processes.
+- `python3 infra/perf/idlewake.py --app build/Airc-Chromium.app --state fg|bg|hidden --tabs N [--select] [--env K=V]
+  --output DIR`: one launch on the deterministic idle fixture (no real-web pages) in one window state; per-process CPU
+  and interrupt wakeups, the main run loop's timers with their makers (MEM-6), `--select` leaves a selection with the
+  Share Quote chip up. Same-binary A/B with `--env AIRC_IDLEWAKE_BASELINE=1` (the pre-mem6 pollers). It holds the
+  UI-check lock; declare status/timing-run around it.
 - `python3 infra/perf/launch.py --runs 5 --b-arg=--airc-switches=NAME=off`: launch time (the app's interactive_ms
   and the first window) over alternating launches with and without an argument, on a one-page workload.
 - `infra/perf/trace.sh OUT chromium cbnew|cbkey|cburl|newspace|switch 60`: a headless Time Profiler trace of one timed

@@ -372,6 +372,8 @@ final class QuotePillView: NSView {
     /// The window closed: the chip goes, and with it its poll. It also leaves the address field: a closed window's
     /// views can outlive it (on Chromium they did), and the chip mustn't stay alive in them.
     private var closeObserver: NSObjectProtocol?
+    /// mem6 (MEM-6): the window's key and occlusion changes start and stop the poll.
+    private var windowObservers: [NSObjectProtocol] = []
     fileprivate func follow(_ w: NSWindow) {
         closeObserver = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w, queue: .main) { [weak self] _ in
             guard let self else { return }
@@ -381,7 +383,46 @@ final class QuotePillView: NSView {
             self.removeFromSuperview()
             if let o = self.closeObserver { NotificationCenter.default.removeObserver(o) }
             self.closeObserver = nil
+            self.windowObservers.forEach(NotificationCenter.default.removeObserver)
+            self.windowObservers = []
         }
+        for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification, NSWindow.didChangeOcclusionStateNotification] {
+            windowObservers.append(NotificationCenter.default.addObserver(forName: name, object: w, queue: .main) { [weak self] _ in
+                self?.windowChanged()
+            })
+        }
+    }
+
+    /// Whether the chip is up for a selection (from `show` until `hide`): the poll's reason to run.
+    private var showing = false
+
+    /// The poll only looks for a selection that went away by itself (the page's own script; every mouse-up and key
+    /// already looks). It runs while the window is key and on screen: in a window in the background, behind
+    /// others or hidden, nothing the person does can change the selection, and the chip looks once when its window
+    /// comes back instead (mem6: a selection left in a page woke the app and ran a script in the page twice a
+    /// second for as long as it stayed).
+    private func updatePoll() {
+        #if AIRC_TESTING
+        let always = ProcessInfo.processInfo.environment["AIRC_IDLEWAKE_BASELINE"] == "1"
+        #else
+        let always = false
+        #endif
+        let wanted = showing && (always || (window.map { $0.isKeyWindow && $0.occlusionState.contains(.visible) } ?? false))
+        guard wanted != (poll != nil) else { return }
+        poll?.invalidate()
+        poll = nil
+        guard wanted else { return }
+        let t = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in self?.refresh(poll: true) }
+        t.tolerance = 0.1
+        RunLoop.main.add(t, forMode: .common)
+        poll = t
+    }
+
+    private func windowChanged() {
+        let polling = poll != nil
+        updatePoll()
+        // Back in front: one look now for what may have changed while it wasn't.
+        if showing, !polling, poll != nil { refresh(poll: true) }
     }
 
     #if AIRC_TESTING
@@ -520,8 +561,8 @@ final class QuotePillView: NSView {
         self.page = page
         place()
         paint()
-        poll?.invalidate()
-        poll = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in self?.refresh(poll: true) }
+        showing = true
+        updatePoll()
         guard isHidden || leaving, let field, let layer else { return }
         let from = leaving ? layer.presentation() : nil
         if isHidden { shows += 1 }
@@ -539,6 +580,7 @@ final class QuotePillView: NSView {
     }
 
     func hide() {
+        showing = false
         poll?.invalidate()
         poll = nil
         generation += 1
