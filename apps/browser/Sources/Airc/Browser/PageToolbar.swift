@@ -139,10 +139,11 @@ final class PageToolbarView: NSView, NSTextFieldDelegate {
             for b in [back, forward, reload, puzzle] { b.tint = ink.withAlphaComponent(0.7); b.hoverFill = ink.withAlphaComponent(0.08) }
             for b in extensionButtons { b.restyle(glyph: ink.withAlphaComponent(0.7), hover: ink.withAlphaComponent(0.08)) }
         }
-        back.isEnabled = page?.canGoBack == true
-        forward.isEnabled = page?.canGoForward == true
-        reload.isEnabled = page != nil
-        reload.symbol = page?.isLoading == true ? "xmark" : "arrow.clockwise"
+        let navigation = c.navigationTarget
+        back.isEnabled = navigation?.canGoBack == true
+        forward.isEnabled = navigation?.canGoForward == true
+        reload.isEnabled = navigation != nil
+        reload.symbol = navigation?.isLoading == true ? "xmark" : "arrow.clockwise"
         if address.currentEditor() == nil {
             address.stringValue = page?.url?.absoluteString ?? c.currentTab?.url ?? ""
         }

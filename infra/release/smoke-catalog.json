@@ -74,6 +74,48 @@
  "core_note": "Always at release time, both engines: windows (winclose), sidebar (sidebarpolish), Command Bar (cbfocus A), sign-in (signin posted). Launch/HTTP/Notes/Little Airc key/full screen/sharing/PiP/onboarding/redirects are the fast gate (fast-gate.json); update is the stage's BinaryDelta + post-LIVE update proof.",
  "cases": [
   {
+   "id": "backnav-bg",
+   "kind": "nf",
+   "script": "backnav",
+   "mode": "bg",
+   "engines": {
+    "chromium": 43,
+    "webkit": 42
+   },
+   "seconds": {
+    "chromium": 11,
+    "webkit": 8
+   },
+   "paths": [
+    "S/Browser/WindowActions.swift",
+    "S/Browser/WindowController.swift",
+    "S/Browser/Peek.swift",
+    "S/Browser/PageToolbar.swift",
+    "S/App/Commands.swift"
+   ]
+  },
+  {
+   "id": "backnav-real",
+   "kind": "nf",
+   "script": "backnav",
+   "mode": "real",
+   "engines": {
+    "chromium": 66,
+    "webkit": 65
+   },
+   "seconds": {
+    "chromium": 17,
+    "webkit": 14
+   },
+   "paths": [
+    "S/Browser/WindowActions.swift",
+    "S/Browser/WindowController.swift",
+    "S/Browser/Peek.swift",
+    "S/Browser/PageToolbar.swift",
+    "S/App/Commands.swift"
+   ]
+  },
+  {
    "id": "winclose-real",
    "kind": "nf",
    "script": "winclose",

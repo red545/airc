@@ -234,8 +234,8 @@ enum CommandMenus {
             nil,
             // SV-1 (spec §2.16b): in a split, ⌘[ / ⌘] move between the panes; elsewhere they're Back and Forward.
             // While a pane is expanded (P06c) they're its Back and Forward, as for one page.
-            BrowserCommand("Back", "[", .command, id: "tabs.back") { if $0.expandedPane != nil || !$0.focusAdjacentPane(-1) { $0.goBack() } },
-            BrowserCommand("Forward", "]", .command, id: "tabs.forward") { if $0.expandedPane != nil || !$0.focusAdjacentPane(1) { $0.goForward() } },
+            BrowserCommand("Back", "[", .command, id: "tabs.back") { if $0.peek != nil || $0.expandedPane != nil || !$0.focusAdjacentPane(-1) { $0.goBack() } },
+            BrowserCommand("Forward", "]", .command, id: "tabs.forward") { if $0.peek != nil || $0.expandedPane != nil || !$0.focusAdjacentPane(1) { $0.goForward() } },
             nil,
             // Arc's split keys: ⌃⇧+ adds a pane, ⌃⇧− closes the focused one, ⌃⇧[ ⌃⇧] go round the panes, ⌃⇧1–4 focus one.
             BrowserCommand("New Split View", "=", [.control, .shift], id: "tabs.newSplit") { $0.newSplitView() },

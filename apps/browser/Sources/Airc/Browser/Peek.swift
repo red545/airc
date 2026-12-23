@@ -151,6 +151,7 @@ extension WindowController {
             view.onSplit = { [weak self] in self?.splitPeek() }
             view.present()
             page.focus()
+            refreshChrome()
         } catch {
             // An engine without Peek: a new tab, as before.
             view.removeFromSuperview()
@@ -183,6 +184,7 @@ extension WindowController {
         p.view.layer?.fade(from: 1, to: 0, duration: 0.12)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { p.view.removeFromSuperview() }
         if let id = shownTabID { engineTab(for: id)?.focus() }
+        refreshChrome()
     }
 
     /// ⌘O and the expand button: the same page becomes a Today tab after its opener.

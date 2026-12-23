@@ -12,13 +12,19 @@ extension WindowController {
 
     // MARK: Navigation (header buttons, ⌘[ ⌘] ⌘R)
 
-    func goBack() { pages[shownTabID ?? ""]?.goBack() }
-    func goForward() { pages[shownTabID ?? ""]?.goForward() }
+    /// Navigation belongs to the front page, including a Peek over the selected tab.
+    var navigationTarget: EngineTab? {
+        if let p = peek, !p.closing, !p.page.isClosed { return p.page }
+        return engineTab(for: shownTabID ?? "")
+    }
+
+    func goBack() { navigationTarget?.goBack() }
+    func goForward() { navigationTarget?.goForward() }
 
     /// SB-1: ⌘-click on Back or Forward opens that page in a new tab in the background (Chrome, Arc); the page on
     /// screen stays.
     func openHistoryInBackground(offset: Int) {
-        guard let page = pages[shownTabID ?? ""] else { return }
+        guard let page = navigationTarget else { return }
         let h = page.history
         guard let e = (offset < 0 ? h.back : h.forward).first(where: { $0.offset == offset }) else { return NSSound.beep() }
         _ = try? store.openTab(url: e.url, inSpace: currentSpaceID, background: true, activate: false,
@@ -28,14 +34,14 @@ extension WindowController {
     /// SB-1: the shown tab's history behind Back (or ahead, Forward), nearest first, as Chrome lists it: each page's
     /// title (or address); choosing one goes there. Nil when there's nothing.
     func historyMenu(forward: Bool) -> NSMenu? {
-        guard let page = pages[shownTabID ?? ""] else { return nil }
+        guard let page = navigationTarget else { return nil }
         let entries = forward ? page.history.forward : page.history.back
         guard !entries.isEmpty else { return nil }
         let menu = NSMenu()
         for e in entries.prefix(15) {
             let title = e.title.isEmpty ? URLRules.displayURL(e.url) : e.title
             menu.add(TextLimits.clip(title)) { [weak self, weak page] in
-                guard let self, let page, self.pages[self.shownTabID ?? ""] === page else { return }
+                guard let self, let page, self.navigationTarget === page else { return }
                 page.go(offset: e.offset)
             }.toolTip = e.url
         }
@@ -49,10 +55,7 @@ extension WindowController {
     }
 
     /// The page ⌘R and ⇧⌘R reload: an open Peek's (it's in front of the tab and has the keyboard), else the shown tab's.
-    var reloadTarget: EngineTab? {
-        if let p = peek, !p.closing, !p.page.isClosed { return p.page }
-        return engineTab(for: shownTabID ?? "")
-    }
+    var reloadTarget: EngineTab? { navigationTarget }
 
     /// Opens what was typed. ⌘T always makes a new Today tab; ⌘L loads in place unless the tab is
     /// pinned or a Favorite, in which case a Today tab opens (SB-32).

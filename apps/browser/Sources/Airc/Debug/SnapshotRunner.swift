@@ -138,6 +138,7 @@ final class SnapshotRunner {
         case "passkeyquit": passkeyQuitScenario()   // a pending passkey request never holds a quit or a close (PasskeyQuitCheck.swift)
         case "peekrules": peekRulesScenario()   // PK-1/AT-1: eTLD+1 same-site, rules for Peek links, real clicks (PeekRulesCheck.swift)
         case "shortcuts": shortcutsScenario()
+        case "backnav": backNavigationScenario()   // BackNavigationCheck.swift
         case "shortcutremap": shortcutRemapScenario()
         case "littlearc": littleArcLinkScenario()
         case "littleflow": littleFlowScenario()   // Little Airc off, per-app/local links, expand gestures (LittleFlowCheck.swift)

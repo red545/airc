@@ -902,7 +902,7 @@ final class WindowController: NSObject, NSWindowDelegate {
     /// Header buttons, footer, card colour: everything outside the pages.
     func refreshChrome() {
         let pal = currentPalette
-        let t = pages[shownTabID ?? ""]
+        let t = navigationTarget
         sidebar.header.configure(palette: pal, canGoBack: t?.canGoBack ?? false, canGoForward: t?.canGoForward ?? false,
                                  loading: t?.isLoading ?? false, hasPage: t != nil)
         let profilesInUse = Set(store.state.spaces.values.map(\.profileID))
@@ -2238,6 +2238,7 @@ extension WindowController: EngineWindowDelegate {
 
 extension WindowController: EngineTabDelegate {
     private func pageChanged(_ page: EngineTab, persist: Bool) {
+        if peek?.page === page { refreshChrome(); return }
         guard let id = tabID(for: page) else { return }
         recordHistory(id, page)
         if persist {
@@ -2304,13 +2305,13 @@ extension WindowController: EngineTabDelegate {
     }
     func tabDidChangeThemeColor(_ tab: EngineTab) { if tabID(for: tab) == shownTabID { pageToolbar?.refresh() } }
     func tab(_ tab: EngineTab, didReceiveShortcut combo: String, pageUsedIt: Bool) {
-        guard tabID(for: tab) == shownTabID else { return }
+        guard tab === navigationTarget else { return }
         KeyMonitor.pageReported(combo, pageUsedIt: pageUsedIt, in: self)
     }
 
-    /// The shown page, when it has keyboard focus.
+    /// The front page, when it has keyboard focus (Peek owns its own shortcuts).
     var focusedPage: EngineTab? {
-        guard let id = shownTabID, let page = engineTab(for: id), let r = window.firstResponder as? NSView,
+        guard let page = navigationTarget, let r = window.firstResponder as? NSView,
               r === page.view || r.isDescendant(of: page.view) else { return nil }
         return page
     }
