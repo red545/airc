@@ -1,4 +1,4 @@
-# Chromium 160.0.8195.20: reviewed exact-position hooks.
+# Chromium 160.0.8195.45: reviewed exact-position hooks.
 # 87 active upstream paths; 44 one-concern patches.
 # Old M156 retirement migrations require restoration before the source sync.
 # M160 removed the remoting prompt (037); ambient UI (038) is held off by upstream features.

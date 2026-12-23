@@ -2,15 +2,17 @@
 # Copyright 2026 Mantra Patel; Apache-2.0. Modified by The Airc Authors.
 --- a/content/browser/renderer_host/render_widget_host_view_base.cc
 +++ b/content/browser/renderer_host/render_widget_host_view_base.cc
-@@ -3,6 +3,7 @@
+@@ -3,8 +3,9 @@
  // found in the LICENSE file.
  
  #include "content/browser/renderer_host/render_widget_host_view_base.h"
 +#include "airc/core/airc_content_hooks.h"  // nogncheck
  
+ #include <algorithm>
+ #include <array>
  #include <optional>
  
-@@ -444,6 +445,9 @@
+@@ -448,6 +449,9 @@
    return bg_color ? SkColorGetA(*bg_color) == SK_AlphaOPAQUE : true;
  }
  
@@ -20,7 +22,7 @@
  void RenderWidgetHostViewBase::CopyBackgroundColorIfPresentFrom(
      const RenderWidgetHostView& other) {
    const RenderWidgetHostViewBase& other_base =
-@@ -457,10 +461,19 @@
+@@ -461,10 +465,19 @@
      return;
    }
    bool was_opaque = IsBackgroundColorOpaque();

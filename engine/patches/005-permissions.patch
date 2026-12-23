@@ -93,7 +93,7 @@
    if (prior_tab_is_active_ != tab_is_active_) {
      OnTabActiveChanged();
    }
-@@ -2113,7 +2132,8 @@
+@@ -2139,7 +2158,8 @@
    if (tab_insert_subscription_ || !tab_interface) {
      return;
    }
@@ -103,7 +103,7 @@
    tab_insert_subscription_ = tab_interface->RegisterDidInsert(
        base::BindRepeating(&PermissionRequestManager::OnTabAttached,
                            weak_factory_.GetWeakPtr()));
-@@ -2146,7 +2166,7 @@
+@@ -2172,7 +2192,7 @@
      bool is_active,
      tabs::TabInterface* tab_interface) {
    const bool prior_tab_is_active_ = tab_is_active_;

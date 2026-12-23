@@ -10,7 +10,7 @@
  
  #include <algorithm>
  #include <optional>
-@@ -250,6 +251,11 @@
+@@ -251,6 +252,11 @@
  
  AutofillPopupControllerImpl::~AutofillPopupControllerImpl() = default;
  
@@ -22,7 +22,7 @@
  void AutofillPopupControllerImpl::Show(
      UiSessionId ui_session_id,
      std::vector<Suggestion> suggestions,
-@@ -355,7 +361,15 @@
+@@ -358,7 +364,15 @@
        Hide(SuggestionHidingReason::kViewDestroyed);
        return;
      }
@@ -38,7 +38,7 @@
        return;
      }
  
-@@ -386,6 +400,11 @@
+@@ -389,6 +403,11 @@
            base::BindOnce(&AutofillSuggestionController::Hide, GetWeakPtr(),
                           SuggestionHidingReason::kFadeTimerExpired));
      }

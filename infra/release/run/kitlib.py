@@ -396,6 +396,7 @@ SELF_RULE_KINDS = {
     'prelive-linkpaint-abba': "the first pre-LIVE linkpaint red: the second (old-first) run and the lead's ABBA rule follow",
     'prev-gate-reds': "gate smokes reds that were all red in the previous release's gate too, critical []: rerun + "
                       'gate-ruling.txt follow',
+    'engine-idle-wakeups': 'a lead-reviewed engine idle-wakeup note; recorded only, never an automatic gate waiver',
 }
 GATE_GENERIC = re.compile(r"^(runner exit -?\d+|state [A-Z-]+|\d+ cases, not \d+)$")
 CASE_PROBLEM = re.compile(r"^(webkit|chromium)/([a-z0-9-]+) (FAIL|[A-Z-]+|exit \{.*\})$")

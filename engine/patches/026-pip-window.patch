@@ -8,7 +8,7 @@
  
  #include <memory>
  #include <ranges>
-@@ -722,6 +723,7 @@
+@@ -738,6 +739,7 @@
  // Note these can be called via -[NSWindow close] while the widget is being torn
  // down, so check for a delegate.
  - (BOOL)canBecomeKeyWindow {
@@ -16,7 +16,7 @@
    if (_preventKeyWindow)
      return NO;
    bool canBecomeKey = NO;
-@@ -765,6 +767,7 @@
+@@ -781,6 +783,7 @@
  // forwarded to a toolkit-views menu while it is active, and while still
  // allowing any native subview to retain firstResponder status.
  - (void)sendEvent:(NSEvent*)event {

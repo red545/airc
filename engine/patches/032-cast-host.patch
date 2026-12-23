@@ -24,7 +24,7 @@
  
    BrowserView* browser_view =
        browser ? BrowserView::GetBrowserViewForBrowser(browser) : nullptr;
-@@ -167,12 +170,14 @@
+@@ -170,12 +173,14 @@
  }
  
  void MediaRouterDialogControllerViews::CloseMediaRouterDialog() {
