@@ -1,15 +1,21 @@
-# Airc 0.1.96 public beta
+# Airc 0.1.97 public beta
 
-Airc is an Arc-style browser with a native macOS interface on Chromium 160.0.8195.20.
-This update makes Inspect on a Chromium page open DevTools docked in the window every time. It includes everything
-from 0.1.95. The release manifest records the exact build, source and checksums.
+Airc is an Arc-style browser with a native macOS interface on Chromium 160.0.8195.45.
+This update brings Google's latest Chromium security fixes and fixes navigation in Peek and a checkout crash. It
+includes everything from 0.1.96. The release manifest records the exact build, source and checksums.
 
 - **Mac:** Apple silicon only, macOS 14 or later. Tested on macOS 26.
 - **Installing:** open the signed, notarized DMG and drag Airc to Applications.
 - **Updates:** Stable checks automatically. Choose Nightly in Settings → General to try newer builds.
   Switching back never downgrades your data.
 
-## New since 0.1.95
+## New since 0.1.96
+
+- **Latest security fixes.** Updated the Chromium engine with Google's latest security fixes.
+- **Back and Forward in Peek.** Back and Forward now navigate the page open in Peek instead of the tab behind it.
+- **Smoother card checkout.** Paying on some checkout pages with saved card details no longer crashes Airc.
+
+## Included from 0.1.96
 
 - **Inspect on Chromium pages always opens DevTools docked in the window.** When you right-clicked a page that uses
   the Chromium engine and chose Inspect, DevTools could fail to dock if the pointer had moved off the window before
@@ -1353,3 +1359,5 @@ Source: `44d3c4a2902caf3dee06f4fe0c724507712f3b84`. Build: `202612152109`. Chann
 Source: `da5ca8a5df0a60e86d861b4c9184a29002dba24e`. Build: `202612160946`. Channel: stable. Engine: release (non-official, AIRC_ENGINE_OUT=release).
 
 Source: `b4e74a46b181e9c5f4e982d0f8e2065cf50df32f`. Build: `202612161339`. Channel: stable. Engine: release (non-official, AIRC_ENGINE_OUT=release).
+
+Source: `f3b5193a9630b5355c9e99b311cc8835166ba609`. Build: `202612240004`. Channel: stable. Engine: release (non-official, AIRC_ENGINE_OUT=release).

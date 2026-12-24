@@ -2,6 +2,29 @@
   "schema": 1,
   "releases": [
     {
+      "version": "0.1.97",
+      "highlights": [
+        {
+          "title": "Latest security fixes",
+          "lead": "Latest security fixes",
+          "detail": "Airc now uses an updated Chromium engine with Google's latest security fixes. These protections apply automatically as you browse.",
+          "icon": "shield.lefthalf.filled"
+        },
+        {
+          "title": "Back and Forward in Peek",
+          "lead": "Back and Forward in Peek",
+          "detail": "When a page is open in Peek, Back and Forward now follow its history. Use the navigation buttons or your usual shortcuts without changing the tab behind it.",
+          "icon": "arrow.left.arrow.right"
+        },
+        {
+          "title": "Smoother card checkout",
+          "lead": "Smoother card checkout",
+          "detail": "Paying on some checkout pages with saved card details no longer crashes Airc. You can continue through the payment form using your saved card.",
+          "icon": "creditcard"
+        }
+      ]
+    },
+    {
       "version": "0.1.96",
       "highlights": [
         {
