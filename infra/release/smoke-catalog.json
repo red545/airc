@@ -2829,6 +2829,34 @@
    ]
   },
   {
+   "id": "agentspace-real",
+   "kind": "agents",
+   "script": "agentspace",
+   "mode": "real",
+   "engines": {
+    "chromium": 50,
+    "webkit": 50
+   },
+   "limit": 240,
+   "seconds": {
+    "chromium": 50,
+    "webkit": 50
+   },
+   "paths": [
+    "S/Agent/AgentCenter.swift",
+    "S/Agent/AgentServer.swift",
+    "S/Agent/AgentWindow.swift",
+    "S/Agent/AgentBridge.swift",
+    "S/Agent/AgentMainView.swift",
+    "S/Agent/AgentActivityCenter.swift",
+    "S/Agent/AgentAttention.swift",
+    "S/Sidebar/SidebarAgents.swift",
+    "S/Sidebar/SidebarTaskRows.swift",
+    "K/AgentActivity.swift"
+   ],
+   "note": "Launch-Space ownership: pane and panel tasks, MCP use_profile/open_window/open_tab, Watch, two profiles and non-first Spaces. Local FakeModelServer and the bundled MCP helper; real send and Space shortcuts."
+  },
+  {
    "id": "agentparallel-real",
    "kind": "agents",
    "script": "agentparallel",

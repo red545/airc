@@ -6,7 +6,7 @@ import Combine
 import SwiftUI
 
 /// The sidebar's Agents folder (docs/user/agents.md, "Follow along"): above the tray, while an agent works in this
-/// window's profile or finished in the last few minutes (Settings › Agents › "Keep finished agents for", 5 by default).
+/// window's current Space or finished there in the last few minutes (Settings › Agents › "Keep finished agents for", 5 by default).
 /// One row per task (agentrows, 2026-11-23): the Airc Agent's tasks (SidebarTaskRows.swift), then one row per other
 /// app's session that did something real, titled by what happened ("Gmail · read 3 pages") with the site's icon and the
 /// app under it ("Claude Code", "Claude · Clicking ‘Archive’", "Claude · Done · 3 min ago"); a spinner while it works,
@@ -64,7 +64,7 @@ final class SidebarAgentsView: NSView {
     func chromeChanged() {
         guard let c = controller else { return }
         setTheme(c.currentPalette.resolved)
-        if let watch, watch.shownTabAtOpen != c.shownTabID { closeWatch() }   // the person picked one of their tabs
+        if let watch, watch.shownTabAtOpen != c.shownTabID || model.spaceID != c.currentSpaceID { closeWatch() }   // the person picked another tab or Space
         if model.profileID != c.store.space(c.currentSpaceID)?.profileID || model.spaceID != c.currentSpaceID { refresh() }
         let shown = AgentTasksURL.taskID(c.shownTabID.flatMap { c.store.tab($0)?.url })
         if model.shownTaskID != shown { model.shownTaskID = shown }
@@ -104,7 +104,7 @@ final class SidebarAgentsView: NSView {
         // agentrows: one row per session; with the pane, the Airc Agent's runs are their task's row (asidepass listed
         // the run's page as a second row under it: the same task twice).
         let pane = AgentUI.usesPane
-        let rows = profile.map { activity.model.sessionRows(profileID: $0, excluding: pane ? AgentBridge.clientKey : nil) } ?? []
+        let rows = profile.map { activity.model.sessionRows(profileID: $0, spaceID: c.currentSpaceID, excluding: pane ? AgentBridge.clientKey : nil) } ?? []
         let tasks = pane ? SidebarTaskList.lines(SidebarTaskList.tasks(spaceID: c.currentSpaceID, profileID: profile)) : []
         model.spaceID = c.currentSpaceID
         if tasks != model.tasks { model.tasks = tasks }
@@ -195,6 +195,9 @@ final class SidebarAgentsView: NSView {
 
     func openWatch(_ rowID: String, takeKeys: Bool = true) {
         guard let c = controller, let row = AgentActivity.shared.model.row(rowID), row.isLive else { return }
+        if let space = row.spaceID, c.store.space(space)?.profileID == row.profileID, c.currentSpaceID != space {
+            c.switchToSpace(space, animated: false)
+        }
         if watch?.rowID == rowID { return }
         closeWatch()
         let v = AgentWatchView(rowID: rowID, controller: c)

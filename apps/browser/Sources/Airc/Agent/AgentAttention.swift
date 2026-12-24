@@ -309,6 +309,10 @@ enum AgentAttention {
         if case .prompt(let id) = it.kind, it.rowID == nil, let tab = AgentPrompts.shared.page(id), let (c, _) = AgentPrompts.controller(holding: tab) { return c }
         let paneTask = it.kind == .approval || run(of: it) != nil
         if paneTask, let c = recordedWindow(for: it, in: all) { return c }
+        if let row = it.rowID.flatMap({ AgentActivity.shared.model.row($0) }), let space = row.spaceID {
+            if let c = all.first(where: { $0.currentSpaceID == space && $0.store.space(space)?.profileID == row.profileID }) { return c }
+            if let c = all.first(where: { $0.store.space(space)?.profileID == row.profileID }) { return c }
+        }
         if let p = it.profileID {
             let showing = AgentActivity.shared.windows(showing: p)
             if let c = showing.first(where: { $0.window.isKeyWindow }) ?? showing.first { return c }
@@ -323,6 +327,10 @@ enum AgentAttention {
         if it.kind == .approval, let s = task?.askedSpaceID, task?.askedIn === c, s != c.currentSpaceID,
            let space = c.windowSpaces.first(where: { $0.id == s }), it.profileID == nil || space.profileID == it.profileID {
             return c.switchToSpace(s, animated: false)
+        }
+        if let row = it.rowID.flatMap({ AgentActivity.shared.model.row($0) }), let space = row.spaceID,
+           c.store.space(space)?.profileID == row.profileID, space != c.currentSpaceID {
+            return c.switchToSpace(space, animated: false)
         }
         guard let p = it.profileID, c.store.space(c.currentSpaceID)?.profileID != p else { return }
         let target = c.lastShownSpace(ofProfile: p).flatMap { id in c.windowSpaces.first { $0.id == id } } ?? c.windowSpaces.first { $0.profileID == p }

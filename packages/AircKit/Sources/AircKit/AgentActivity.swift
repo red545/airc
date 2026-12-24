@@ -292,6 +292,8 @@ public struct AgentTabRow: Equatable, Identifiable, Sendable {
     public var clientKey: String?
     public var client: String
     public var profileID: String
+    /// Launch Space; independent of the window the person happens to be looking at now.
+    public var spaceID: String?
     public var window: Int
     public var tab: Int
     public var title: String
@@ -316,9 +318,9 @@ public struct AgentTabRow: Equatable, Identifiable, Sendable {
     public var needsYou: String?
 
     public init(id: String, sessionKey: String, clientKey: String?, client: String, profileID: String, window: Int, tab: Int,
-                title: String = "", url: URL? = nil, started: Date) {
+                title: String = "", url: URL? = nil, started: Date, spaceID: String? = nil) {
         self.id = id; self.sessionKey = sessionKey; self.clientKey = clientKey; self.client = client
-        self.profileID = profileID; self.window = window; self.tab = tab; self.title = title; self.url = url; self.started = started
+        self.profileID = profileID; self.spaceID = spaceID; self.window = window; self.tab = tab; self.title = title; self.url = url; self.started = started
     }
 
     /// "Claude · Gmail" (Watch's header, the banner).
@@ -535,8 +537,9 @@ public struct AgentActivityModel: Sendable {
     /// is one task: an app with three pages open is one row, not three. Its row is the page that matters most: a live
     /// one over an ended one, then one that needs the person (so a click lands on it), then the latest to act. Rows of
     /// `excluding` (the Airc Agent's own runs, listed as their task) are left out: they'd be the same task twice.
-    public func sessionRows(profileID: String, excluding clientKey: String? = nil) -> [AgentTabRow] {
-        Self.perSession(rows(profileID: profileID), excluding: clientKey)
+    public func sessionRows(profileID: String, spaceID: String? = nil, excluding clientKey: String? = nil) -> [AgentTabRow] {
+        // Filter before grouping: a session's most recent action in another Space must not hide this Space's row.
+        Self.perSession(rows(profileID: profileID).filter { spaceID == nil || $0.spaceID == spaceID }, excluding: clientKey)
     }
 
     /// `rows` (in their order) cut to one per session, as `sessionRows` does. The All tasks page uses it on every profile's rows.

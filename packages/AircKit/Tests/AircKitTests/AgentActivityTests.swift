@@ -203,6 +203,27 @@ final class AgentActivityTests: XCTestCase {
                        "once all end: the last to end, still one row")
     }
 
+    func testSessionRowsStayInTheirLaunchSpace() {
+        var m = AgentActivityModel()
+        var a = row(1, 1, at: t0)
+        a.spaceID = "space-a"
+        var b = row(2, 1, at: t0.addingTimeInterval(1))
+        b.spaceID = "space-b"
+        var other = row(3, 1, session: "other-profile", profile: "P2")
+        other.spaceID = "space-b"
+        m.tabOpened(a)
+        m.tabOpened(b)
+        m.tabOpened(other)
+        XCTAssertEqual(m.sessionRows(profileID: "P1", spaceID: "space-a").map(\.id), [a.id])
+        XCTAssertEqual(m.sessionRows(profileID: "P1", spaceID: "space-b").map(\.id), [b.id],
+                       "filter Space before choosing the session's representative tab")
+        XCTAssertEqual(m.sessionRows(profileID: "P2", spaceID: "space-b").map(\.id), [other.id])
+        XCTAssertTrue(m.sessionRows(profileID: "P1", spaceID: "unrelated").isEmpty)
+        m.ended(b.id, .done, at: t0.addingTimeInterval(2))
+        XCTAssertEqual(m.sessionRows(profileID: "P1", spaceID: "space-b").map(\.id), [b.id],
+                       "finished rows keep their launch Space too")
+    }
+
     // MARK: Redaction
 
     func testLabelsAreShortOneLineAndNeverLookLikeSecrets() {

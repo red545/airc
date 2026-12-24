@@ -82,6 +82,7 @@ final class AgentBridge {
             }
             return done(nil)
         }
+        session.spaceID = AgentMainView.shared.startingSpace(task: taskID) ?? session.spaceID
         center.ensureDriver()
         center.admitPanel(session)
         guard let tool = center.tools.first(where: { $0.name == "open_window" }) else { return done("Airc isn't ready.") }

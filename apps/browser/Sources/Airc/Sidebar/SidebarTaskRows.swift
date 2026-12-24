@@ -26,13 +26,12 @@ enum SidebarTaskList {
         let hot = mine.filter { working.contains($0.status) || $0.unread }
         let rest = mine.filter { !hot.contains($0) }
         var out = Array((hot + rest.prefix(max(0, recent - hot.count))).prefix(cap))
-        // A running task always has its row (its page has no other one), also in the profile's other Spaces while it
-        // works or waits: its page's row used to show there, and with it the folder and its Needs you badge.
+        // A running task always has its row in the Space it was asked in, even beyond the recent-task cap.
         // agentparallel: every running task, not only the last one.
         for run in AgentTaskCenter.shared.runs.reversed() where run.isBusy {
             guard let id = AgentTaskRecorder.shared.recordID(run), !out.contains(where: { $0.id == id }),
                   let t = AgentTaskRecorder.shared.tasks.first(where: { $0.id == id }),
-                  mine.contains(where: { $0.id == id }) || (t.profileID == profileID && working.contains(t.status)) else { continue }
+                  mine.contains(where: { $0.id == id }) else { continue }
             out.insert(t, at: 0)
         }
         return out

@@ -52,6 +52,8 @@ final class AgentSession {
     var clientName: String?
     /// The profile this session may use (AircKit profile ID). Set once; another one needs a new connection.
     var profileID: String?
+    /// Captured when the connection chooses a profile; subsequent windows keep this Space.
+    var spaceID: String?
     /// The profile the hello asked for (a name or an ID), resolved on first use.
     var requestedProfile: String?
     /// The agent window computer-use calls act on when they name none.

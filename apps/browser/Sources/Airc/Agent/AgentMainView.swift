@@ -139,6 +139,8 @@ final class AgentMainView {
         return s.width >= 320 && s.height >= 240 ? s : nil
     }
 
+    func startingSpace(task: String?) -> String? { task.flatMap { starts[$0]?.spaceID } }
+
     /// The pane (every way to ask goes through it) says where the next run is asked. `page`: the person's tab, used by
     /// the agent itself when the task is about it.
     func willAsk(_ run: AgentRunCenter, in c: WindowController, page tabID: String?, background: Bool = false) {
@@ -195,7 +197,7 @@ final class AgentMainView {
         let superseded = start?.controller != nil && latestAsk[ObjectIdentifier(c)].map { $0 != task } == true && start?.tabID == nil
         // agentparkclick: asked in a Space the window has left since (asked, then a Space switch before the agent window
         // opened): the page goes to the asked Space, as a row there.
-        let asked = askedSpace(start, for: w, in: c)
+        let asked = askedSpace(start, for: w, in: c) ?? w.spaceID.flatMap { c.store.space($0)?.profileID == w.profileID ? $0 : nil }
         let movedAway = asked != nil && asked != c.currentSpaceID && start?.tabID == nil
         if !onProfile || start?.background == true || superseded || movedAway, let b = blank, let page = w.tab(b),
            let space = asked ?? space(for: w, in: c) {
@@ -285,9 +287,11 @@ final class AgentMainView {
         return id
     }
 
-    /// The Space a new agent tab goes in: the current one when it has the agent's profile, else that profile's first.
+    /// Keep the window's captured launch Space even after its pending start or first hosted tab has gone.
     private func space(for w: AgentWindow, in c: WindowController) -> String? {
+        if let id = w.spaceID, c.store.space(id)?.profileID == w.profileID { return id }
         if c.store.space(c.currentSpaceID)?.profileID == w.profileID { return c.currentSpaceID }
+        if let id = c.lastShownSpace(ofProfile: w.profileID), c.store.space(id)?.profileID == w.profileID { return id }
         return c.store.spaces(usingProfile: w.profileID).first?.id
     }
 

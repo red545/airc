@@ -47,6 +47,8 @@ final class AgentWindow: NSObject, EngineWindowDelegate, EngineTabDelegate {
     private static var nextID = 1
     let id: Int
     let profileID: String
+    /// The launch Space, shared by every tab this window opens, including while the person looks elsewhere.
+    let spaceID: String?
     let ownerKey: String
     let client: String
     /// The viewport the agent sees (screenshots, coordinates): a hosted page's real size in the person's window while
@@ -90,13 +92,14 @@ final class AgentWindow: NSObject, EngineWindowDelegate, EngineTabDelegate {
     }
 
     init(engine: BrowserEngine, profile: EngineProfile, profileID: String, ownerKey: String, client: String,
-         size: CGSize, driver: AgentPageDriver, keepsVisible: Bool) {
+         size: CGSize, driver: AgentPageDriver, keepsVisible: Bool, spaceID: String? = nil) {
         // watchfix: the page part that holds an agent page's passkey request for the person, before its first document.
         AgentPrompts.shared.install()
         id = AgentWindow.nextID
         AgentWindow.nextID += 1
         self.profile = profile
         self.profileID = profileID
+        self.spaceID = spaceID
         self.ownerKey = ownerKey
         self.client = client
         self.baseSize = size

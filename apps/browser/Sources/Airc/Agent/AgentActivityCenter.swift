@@ -66,7 +66,7 @@ final class AgentActivity {
             let id = AgentActivityModel.rowID(window: w.id, tab: t.id)
             if model.row(id) == nil {
                 model.tabOpened(AgentTabRow(id: id, sessionKey: w.ownerKey, clientKey: w.clientKey, client: w.clientName ?? w.client,
-                                            profileID: w.profileID, window: w.id, tab: t.id, started: now))
+                                            profileID: w.profileID, window: w.id, tab: t.id, started: now, spaceID: w.spaceID))
                 // Shown only once something real happens: a page with a site, or an acting call (`began`).
                 if model.update(id, title: t.tab.title, url: t.tab.url) { revealed(id, first: true) }
                 else { center.onEvent?("row-pending \(id)") }
@@ -283,15 +283,15 @@ final class AgentActivity {
 
     // MARK: The start banner, "show in front"
 
-    /// The browser windows showing a profile now (its Space is the current one), the main window first. Private
-    /// windows are never among them.
-    func windows(showing profileID: String) -> [WindowController] {
-        let all = (center.app?.controllers ?? []).filter { $0.store.space($0.currentSpaceID)?.profileID == profileID }
+    /// Browser windows showing a profile (and, for a row, its launch Space), the main window first.
+    /// Private windows are never among them.
+    func windows(showing profileID: String, spaceID: String? = nil) -> [WindowController] {
+        let all = (center.app?.controllers ?? []).filter { $0.store.space($0.currentSpaceID)?.profileID == profileID && (spaceID == nil || $0.currentSpaceID == spaceID) }
         return all.filter { $0.window.isMainWindow } + all.filter { !$0.window.isMainWindow }
     }
 
     /// "Claude is using Airc · Gmail", once per connection, when its first page has a site (or after 3 s): a toast in
-    /// the profile's windows. It never takes focus.
+    /// launch Space's windows. It never takes focus.
     private func showBanner(_ ownerKey: String, force: Bool) {
         guard bannerPending.contains(ownerKey) else { return }
         guard let row = model.rows.first(where: { $0.sessionKey == ownerKey && $0.isLive }) else {
@@ -308,12 +308,12 @@ final class AgentActivity {
         let site = row.site != nil ? AgentRedaction.siteName(title: row.title, url: row.url) : nil
         let text = site.map { "\(row.client) is using Airc · \($0)" } ?? "\(row.client) is using Airc"
         banners.append(text)
-        for c in windows(showing: row.profileID) { c.showToast(text) }
+        for c in windows(showing: row.profileID, spaceID: row.spaceID) { c.showToast(text) }
         center.onEvent?("banner \(text)")
     }
 
     private func showInFront(_ rowID: String) {
-        guard let row = model.row(rowID), row.isLive, !isWatched(rowID), let c = windows(showing: row.profileID).first else { return }
+        guard let row = model.row(rowID), row.isLive, !isWatched(rowID), let c = windows(showing: row.profileID, spaceID: row.spaceID).first else { return }
         c.sidebar.agents.openWatch(rowID, takeKeys: false)
     }
 

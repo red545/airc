@@ -652,6 +652,7 @@ final class AgentCenter {
             }
             // One profile open to agents: the connection uses it without asking.
             if session.profileID == nil, self.grantedProfiles.count == 1 { session.profileID = self.grantedProfiles[0].id }
+            if let profile = session.profileID { session.spaceID = self.space(for: session, profileID: profile) }
             self.live[session.id] = session
             self.log(["event": "connect", "session": session.id, "client": session.client, "app": identity.displayName, "via": session.via])
             self.onEvent?("connect \(session.client)")
@@ -755,8 +756,31 @@ final class AgentCenter {
                 return .error("This connection has windows in another profile. Close them, or reconnect, to use \(p.name).")
             }
             s.profileID = p.id
+            // An explicit choice before any window opens supersedes the hello's default. With live windows the
+            // connection keeps their launch Space, even if use_profile is repeated after the person switches.
+            if mine(s).isEmpty { s.spaceID = nil }
+            s.spaceID = space(for: s, profileID: p.id)
             return .json(["profile": ["id": p.id, "name": p.name]])
         }
+    }
+
+    /// Resolve once, before an asynchronous profile load. A profile can have several Spaces: use the person's
+    /// current one, then the last one they used for that profile. The first is only a fallback for an unseen profile.
+    /// A surviving session keeps its Space across UI switches; a deleted/reassigned Space is resolved again.
+    private func space(for s: AgentSession, profileID: String) -> String? {
+        guard let store = app?.store else { return nil }
+        func valid(_ id: String?) -> String? {
+            id.flatMap { store.space($0)?.profileID == profileID ? $0 : nil }
+        }
+        if let id = valid(s.spaceID) { return id }
+        // Per-request transports still share their existing windows with this client.
+        if let id = mine(s).compactMap({ valid($0.spaceID) }).first { return id }
+        let all = app?.controllers ?? []
+        let front = all.first { $0.window.isKeyWindow } ?? all.first { $0.window.isMainWindow } ?? all.first
+        let ordered = front.map { f in [f] + all.filter { $0 !== f } } ?? all
+        if let id = ordered.compactMap({ valid($0.currentSpaceID) }).first { return id }
+        if let id = ordered.compactMap({ valid($0.lastShownSpace(ofProfile: profileID)) }).first { return id }
+        return valid(store.selectedSpace.id) ?? store.spaces(usingProfile: profileID).first?.id
     }
 
     func mine(_ s: AgentSession) -> [AgentWindow] {
@@ -802,12 +826,15 @@ final class AgentCenter {
         let width = CGFloat(max(320, min(2560, a["width"] as? Int ?? 1280)))
         let height = CGFloat(max(240, min(1600, a["height"] as? Int ?? 800)))
         let visible = (a["keepVisible"] as? Bool) ?? true    // checks compare the engine's hidden-window behaviour
+        let launchSpace = space(for: s, profileID: profile.id)
+        s.spaceID = launchSpace
         app.profiles.whenLoaded(profile.id, { [weak self] engineProfile in
             guard let self else { return }
             // The connection may have ended (or been removed) while the profile loaded.
             guard !s.persistent || self.live[s.id] != nil else { return done(.error("This connection was ended in Airc.")) }
             let w = AgentWindow(engine: app.engine, profile: engineProfile, profileID: profile.id, ownerKey: s.ownerKey,
-                                client: s.client, size: CGSize(width: width, height: height), driver: driver, keepsVisible: visible)
+                                client: s.client, size: CGSize(width: width, height: height), driver: driver, keepsVisible: visible,
+                                spaceID: launchSpace)
             w.clientName = s.clientName ?? s.client
             w.clientKey = s.clientKey
             w.onTabsChanged = { [weak self, weak w] in
