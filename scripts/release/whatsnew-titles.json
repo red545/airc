@@ -1276,5 +1276,23 @@
     "detail": "Right-click a page that uses the Chromium engine and choose Inspect: DevTools now always opens docked in the window, even if the pointer moved away before the menu appeared.",
     "action": "none",
     "image": null
+  },
+  "Latest security fixes": {
+    "title": "Latest security fixes",
+    "detail": "Airc now uses an updated Chromium engine with Google's latest security fixes. These protections apply automatically as you browse.",
+    "action": "none",
+    "image": null
+  },
+  "Back and Forward in Peek": {
+    "title": "Back and Forward in Peek",
+    "detail": "When a page is open in Peek, Back and Forward now follow its history. Use the navigation buttons or your usual shortcuts without changing the tab behind it.",
+    "action": "none",
+    "image": null
+  },
+  "Smoother card checkout": {
+    "title": "Smoother card checkout",
+    "detail": "Paying on some checkout pages with saved card details no longer crashes Airc. You can continue through the payment form using your saved card.",
+    "action": "none",
+    "image": null
   }
 }
