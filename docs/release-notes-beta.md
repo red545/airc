@@ -1,15 +1,21 @@
-# Airc 0.1.97 public beta
+# Airc 0.1.98 public beta
 
 Airc is an Arc-style browser with a native macOS interface on Chromium 160.0.8195.45.
-This update brings Google's latest Chromium security fixes and fixes navigation in Peek and a checkout crash. It
-includes everything from 0.1.96. The release manifest records the exact build, source and checksums.
+This update keeps agent work in the Space where you started it. It includes everything from 0.1.97. The release
+manifest records the exact build, source and checksums.
 
 - **Mac:** Apple silicon only, macOS 14 or later. Tested on macOS 26.
 - **Installing:** open the signed, notarized DMG and drag Airc to Applications.
 - **Updates:** Stable checks automatically. Choose Nightly in Settings → General to try newer builds.
   Switching back never downgrades your data.
 
-## New since 0.1.96
+## New since 0.1.97
+
+- **Agent work stays in its Space.** Agent tabs and their sidebar rows stay in the Space where you started the agent,
+  instead of appearing in the first Space. Switching Spaces keeps each task with its own tabs. When a task needs your
+  approval, its badge takes you back to the right Space.
+
+## Included from 0.1.97
 
 - **Latest security fixes.** Updated the Chromium engine with Google's latest security fixes.
 - **Back and Forward in Peek.** Back and Forward now navigate the page open in Peek instead of the tab behind it.

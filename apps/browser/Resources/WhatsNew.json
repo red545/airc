@@ -2,6 +2,17 @@
   "schema": 1,
   "releases": [
     {
+      "version": "0.1.98",
+      "highlights": [
+        {
+          "title": "Agents stay in their Space",
+          "lead": "Agent work stays in its Space",
+          "detail": "Start an agent in any Space and its tabs and sidebar rows stay there. Switching Spaces keeps each task with the tabs it belongs to. Approval badges take you back to the right Space when a task needs you.",
+          "icon": "rectangle.3.group"
+        }
+      ]
+    },
+    {
       "version": "0.1.97",
       "highlights": [
         {
