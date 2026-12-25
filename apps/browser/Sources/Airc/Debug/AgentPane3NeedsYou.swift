@@ -134,9 +134,10 @@ extension AgentPane2Check {
     }
 
     /// The approval landing, checked.
-    func landedOnApproval(_ label: String, in w: WindowController? = nil, home: String?, _ done: @escaping () -> Void) {
+    func landedOnApproval(_ label: String, in w: WindowController? = nil, home: String?, onFailure: (() -> Void)? = nil, _ done: @escaping () -> Void) {
         let c = w ?? self.c
         let pane = { AgentPaneController.pane(of: c) }
+        let expected = run.approval.map { "approval-" + $0.id.uuidString }
         // The landing is done when the card is on screen and has the keys (its first focus pass runs just after).
         wait({ NSApp.isActive && c.window.isKeyWindow && c.window.isOnActiveSpace && pane()?.isShown == true && pane()?.model.approvalFocused == true
                && c.window.firstResponder === pane()?.card && (pane()?.card?.hostingView).flatMap { TestAnchors.view("agentpane.approval", in: $0) } != nil }, 4) { [self] in
@@ -154,7 +155,15 @@ extension AgentPane2Check {
                   "\(label): … the agent pane open on the task, its approval card on screen")
             check(pane()?.model.approvalFocused == true && fr === pane()?.card,
                   "\(label): … the keys on it, Allow once the default (responder \(fr.map { String(describing: type(of: $0)) } ?? "none"))")
-            check(AgentAttention.lastLanding?.item.kind == .approval, "\(label): … through AgentAttention (\(AgentAttention.lastLanding?.from ?? "none"))")
+            let routed = expected != nil && AgentAttention.lastLanding?.item.id == expected
+            check(routed, "\(label): … through AgentAttention for this approval (\(AgentAttention.lastLanding?.from ?? "none"))")
+            let landed = front && (home == nil || c.currentSpaceID == home) && pane()?.isShown == true
+                && host.flatMap { TestAnchors.view("agentpane.approval", in: $0) } != nil
+                && pane()?.model.approvalFocused == true && fr === pane()?.card && routed
+            if !landed, let onFailure {
+                note("agentpane2 \(engine): failed approval landing; stopping this sequence before another entry waits on the same approval")
+                return onFailure()
+            }
             done()
         }
     }
@@ -199,6 +208,9 @@ extension AgentPane2Check {
                 i += 1
                 let label = "needs you [\(p.entry), from \(p.away.rawValue)]"
                 wait({ self.k.events.filter { $0 == "tool wait" }.count >= i }, 30) { [self] in
+                    guard k.events.filter({ $0 == "tool wait" }).count >= i else {
+                        check(false, "\(label): the agent reaches this entry's model turn"); return stopRun(done)
+                    }
                     away(p.away, home: home, other: other) { [self] ok in
                         if !ok { note("FAIL-ENV agentpane2 \(engine): \(label): couldn't go there first (active \(NSApp.isActive), hidden \(NSApp.isHidden), Space \(c.currentSpaceID == other ? "other" : "home"))") }
                         wait({ self.run.approval != nil }, 20) { [self] in
@@ -211,20 +223,39 @@ extension AgentPane2Check {
                                 }
                                 if p.entry == "dock" { check(NSApp.dockTile.badgeLabel == "1", "\(label): the Dock badge counts it (\(NSApp.dockTile.badgeLabel ?? "none"))") }
                                 if p.entry == "agentButton" { check(c.sidebar.header.agent.dotWaiting, "\(label): the ✦ button's dot says something waits") }
-                                enter(p.entry) { [self] how in
-                                    landedOnApproval("\(label) [\(how)]", home: home) { [self] in
-                                        answerKey(last ? "escape" : "return") { [self] keyHow in
-                                            wait({ last ? !self.run.state.isActive : self.run.approval == nil }, 6) { [self] in
-                                                if last {
-                                                    check(!run.state.isActive, "\(label): Esc denies [\(keyHow)]")
-                                                } else {
-                                                    check(run.approval == nil && run.state.isActive, "\(label): Return allows once and the agent goes on [\(keyHow)]")
+                                if p.entry == "folderBadge" {
+                                    let folder = c.sidebar.agents
+                                    let badge = TestAnchors.view("agents-needs-you", in: folder)
+                                    check(folder.height >= SidebarAgentsView.headerHeight && badge?.visibleRect.isEmpty == false,
+                                          "\(label): the badge is visible even with no task rows in this Space")
+                                    check(!folder.model.tasks.contains { $0.id == run.taskID }
+                                          && !folder.model.items.contains { $0.window == run.runWindowID },
+                                          "\(label): the waiting task's rows stay in its launch Space")
+                                }
+                                let enterAndAnswer = { [self] in
+                                    enter(p.entry) { [self] how in
+                                        landedOnApproval("\(label) [\(how)]", home: home, onFailure: { self.stopRun(done) }) { [self] in
+                                            if p.entry == "folderBadge" { k.shot("agentpane2-folder-approval") }
+                                            answerKey(last ? "escape" : "return") { [self] keyHow in
+                                                wait({ last ? !self.run.state.isActive : self.run.approval == nil }, 6) { [self] in
+                                                    if last {
+                                                        check(!run.state.isActive, "\(label): Esc denies [\(keyHow)]")
+                                                    } else {
+                                                        check(run.approval == nil && run.state.isActive, "\(label): Return allows once and the agent goes on [\(keyHow)]")
+                                                    }
+                                                    guard last ? !run.state.isActive : run.approval == nil && run.state.isActive else {
+                                                        note("agentpane2 \(engine): approval answer did not finish; stopping this sequence")
+                                                        return stopRun(done)
+                                                    }
+                                                    after(0.3) { next() }
                                                 }
-                                                after(0.3) { next() }
                                             }
                                         }
                                     }
                                 }
+                                if p.entry == "folderBadge" {
+                                    runner.captureNow("agentpane2-folder-badge-\(engine)", enterAndAnswer)
+                                } else { enterAndAnswer() }
                             }
                         }
                     }

@@ -12,7 +12,7 @@ import SwiftUI
 /// app under it ("Claude Code", "Claude · Clicking ‘Archive’", "Claude · Done · 3 min ago"); a spinner while it works,
 /// ✋ when its page needs you; "Done" when it ends, then faded, then gone. Click a row to Watch it (AgentWatchView);
 /// its menu has Take over and Stop. It folds like a folder and remembers that.
-/// Private windows have their own sidebar, which never shows it. With no rows it takes no space and runs nothing.
+/// Private windows have their own sidebar, which never shows it. With no rows or pending attention it takes no space.
 final class SidebarAgentsView: NSView {
     static let headerHeight: CGFloat = 30
     static let rowPitch: CGFloat = 34
@@ -74,7 +74,7 @@ final class SidebarAgentsView: NSView {
     /// its SwiftUI view in every Space switch (~1 ms of each switch's frame); `refresh` applies it in the same turn
     /// as the rows that open it, so its first frame has the right colours.
     private var pendingTheme: ResolvedTheme?
-    private var isClosed: Bool { target == 0 && height == 0 && model.items.isEmpty && model.tasks.isEmpty }
+    private var isClosed: Bool { target == 0 && height == 0 && model.items.isEmpty && model.tasks.isEmpty && !model.needsYou }
 
     private func setTheme(_ theme: ResolvedTheme) {
         if Self.defersClosedTheme, isClosed {
@@ -106,11 +106,14 @@ final class SidebarAgentsView: NSView {
         let pane = AgentUI.usesPane
         let rows = profile.map { activity.model.sessionRows(profileID: $0, spaceID: c.currentSpaceID, excluding: pane ? AgentBridge.clientKey : nil) } ?? []
         let tasks = pane ? SidebarTaskList.lines(SidebarTaskList.tasks(spaceID: c.currentSpaceID, profileID: profile)) : []
+        // Rows belong to this Space, but the badge must still take the person to a waiting task in another one.
+        let needsYou = AgentAttention.count > 0
+        if model.needsYou != needsYou { model.needsYou = needsYou }
         model.spaceID = c.currentSpaceID
         if tasks != model.tasks { model.tasks = tasks }
         let items = rows.map { r in AgentsFolderModel.Item(row: r, state: activity.model.state(r, now: now),
                                                            stopped: r.clientKey.map(AgentCenter.shared.isStopped) ?? false) }
-        if let theme = pendingTheme, !items.isEmpty || !tasks.isEmpty {
+        if let theme = pendingTheme, !items.isEmpty || !tasks.isEmpty || needsYou {
             pendingTheme = nil
             if model.theme != theme { model.theme = theme }
         }
@@ -168,7 +171,7 @@ final class SidebarAgentsView: NSView {
         // asidepass: New Task, the tasks and Show all, over the other apps' rows (agentrows: a task row with a line under
         // it is taller).
         let taskHeight = model.tasks.isEmpty ? 0 : 2 * SidebarTaskList.rowPitch + model.tasks.reduce(0) { $0 + SidebarTaskList.pitch($1) }
-        let h: CGFloat = n + model.tasks.count == 0 ? 0 : Self.topInset + Self.headerHeight
+        let h: CGFloat = n + model.tasks.count == 0 && !model.needsYou ? 0 : Self.topInset + Self.headerHeight
             + (model.expanded ? CGFloat(n) * Self.rowPitch + taskHeight : 0) + Self.bottomInset
         guard h != target else { return }
         target = h
@@ -347,6 +350,8 @@ final class AgentsFolderModel: ObservableObject {
     @Published var items: [Item] = []
     @Published var expanded = UserDefaults.standard.object(forKey: SidebarAgentsView.expandedKey) as? Bool ?? true
     @Published var watchingID: String?
+    /// Global attention keeps the header reachable even when this Space has no rows.
+    @Published var needsYou = false
     @Published var theme = DesignTheme.default.resolved(systemIsDark: false)
     /// asidepass: this Space's Airc Agent tasks, and the one the window shows in its task view.
     @Published var tasks: [SidebarTaskLine] = []
@@ -407,7 +412,6 @@ struct AgentsFolderContent: View {
 
 private struct AgentsFolderHeader: View {
     @ObservedObject var model: AgentsFolderModel
-    @ObservedObject private var tasks = AgentTaskCenter.shared
     @Binding var hovered: Bool
     @Environment(\.aircTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -425,7 +429,7 @@ private struct AgentsFolderHeader: View {
             Text("Agents")
                 .aircFont(AircFont.callout.weight(.semibold))
                 .foregroundStyle(theme.textSecondary.color)
-            if AgentActivity.shared.model.needsYouCount > 0 || !tasks.waiting.isEmpty {
+            if model.needsYou {
                 // An agent waits for the person (a sign-in, a captcha: AgentNeedsYou.swift; an approval): one click goes
                 // there, the next to the next one waiting (AgentAttention).
                 Button { AgentAttention.goNext(from: "folderBadge") } label: {
