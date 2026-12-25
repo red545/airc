@@ -218,7 +218,10 @@ final class AgentDemo {
                             m[pg] = o
                             return next(i + 1)
                         }
-                        if tries < 40 { after(0.25, poll) } else { note("MISSING: no measurement for \(pg)"); next(i + 1) }
+                        if tries < 40 { after(0.25, poll) } else {
+                            note("MISSING: no measurement for \(pg); url=\(t.url?.absoluteString ?? "nil"), state=\(String(describing: v))")
+                            next(i + 1)
+                        }
                     }
                 }
                 after(0.5, poll)

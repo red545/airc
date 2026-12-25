@@ -34,7 +34,9 @@ the next release (blockers); it never holds the release that made it. Crash/hang
 TIMING rows (catalog tier "timing", e.g. idlecpu-front, cbperf-perf) run in the tail only when buildmac's 1-min load
 is below 8 (lead 2026-11-20 00:20, kitfix4): the run waits for it (--load-wait, default 30 min, re-checked every 60 s),
 then once more at the end of the tail; a row that never got below 8 is NOT-MEASURED (load), never a red or a blocker.
-The result records the load at the gate and nf-check.sh's load at start and end.
+After the strict UI-lock handshake, each timing row exclusively reserves status/timing-run, waits ten seconds,
+then checks load before allowing the launch. The reservation lasts until the check exits, including failures.
+The result records the load at admission and nf-check.sh's load at start and end.
 See infra/release/fast-gate.md, "Changed-path smokes", and docs/release.md, "Release gates".
 """
 import argparse
@@ -43,6 +45,7 @@ import json
 import os
 import re
 import shlex
+import signal
 import subprocess
 import sys
 import time
@@ -587,6 +590,122 @@ def timing_gate_action(r, tier, ok, deferred_load):
     return 'not-measured' if r['id'] in deferred_load else 'defer'
 
 
+class TimingReservation:
+    """An exclusive, per-case declaration. Never clear another coordinator's marker, even on a retry."""
+    def __init__(self, path, work, case):
+        self.path = path
+        self.text = f'{work} pid={os.getpid()} {case}\n'
+        self.identity = None
+
+    def acquire(self):
+        try:
+            with self.path.open('x') as f:
+                st = os.fstat(f.fileno())
+                self.identity = (st.st_dev, st.st_ino)
+                f.write(self.text)
+            return True
+        except FileExistsError:
+            return False
+
+    def release(self):
+        try:
+            st = self.path.stat()
+            if self.identity == (st.st_dev, st.st_ino) and self.path.read_text() == self.text:
+                self.path.unlink()
+        except FileNotFoundError:
+            pass
+        finally:
+            self.identity = None
+
+
+def run_timing(cmd, row, args, log):
+    """Strict UI lock → timing reservation → settle → low load → RUN. Returns rc and load admission.
+
+    A busy reservation or a new hold returns the UI lock immediately (75); the caller retries. A load timeout
+    launches nothing and keeps the existing defer/NOT-MEASURED policy. The remote check's watchdog still owns
+    app cleanup. On interruption, keep the declaration until that bounded check exits, then release only ours.
+    """
+    if row['kind'] != 'nf':
+        raise ValueError(f"timing row needs a coordinator-aware nf runner: {row['id']}")
+    reservation = TimingReservation(STATUS / 'timing-run', args.work, row['id'])
+    p = None
+    launched = False
+    admission = (None, None, 0)
+    def note(message):
+        print(f"{now()} timing {row['id']}: {message}", file=log, flush=True)
+    class Held(Exception):
+        pass
+    def read_load():
+        if held(args.during_staging):
+            raise Held()
+        try:
+            result = mac('sysctl -n vm.loadavg', timeout=45)
+            return parse_load(result.stdout.strip().strip('{}')) if result.returncode == 0 else None
+        except subprocess.TimeoutExpired:
+            return None
+    try:
+        # ssh -n would replace the coordinator's RUN/HOLD channel with /dev/null.
+        remote = [x for x in SSH if x != '-n'] + ['export AIRC_UI_COORDINATOR=1; ' + cmd]
+        p = subprocess.Popen(remote, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                             stderr=subprocess.STDOUT, text=True, bufsize=1)
+        for line in p.stdout:
+            log.write(line); log.flush()
+            if line.strip() != '@@LOCKED@@':
+                continue
+            command = 'HOLD'
+            if not reservation.acquire():
+                note('timing-run busy; returning UI lock')
+            else:
+                note('reserved after UI lock')
+                try:
+                    if held(args.during_staging):
+                        raise Held()
+                    time.sleep(10)
+                    admission = load_gate(read_load, args.load_wait)
+                    ok, value, waited = admission
+                    note(f'load admission {ok}: 1-min {value}, waited {waited} s')
+                    if ok and not held(args.during_staging):
+                        command = 'RUN'
+                except Held:
+                    note('hold appeared; returning UI lock')
+            p.stdin.write(command + '\n'); p.stdin.flush()
+            launched = command == 'RUN'
+        rc = p.wait()
+        if not launched and admission[0] is not False:
+            rc = rc or 75    # no handshake / admission never counts as a run
+        return rc, admission
+    finally:
+        try:
+            if p is not None and p.poll() is None:
+                if not launched:
+                    try:
+                        p.stdin.close()  # EOF refuses a pending handshake on all local error paths
+                    except OSError:
+                        pass
+                    p.stdin = None
+                else:
+                    note('waiting for launched check to exit before releasing timing-run')
+                # Drain output too: waiting without reading could fill the pipe and deadlock cleanup.
+                try:
+                    rest, _ = p.communicate()
+                    if rest:
+                        log.write(rest); log.flush()
+                finally:
+                    p.wait()
+        finally:
+            if p is not None:
+                for stream in (p.stdin, p.stdout):
+                    if stream is not None:
+                        try:
+                            stream.close()
+                        except OSError:
+                            pass
+            owned = reservation.identity is not None
+            reservation.release()
+            if owned:
+                note('reservation released')
+
+
 def runner_load(text):
     """The higher 1-min load of nf-check.sh's runner.txt lines 'load-at-start { a b c }' / 'load-at-end { … }', or
     None when neither is recorded."""
@@ -884,29 +1003,8 @@ def run(args):
                     state['reds'].append(r['id'])
                 save(); print(f"{now()} smoke {args.tier} group {r['case']}: rc {rc} -> {verdict}", file=L, flush=True); continue
             gate_load = None
-            if args.tier == 'tail' and r.get('tier') == 'timing':
-                while held(args.during_staging):
-                    time.sleep(30)
-                print(f"{now()} smoke tail {r['id']}: timing row, waiting for 1-min load < {LOAD_BELOW:g} (up to {args.load_wait} s)", file=L, flush=True)
-                def read_load():
-                    try:
-                        return parse_load(mac(f'bash {w}/infra/release/smokes/mac-helper.sh load', timeout=60).stdout)
-                    except subprocess.TimeoutExpired:
-                        return None
-                ok_load, gate_load, waited = load_gate(read_load, args.load_wait)
-                act = timing_gate_action(r, args.tier, ok_load, deferred_load)
-                if act == 'defer':
-                    deferred_load.add(r['id']); items.append(r)
-                    print(f"{now()} smoke tail {r['id']}: 1-min load {gate_load} still >= {LOAD_BELOW:g} after {waited} s; deferred to the end of the tail", file=L, flush=True)
-                    continue
-                if act == 'not-measured':
-                    res = dict(id=r['id'], script=r['script'], mode=r['mode'] + r['tag'], verdict='NOT-MEASURED',
-                               reason=f'not measured (load): 1-min load {gate_load} >= {LOAD_BELOW:g} after {waited} s, twice',
-                               gate_load=gate_load, at=now())
-                    state['results'].append(res); state.setdefault('not_measured', []).append(r['id']); save()
-                    print(f"{now()} smoke tail {r['id']}: {res['reason']} -> NOT-MEASURED (not a red)", file=L, flush=True)
-                    continue
-                print(f"{now()} smoke tail {r['id']}: load gate 1-min {gate_load} < {LOAD_BELOW:g} after {waited} s", file=L, flush=True)
+            admission = (None, None, 0)
+            timing = r.get('tier') == 'timing'
             for attempt in range(1, 16):
                 while held(args.during_staging):
                     time.sleep(30)
@@ -919,12 +1017,32 @@ def run(args):
                     deferred.add(r['id']); items.append(r); rc = None
                     print(f"{now()} smoke {args.tier} {r['id']}: {idle}; deferred to the end of the tail", file=L, flush=True)
                     break
-                rc = subprocess.run(SSH + [cmd], stdout=L, stderr=subprocess.STDOUT).returncode
+                if timing:
+                    rc, admission = run_timing(cmd, r, args, L)
+                    _, gate_load, _ = admission
+                    if admission[0] is False:
+                        break
+                else:
+                    rc = subprocess.run(SSH + [cmd], stdout=L, stderr=subprocess.STDOUT).returncode
                 if rc != 75:
                     break
                 print(f'{now()} lock refused ({r["id"]}), retry in 60 s', file=L, flush=True); time.sleep(60)
             if rc is None:
                 continue
+            if timing and admission[0] is False:
+                _, gate_load, waited = admission
+                act = timing_gate_action(r, args.tier, False, deferred_load)
+                if act == 'defer':
+                    deferred_load.add(r['id']); items.append(r)
+                    print(f"{now()} smoke tail {r['id']}: load {gate_load} not below {LOAD_BELOW:g} after {waited} s; deferred to the end of the tail", file=L, flush=True)
+                    continue
+                if act == 'not-measured':
+                    res = dict(id=r['id'], script=r['script'], mode=r['mode'] + r['tag'], verdict='NOT-MEASURED',
+                               reason=f'not measured (load): 1-min load {gate_load} not below {LOAD_BELOW:g} after {waited} s, twice',
+                               gate_load=gate_load, at=now())
+                    state['results'].append(res); state.setdefault('not_measured', []).append(r['id']); save()
+                    print(f"{now()} smoke tail {r['id']}: {res['reason']} -> NOT-MEASURED (not a red)", file=L, flush=True)
+                    continue
             d = out / args.tier / name
             d.mkdir(parents=True, exist_ok=True)
             subprocess.run(['rsync', '-az', '--exclude=home', '--exclude=Data', '--exclude=Chromium', f'buildmac:{remote_out.replace("~/", "")}/', f'{d}/'])
@@ -1113,4 +1231,8 @@ def main():
 
 
 if __name__ == '__main__':
+    def interrupted(signum, _frame):
+        raise SystemExit(128 + signum)
+    signal.signal(signal.SIGTERM, interrupted)
+    signal.signal(signal.SIGINT, interrupted)
     sys.exit(main())

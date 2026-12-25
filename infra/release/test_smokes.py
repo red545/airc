@@ -613,14 +613,16 @@ class TimingLoad(unittest.TestCase):
             args = SimpleNamespace(plan=str(plan), tier='tail', out=str(Path(d) / 'out'), work='release900', release='9.9.9',
                                    allow=None, groups=None, during_staging=False, load_wait=0)
             with mock.patch.object(smokes, 'STATUS', Path(d)), mock.patch.object(smokes.subprocess, 'run', fake_run), \
-                    mock.patch.object(smokes, 'standing_rulings', lambda: []), mock.patch.object(smokes, 'env_skips', lambda: []):
+                    mock.patch.object(smokes, 'standing_rulings', lambda: []), mock.patch.object(smokes, 'env_skips', lambda: []), \
+                    mock.patch.object(smokes, 'run_timing', return_value=(75, (False, 36.6, 0))) as timing:
                 rc = smokes.run(args)
+                self.assertEqual(timing.call_count, 2)
             s = json.loads((Path(d) / 'release-tail.json').read_text())
             log = (Path(d) / 'out/smokes.log').read_text()
         self.assertEqual(rc, 0)
         self.assertEqual((s['state'], s['reds'], s['not_measured']), ('complete', [], ['chromium-idlecpu-front']))
         self.assertEqual(s['results'][0]['verdict'], 'NOT-MEASURED')
-        self.assertIn('not measured (load): 1-min load 36.6 >= 8', s['results'][0]['reason'])
+        self.assertIn('not measured (load): 1-min load 36.6 not below 8', s['results'][0]['reason'])
         self.assertIn('deferred to the end of the tail', log)
         self.assertFalse([c for c in calls if 'bash infra/release/smokes/nf-check.sh' in c])          # never launched at load 36.6
 

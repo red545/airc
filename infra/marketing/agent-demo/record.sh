@@ -27,6 +27,8 @@ watchdog() {
 echo "== aidemo take $take ($engine): start $(date -u +%H:%M:%S)"
 before=$(ls -d "$TMPDIR"/airc-run-* 2>/dev/null | sort)
 watchdog & wd=$!
+# HTTPS-First Mode can upgrade even with HttpsUpgrades disabled. Exempt only this synthetic HTTP origin,
+# which the resolver rule sends to our loopback fixture; the shop does not serve TLS.
 env AIRC_UI_DEDICATED_SESSION=1 python3 scripts/ui-check-lock.py /bin/sh -c \
   'case "$(cat "$HOME/arcfork/.ui-check.lock")" in "pid=$PPID "*) ;; *) echo "NOLOCK: lock not ours, not launching"; exit 75;; esac; exec "$@"' \
   sh open -g -n -W --env AIRC_LA_AS_OWNER=1 --env AIRC_REAL_KEYS=1 --env AIRC_MARKETING_ONSCREEN=1 \
@@ -34,6 +36,7 @@ env AIRC_UI_DEDICATED_SESSION=1 python3 scripts/ui-check-lock.py /bin/sh -c \
   ${OPEN_ENV:+--env "$OPEN_ENV"} \
   "$app" --args --engine="$engine" --snapshot "$base/out" --script marketing --ephemeral --data-dir "$home/aidemo" \
   "--host-resolver-rules=MAP *.aircbrowser.com 127.0.0.1:$port" --disable-features=HttpsUpgrades \
+  --unsafely-treat-insecure-origin-as-secure=http://steepwell.aircbrowser.com \
   -AppleLanguages '(en-GB)' -AppleLocale en_GB </dev/null
 rc=$?
 kill "$wd" 2>/dev/null; wait "$wd" 2>/dev/null

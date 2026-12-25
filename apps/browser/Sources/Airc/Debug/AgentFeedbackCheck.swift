@@ -101,20 +101,32 @@ extension AgentSpike {
         }
     }
 
-    /// Chromium: a wheel that gets no frame (forced here with a 1 ms limit) still scrolls, from a script.
+    /// Chromium: inject one no-frame wheel response; then verify the next wheel uses the normal native path.
     private func wheelFallback(_ w: Int, _ scrollY: @escaping (@escaping (Double) -> Void) -> Void, _ done: @escaping () -> Void) {
         #if canImport(AircCore)
         guard engine == "chromium", let driver = AgentCenter.shared.windows[w]?.driver as? ChromiumAgentDriver else { return done() }
         let before = driver.wheelFallbacks
-        ChromiumAgentDriver.wheelTimeout = 0.001
         scrollY { y0 in
+            driver.forceNextWheelTimeoutForTesting = true
             self.client.call("scroll", ["window": w, "scroll_direction": "up", "scroll_amount": 4, "coordinate": [640, 400]]) { r, ms in
-                ChromiumAgentDriver.wheelTimeout = 2
+                let consumed = !driver.forceNextWheelTimeoutForTesting
+                driver.forceNextWheelTimeoutForTesting = false
+                self.note("scroll forced: r=\(r), isError=\(SpikeMCPClient.isError(r)), fallbacks=\(before)→\(driver.wheelFallbacks), hook consumed=\(consumed)")
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
                     scrollY { y1 in
-                        self.check(!SpikeMCPClient.isError(r) && y1 < y0 && driver.wheelFallbacks > before,
+                        self.check(consumed && !SpikeMCPClient.isError(r) && y1 < y0 && driver.wheelFallbacks == before + 1,
                                    "scroll: a wheel without a frame falls back to a script scroll (forced, \(Int(ms)) ms, y \(Int(y0))→\(Int(y1)))")
-                        done()
+                        let normalBefore = driver.wheelFallbacks
+                        self.client.call("scroll", ["window": w, "scroll_direction": "up", "scroll_amount": 4, "coordinate": [640, 400]]) { r, ms in
+                            self.note("scroll normal: r=\(r), isError=\(SpikeMCPClient.isError(r)), fallbacks=\(normalBefore)→\(driver.wheelFallbacks)")
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                                scrollY { y2 in
+                                    self.check(!SpikeMCPClient.isError(r) && y2 < y1 && driver.wheelFallbacks == normalBefore,
+                                               "scroll: the next wheel uses the native path (\(Int(ms)) ms, y \(Int(y1))→\(Int(y2)))")
+                                    done()
+                                }
+                            }
+                        }
                     }
                 }
             }

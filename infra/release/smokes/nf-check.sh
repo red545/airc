@@ -8,7 +8,8 @@
 # modalDialogs). NF_ENV="K=V …" adds --env pairs. One launch under the strict UI lock (exit 75 = refused: retry later);
 # our app is stopped by its exact executable path after <limit> s, with a sample in hang.txt.
 set -u
-exec < /dev/null
+# Timing rows retain the strict UI-lock coordinator's RUN/HOLD channel. Ordinary launches have no stdin.
+[[ ${AIRC_UI_COORDINATOR:-0} == 1 ]] || exec < /dev/null
 cd "$(dirname "$0")/../../.." || exit 1
 root=$PWD
 engine=$1; script=$2; mode=$3; limit=${4:-330}; name=$5
@@ -46,9 +47,9 @@ if [[ $engine == chromium && $script == devtools* ]]; then
   port=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
   ARGS="$ARGS --remote-debugging-port=$port --remote-allow-origins=*"
 fi
-echo "load-at-start $(sysctl -n vm.loadavg)" > "$out/runner.txt"
 # As release074: every mode in a dedicated session (the lock's preflight), strict lock (refuse on timeout).
 AIRC_UI_DEDICATED_SESSION=1 AIRC_UI_LOCK_STRICT=1 python3 scripts/ui-check-lock.py bash -c '
+  echo "load-at-start $(sysctl -n vm.loadavg)" > "'"$out"'/runner.txt"
   '"$OPEN"' --env "CFFIXED_USER_HOME='"$home"'" --env AIRC_UI_DEDICATED_SESSION=1 '"$FGENV"' --env AIRC_MEDIA_PROMPT_CHECKS=0 --env AIRC_TELEMETRY_ENABLED=0 \
     "'"$app"'" --args --engine='"$engine"' --snapshot "'"$out"'" --script '"$script"' '"$ARGS"' &
   opener=$!

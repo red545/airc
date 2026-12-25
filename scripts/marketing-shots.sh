@@ -255,6 +255,9 @@ if [ "$ON_MAC" = 1 ]; then
   caffeinate -d -i -w $$ &
   for part in $PARTS; do
     echo "== marketing: $part"
+    # The aidemo shop is HTTP on loopback; HTTPS-First Mode upgrades it even with HttpsUpgrades disabled.
+    part_secure=$secure
+    [[ $part == aidemo ]] && part_secure="$secure,http://steepwell.aircbrowser.com"
     # English (UK) numbers and times whatever the Mac's own locale. Live search suggestions for the Command Bar shots
     # (one cookie-less request per query), canned elsewhere.
     live=0; [ "$part" = browser ] && live=1
@@ -269,7 +272,7 @@ if [ "$ON_MAC" = 1 ]; then
       --env "AIRC_LIVE_SUGGESTIONS=$live" --env "AIRC_SYNC_DEVICE_NAME=MacBook Pro" --env "AIRC_AIDEMO_SHOP=$ROOT/tools/agent-demo-shop/site" "$app" --args \
       --engine="${AIRC_MARKETING_ENGINE:-chromium}" --snapshot "$out/png" --script marketing --ephemeral --data-dir "$home/$part" \
       --autoplay-policy=no-user-gesture-required "--host-resolver-rules=MAP *.aircbrowser.com 127.0.0.1:$port,MAP meet.localhost 127.0.0.1:$port" \
-      "--unsafely-treat-insecure-origin-as-secure=$secure" --disable-features="$disabled_features" \
+      "--unsafely-treat-insecure-origin-as-secure=$part_secure" --disable-features="$disabled_features" \
       -AppleLanguages '(en-GB)' -AppleLocale en_GB $sync_args $gate_args
     grep -q "marketing: $part done" "$out/png/log.txt" 2>/dev/null || echo "  marketing: $part didn't finish (crash or timeout; see log.txt)"
   done

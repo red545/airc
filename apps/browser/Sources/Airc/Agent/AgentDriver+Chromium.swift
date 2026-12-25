@@ -310,17 +310,32 @@ final class ChromiumAgentDriver: AgentPageDriver {
     /// (InsertVisualStateCallback), so with no frames (the display asleep or locked while an agent works) every scroll
     /// timed out after 10 s while clicks went on working (0.1.28: "scroll failed five times in a row"). Past this, the
     /// page is scrolled from a script, as WebKit does without a wheel event.
-    static var wheelTimeout: TimeInterval = 2
+    static let wheelTimeout: TimeInterval = 2
+
+    #if AIRC_TESTING
+    /// One wheel on this driver takes the no-frame error path without racing a real renderer frame.
+    var forceNextWheelTimeoutForTesting = false
+    #endif
 
     func scroll(_ tab: EngineTab, at p: CGPoint, dx: CGFloat, dy: CGFloat, modifiers: AgentModifiers,
                 completion: @escaping (String?) -> Void) {
         need(tab)
-        call(tab, "Input.dispatchMouseEvent", ["type": "mouseWheel", "x": p.x, "y": p.y, "deltaX": dx, "deltaY": dy,
-                                               "modifiers": modifiers.rawValue], timeout: Self.wheelTimeout) { [weak self] _, error in
+        let finished: (String?) -> Void = { [weak self] error in
             guard let error, let self else { return completion(nil) }
             if error.contains("closed") || tab.isClosed { return completion(error) }
             self.wheelFallbacks += 1
             self.scriptScroll(tab, at: p, dx: dx, dy: dy, completion: completion)
+        }
+        #if AIRC_TESTING
+        if forceNextWheelTimeoutForTesting {
+            forceNextWheelTimeoutForTesting = false
+            finished("wheel frame timed out (test)")
+            return
+        }
+        #endif
+        call(tab, "Input.dispatchMouseEvent", ["type": "mouseWheel", "x": p.x, "y": p.y, "deltaX": dx, "deltaY": dy,
+                                               "modifiers": modifiers.rawValue], timeout: Self.wheelTimeout) { _, error in
+            finished(error)
         }
     }
 
