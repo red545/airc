@@ -1294,5 +1294,11 @@
     "detail": "Paying on some checkout pages with saved card details no longer crashes Airc. You can continue through the payment form using your saved card.",
     "action": "none",
     "image": null
+  },
+  "Agent work stays in its Space": {
+    "title": "Agents stay in their Space",
+    "detail": "Start an agent in any Space and its tabs and sidebar rows stay there. Switching Spaces keeps each task with the tabs it belongs to. Approval badges take you back to the right Space when a task needs you.",
+    "action": "none",
+    "image": null
   }
 }
