@@ -75,8 +75,10 @@ release's hold with `priority-build.py leave <agent> --force --by lead`. See doc
 - **Rerun a previous release's tail reds with `smokes.py rerun`**, never `smokes.py run --tier tail`:
   `python3 <tree>/infra/release/smokes.py rerun --plan artifacts/<prev>/plan.json --ids <id>[,<id>…] --work <prev>
   --out artifacts/<agent>/evidence/prevtail-rerun --release <prev version> --groups artifacts/<prev>/groups.tsv
-  [--allow …]`. It runs only those rows, on the previous tail's own test build (`--work` must be the record's), keeps its
-  state in `<out>/rerun-smokes.json` and only adds its results (`reruns`) to the tail's record: `status/release-tail.json`
+  [--allow …]`. It runs the selected rows on the previous tail's own test build (`--work` must match the record).
+  Selecting either half of a shared-data pair runs its seed and relaunch in order, with fresh data and a fresh home
+  for that engine and input mode. Reusing an output directory leaves the old evidence intact and prints the new
+  subdirectory. The runner keeps its state in `rerun-smokes.json` there and adds results (`reruns`) to `status/release-tail.json`
   and `status/release-tails/<version>.json`. A red whose latest rerun on that build passed no longer blocks; a
   crash/hang-class red, or a crash report during the rerun, still needs the lead. `smokes.py run --tier tail` refuses
   (exit 2) when that release's tail already ended. The record of every ended tail is kept in `status/release-tails/`

@@ -6,6 +6,7 @@ from process start via the read-only feedback-windows helper, and 12 s after lau
 no keys, no screen capture, no AppleEvents. Stops its own app by exact PID.
 """
 from pathlib import Path
+import runpy
 import http.server, json, plistlib, socketserver, subprocess, sys, threading, time
 tools = Path.home()/'arcfork/work/@@AGENT@@-tools'
 helper, windows_helper = tools/'build/smoke-window', tools/'build/feedback-windows'
@@ -52,6 +53,7 @@ try:
         for start in ['cold', 'warm']:
             assert not own(exe)
             seen, events = {}, []
+            runpy.run_path(str(tools / 'scripts/ui-session-preflight.py'))['require_session']()
             t0 = time.time()
             subprocess.run(['open', '-n', '--env', 'CFFIXED_USER_HOME='+str(home), '--env', 'AIRC_TELEMETRY_ENABLED=0', str(app),
                             '--args', '--engine', ENGINE, '--data-dir', str(data), '--skip-onboarding', '--use-mock-keychain', '--deny-permission-prompts',

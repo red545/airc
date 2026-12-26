@@ -1,6 +1,7 @@
 """One recorded development run, or the separate counted release gate."""
 from pathlib import Path
 import argparse, datetime, hashlib, json, re, subprocess, sys
+from uuid import uuid4
 
 root=Path('@@TREE@@')
 out=Path('@@OUT@@'); status=Path('@@STATUS@@')
@@ -62,6 +63,11 @@ try:
             if line.startswith('@@LOCKED@@'):
                 proc.stdin.write(('HOLD' if blocked() else 'RUN')+'\n');proc.stdin.flush()
     rc=proc.wait()
+    if rc == 75:
+        # The lock refused before incident-watch or the pinned runner started.
+        # Keep the log, but leave the attempt name and counted budget available.
+        record.update(state='REFUSED', counted=False)
+        raise SystemExit(75)
     subprocess.run(['rsync','-az','--exclude=home-*','--exclude=data-*','buildmac:arcfork/work/@@AGENT@@/'+remote+'/',str(dest)+'/'],check=True)
     subprocess.run(['rsync','-az','buildmac:arcfork/work/@@AGENT@@/build/alert-watch-'+a.run+'/',str(dest/'alert-watch')+'/'],check=True)
     report=json.loads((dest/'fast-gate-result.json').read_text())
@@ -74,7 +80,10 @@ finally:
     record['exit']=rc
     (dest/'run.json').write_text(json.dumps(record,indent=2)+'\n')
     (dest/'exit').write_text(str(rc)+'\n')
-    with history.open('a') as log:log.write(json.dumps(record)+'\n')
+    if record['state'] == 'REFUSED':
+        dest.rename(dest.with_name(dest.name + '-uncounted-' + uuid4().hex))
+    else:
+        with history.open('a') as log:log.write(json.dumps(record)+'\n')
     if a.release:(out/'gate.exit').write_text(str(rc)+'\n')
     print(json.dumps(record),flush=True)
 sys.exit(rc)

@@ -152,6 +152,15 @@ def preflight(path):
     return result_code(data)
 
 
+def refused(path):
+    """The UI lock returned 75 before launch. Preserve failures and never invent a launch."""
+    data = json.loads(path.read_text())
+    if data['state'] == 'PASS':
+        data.update(state='ENV', reason='UI lock or console refused before launch')
+        save(path, data)
+    return result_code(data)
+
+
 def launch_budget(script):
     # SnapshotRunner gets 240 s (660 s for perf). Start hard cleanup 30 s
     # later, leaving another 30 s for sampling/signals before the outer limit. An operator may shorten, never extend, this bound.
@@ -370,12 +379,14 @@ def launch(path, command):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=('preflight', 'launch', 'finish', 'replay'))
+    parser.add_argument('action', choices=('preflight', 'refused', 'launch', 'finish', 'replay'))
     parser.add_argument('path', type=Path)
     parser.add_argument('command', nargs=argparse.REMAINDER)
     args = parser.parse_args()
     if args.action == 'preflight':
         return preflight(args.path)
+    if args.action == 'refused':
+        return refused(args.path)
     if args.action == 'launch':
         return launch(args.path, args.command)
     if args.action == 'replay':

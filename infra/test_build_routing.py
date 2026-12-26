@@ -118,7 +118,11 @@ class RoutingTests(unittest.TestCase):
                 fcntl.flock(lock, fcntl.LOCK_EX)
                 env = dict(os.environ, HOME=tmp, AIRC_UI_LOCK_STRICT='1', AIRC_UI_LOCK_PER_LAUNCH='1',
                            AIRC_UI_LOCK_TIMEOUT='2', AIRC_UI_LOCK_BUDGET_FILE=str(home/'budget'))
-                process = subprocess.Popen([sys.executable, str(ROOT/'scripts/ui-check-lock.py'),
+                # Isolate lock scheduling from the Mac-only console probe.
+                wrapper = home / 'ui-check-lock.py'
+                wrapper.write_bytes((ROOT/'scripts/ui-check-lock.py').read_bytes())
+                (home/'ui-session-preflight.py').write_text('def admit(): return True\n')
+                process = subprocess.Popen([sys.executable, str(wrapper),
                                             sys.executable, '-c', 'raise SystemExit(42)'],
                                            env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
                 try:

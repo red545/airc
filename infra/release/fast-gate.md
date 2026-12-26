@@ -31,6 +31,15 @@ the live process. The outside runner sends the key and returns an atomic respons
 any driver rejection ends the scenario immediately. Full-screen exit requires a
 confirmed entry and an acknowledgement of the real green-button click.
 
+The shared UI lock checks the console after the handshake. A locked screen,
+incomplete login, unreadable session or window list, or visible system consent
+window stops the launch with exit 75. A windowless notification process does
+not affect admission. An unlocked session with loginwindow in front logs a
+warning. The release coordinator keeps the refused run outside the counted
+attempts. The pinned fast gate holds one lock for all nine launches. Preserve
+any mid-gate lock evidence and review the affected reds as invalid-session
+results. A crash or hang always requires investigation.
+
 Nine launches replace the historical 54-launch inventory. Both engines exercise
 HTTP/HTTPS, Notes create and read after a relaunch, PID-targeted real Option-Command-N,
 a real green-button fullscreen exit, local sharing, rapid PiP, and first-run

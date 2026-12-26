@@ -26,7 +26,7 @@ while :; do
     --release @@VERSION@@ --groups $out/groups.tsv "${ALLOW[@]}" >> $out/tail-smokes.driver.log 2>&1
   r=$?; [[ $r == 75 ]] || break
   yields=$((yields + 1))
-  log "yielded to another release's staging (yield $yields); resumes when release-staging is gone"
+  log "yielded (yield $yields); rechecking staging, connection and console before resuming"
   sleep 60; while [[ -e $s/release-staging ]]; do sleep 60; done
 done
 log "smokes rc $r: $(tail -1 $out/tail-smokes/smokes.log 2>/dev/null)"

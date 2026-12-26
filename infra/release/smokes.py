@@ -7,8 +7,10 @@
   smokes.py tail-status [--status DIR]                                     the last release tail, for the lead
   smokes.py blockers    [--status DIR]                                     exit 1 if the next release must wait
 
-RERUNS of a previous release's tail reds (kitfix5) use `rerun`, never `run --tier tail`: it runs only the given rows
-on that tail's own test build (--work must be the record's), keeps its state in DIR/rerun-smokes.json and only ADDS its
+RERUNS of a previous release's tail reds (kitfix5) use `rerun`, never `run --tier tail`: it runs the given rows
+on that tail's own test build (--work must be the record's). Selecting either member of a shared-data pair runs
+both in fresh scratch data. Reusing an output directory keeps earlier evidence in place and prints the new path.
+The rerun keeps its state in rerun-smokes.json and only ADDS its
 results to the tail's record (`reruns` in status/release-tail.json and status/release-tails/<release>.json). A red
 whose latest rerun on the same build is PASS no longer blocks; crash/hang-class reds still need the lead. A final
 tail's record is kept in status/release-tails/ (written by the tail, blockers and tail-status), so a later run that
@@ -49,6 +51,7 @@ import signal
 import subprocess
 import sys
 import time
+import uuid
 from datetime import datetime, timezone
 from urllib.parse import unquote
 from pathlib import Path
@@ -480,6 +483,41 @@ def mac(cmd, timeout=None):
     return subprocess.run(SSH + [cmd], text=True, capture_output=True, timeout=timeout)
 
 
+def session_token(work):
+    """Positive admission only, including after an SSH outage. An older probe's empty stdout is not proof."""
+    try:
+        probe = mac(f'cd ~/arcfork/work/{work} && python3 scripts/ui-session-preflight.py --recover', timeout=35)
+    except subprocess.TimeoutExpired:
+        return None
+    if probe.returncode == 0 and re.fullmatch(r'SESSION-READY (initial|[0-9a-f]{32})', probe.stdout.strip()):
+        return probe.stdout.strip()
+    return None
+
+
+def data_family(r):
+    """The seed and its relaunch share DATA and CFFIXED_USER_HOME on one engine and input mode."""
+    if r.get('kind') == 'agents' and r.get('data'):
+        return r['engine'], r['data'], r['mode'], r.get('after') or r['case']
+
+
+def rerun_rows(plan, selected):
+    """Expand only the selected families. Preserve the plan's seed-before-relaunch order."""
+    families = {data_family(r) for r in selected} - {None}
+    scopes = {key: uuid.uuid4().hex for key in families}
+    # A time budget can split the seed into the gate and its relaunch into the tail.
+    seeds = [r for r in plan.get('gate', []) if not r.get('after') and data_family(r) in families]
+    rows = []
+    for r in seeds + plan['tail']:
+        key = data_family(r)
+        if key in scopes:
+            if r.get('after') and not any(data_family(s) == key and not s.get('after') for s in rows):
+                raise ValueError(f"{r['id']} needs its seed {r['after']} in the plan")
+            rows.append(dict(r, data_scope=scopes[key]))
+        elif r in selected:
+            rows.append(r)
+    return rows
+
+
 def remote_command(r, work):
     w = f'~/arcfork/work/{work}'
     name = r['id'] + r['tag'] if r['tag'] and not r['id'].endswith(r['tag']) else r['id']
@@ -489,10 +527,13 @@ def remote_command(r, work):
         return name, f"cd {w} && {env}bash infra/release/smokes/nf-check.sh {r['engine']} {r['script']} {r['mode']} {lim} {name}", f'{w}/build/runs/smoke/{name}'
     if r['kind'] == 'agents':
         env = ''.join(f"OPEN_ENV{'' if i == 0 else '2'}={shlex.quote(e)} " for i, e in enumerate(r['env'][:2]))
-        data = f"DATA=$HOME/arcfork/work/{work}/build/runs/data-{r['engine']}-{r['data']}-{r['mode']} " if r['data'] else ''
+        suffix = '-' + uuid.UUID(r['data_scope']).hex if r.get('data_scope') else ''
+        # agents-run.sh recreates the named output at launch. Leave earlier logs intact too.
+        remote_name = name + suffix
+        data = f"DATA=$HOME/arcfork/work/{work}/build/runs/data-{r['engine']}-{r['data']}-{r['mode']}{suffix} " if r['data'] else ''
         run = 'real' if r['mode'] == 'real' else 'posted'
         args = ''.join(' ' + shlex.quote(a) for a in r.get('app_args', []))
-        return name, f"cd {w} && {env}{data}LIMIT={lim} bash infra/release/smokes/agents-run.sh {r['engine']} {run} {r['script']} {name}{args}", f'{w}/build/runs/smoke/{name}/out'
+        return name, f"cd {w} && {env}{data}LIMIT={lim} bash infra/release/smokes/agents-run.sh {r['engine']} {run} {r['script']} {remote_name}{args}", f'{w}/build/runs/smoke/{remote_name}/out'
     if r['kind'] == 'signin':
         return name, f"cd {w} && LIMIT={lim} bash scripts/tests/signin/run-checks.sh {r['engine']} {r['mode']} {name}", f"{w}/build/runs/signin-{r['engine']}-{r['mode']}-{name}/out"
     if r['kind'] == 'passkeyquit':
@@ -859,6 +900,9 @@ def results_from_log(log, items):
                                 critical=bool(m.group(12)), rc=int(rc) if rc.lstrip('-').isdigit() else None,
                                 passes=int(m.group(8)), want=r.get('want'), fails=[], at=at,
                                 note=f'rebuilt from smokes.log ({m.group(9)} FAIL lines there)'))
+                scope = re.search(r'\[data-scope ([0-9a-f]{32})\]', line)
+                if scope:
+                    out[-1]['data_scope'] = scope.group(1)
         elif m.group(13):
             r = by_key.get(('id', m.group(13)))
             if r:
@@ -976,25 +1020,59 @@ def run(args):
         tmp = state_file.with_suffix('.tmp'); tmp.write_text(json.dumps(state, indent=1) + '\n'); tmp.replace(state_file)
         if args.tier == 'tail' and rerun_of is None and state['state'] in FINAL:
             archive_tail(STATUS, state)
+    def pause(reason):
+        # No verdict, evidence fetch or attempt for an unadmitted launch. The
+        # tail unit retries from this checkpoint after the UI/network recovers.
+        state.update(state='yielded', reason=reason)
+        save()
+        with log.open('a') as stream:
+            print(f'{now()} {args.tier} yielded (uncounted): {reason}', file=stream)
+        return 75
+
     save()
     w = f'~/arcfork/work/{args.work}'
-    mac(f'mkdir -p {w}/infra/release/smokes')
-    subprocess.run(['scp', '-q', *map(str, (HERE / 'smokes').glob('*.sh')), f'buildmac:arcfork/work/{args.work}/infra/release/smokes/'], check=True)
-    mac(f'bash {w}/infra/release/smokes/mac-helper.sh mark {w}/build/runs/smoke-crash-mark')
+    if mac(f'mkdir -p {w}/infra/release/smokes').returncode:
+        return pause('work folder unavailable')
+    copy = subprocess.run(['scp', '-q', *map(str, (HERE / 'smokes').glob('*.sh')), f'buildmac:arcfork/work/{args.work}/infra/release/smokes/'])
+    if copy.returncode:
+        return pause('smoke helpers unavailable')
+    # Never reset the crash window on an interrupted tail.
+    mark = f'{w}/build/runs/smoke-crash-mark'
+    keep = f'test -f {mark} || ' if resume is not None else ''
+    if mac(f'{keep}bash {w}/infra/release/smokes/mac-helper.sh mark {mark}').returncode:
+        return pause('crash marker unavailable')
     t0 = time.time()
     deferred = set()
     deferred_load = set()
+    # A connection loss can leave a written seed without a verdict. Start
+    # any outstanding seed afresh, but reconnect a relaunch to a graded seed.
+    scopes = {x['id']: x['data_scope'] for x in state['results'] if x.get('data_scope')}
     with log.open('a') as L:
         for r in items:
             if args.tier == 'tail' and (STATUS / 'release-staging').exists() and not args.during_staging:
                 state.update(state='yielded', reason='release-staging exists: the next release has the UI'); save()
                 print(f'{now()} tail yields to release-staging', file=L); return 75
+            if data_family(r):
+                seed = f"{r['engine']}-{r['after']}" if r.get('after') else r['id']
+                if not r.get('after') and (resume is not None or r['id'] in reran):
+                    scopes[seed] = uuid.uuid4().hex
+                if seed in scopes:
+                    r = dict(r, data_scope=scopes[seed])
             name, cmd, remote_out = remote_command(r, args.work)
             if cmd is None:
                 # A bespoke group (fixtures, fake apps, mock cloud): its release script, from --groups (id<TAB>command,
                 # run here on Linux). None given = red: a selected group never silently drops out.
                 gcmd = groups.get(r['case'])
-                rc = subprocess.run(['bash', '-c', gcmd], stdout=L, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL).returncode if gcmd else 1
+                if gcmd:
+                    before = session_token(args.work)
+                    if before is None or held(args.during_staging):
+                        return pause(f"{r['id']}: console or connection unavailable")
+                    rc = subprocess.run(['bash', '-c', gcmd], stdout=L, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL).returncode
+                    # Some group scripts redirect the inner wrapper log and collapse its exit code.
+                    if rc in (75, 255) or session_token(args.work) != before:
+                        return pause(f"{r['id']}: group interrupted or UI refused")
+                else:
+                    rc = 1
                 verdict = 'PASS' if rc == 0 else 'FAIL'
                 res = dict(id=r['id'], script=r['script'], verdict=verdict, rc=rc, at=now(),
                            note=gcmd or 'no --groups command for this group')
@@ -1007,9 +1085,15 @@ def run(args):
             timing = r.get('tier') == 'timing'
             for attempt in range(1, 16):
                 while held(args.during_staging):
+                    if args.tier == 'tail' and (STATUS / 'release-staging').exists() and not args.during_staging:
+                        return pause('another release has the UI')
                     time.sleep(30)
+                if session_token(args.work) is None:
+                    return pause(f"{r['id']}: console, previous app or connection unavailable")
                 need = r['idle'] if r['idle'] is not None else 6
                 idle_wait = mac(f'bash {w}/infra/release/smokes/mac-helper.sh idle {need} 900')
+                if idle_wait.returncode == 255:
+                    return pause(f"{r['id']}: connection lost during idle check")
                 idle = idle_wait.stdout.strip()
                 if idle_wait.returncode and need > 60 and args.tier == 'tail' and r['id'] not in deferred:
                     # tailreds6: a full-screen case that needs minutes of HID idle went unrun in three tails in a row
@@ -1020,13 +1104,15 @@ def run(args):
                 if timing:
                     rc, admission = run_timing(cmd, r, args, L)
                     _, gate_load, _ = admission
-                    if admission[0] is False:
-                        break
                 else:
                     rc = subprocess.run(SSH + [cmd], stdout=L, stderr=subprocess.STDOUT).returncode
-                if rc != 75:
+                if rc == 255:
+                    return pause(f"{r['id']}: connection lost during check")
+                if rc != 75 or admission[0] is False:
                     break
                 print(f'{now()} lock refused ({r["id"]}), retry in 60 s', file=L, flush=True); time.sleep(60)
+            else:
+                return pause(f"{r['id']}: UI lock refused")
             if rc is None:
                 continue
             if timing and admission[0] is False:
@@ -1044,8 +1130,12 @@ def run(args):
                     print(f"{now()} smoke tail {r['id']}: {res['reason']} -> NOT-MEASURED (not a red)", file=L, flush=True)
                     continue
             d = out / args.tier / name
+            if r.get('data_scope') and d.exists():
+                d.rename(d.with_name(f'{name}-prior-{uuid.uuid4().hex}'))
             d.mkdir(parents=True, exist_ok=True)
-            subprocess.run(['rsync', '-az', '--exclude=home', '--exclude=Data', '--exclude=Chromium', f'buildmac:{remote_out.replace("~/", "")}/', f'{d}/'])
+            fetch = subprocess.run(['rsync', '-az', '--exclude=home', '--exclude=Data', '--exclude=Chromium', f'buildmac:{remote_out.replace("~/", "")}/', f'{d}/'])
+            if fetch.returncode in (10, 12, 30, 35, 255):
+                return pause(f"{r['id']}: evidence connection lost")
             text = (d / 'log.txt').read_text(errors='replace') if (d / 'log.txt').exists() else ''
             runner = (d / 'runner.txt').read_text(errors='replace') if (d / 'runner.txt').exists() else ''
             load = runner_load(runner) if runner else None
@@ -1057,6 +1147,9 @@ def run(args):
                 ok = False; left.append('no log.txt / 0 assertions (zero-guard)')
             if r['script'] == 'cbperf':   # standing ruling: first key must PASS, the median is recorded
                 ok = npass >= info['want_effective'] and 'PASS cbperf: first keystroke' in text and not [l for l in left if 'median keystroke' not in l]
+            if fetch.returncode:
+                ok = False
+                left.append(f'evidence transfer failed (rsync {fetch.returncode})')
             # standing (lead 2026-12-01T16:01Z): a check that only skipped itself for the environment is SKIP-ENV, never
             # a red; in the tail it reruns once at the end.
             skip_env = info['skip_env'] if (not ok and not critical and not left and r['script'] != 'cbperf') else []
@@ -1066,6 +1159,8 @@ def run(args):
                        allowances=info['rules'], idle=idle, load_start=load_start, load_end=load_end, at=now())
             if gate_load is not None:
                 res['gate_load'] = gate_load
+            if r.get('data_scope'):
+                res['data_scope'] = r['data_scope']
             if skip_env:
                 res['skip_env'] = skip_env[:3]
             state['results'].append(res)
@@ -1080,12 +1175,15 @@ def run(args):
                 state['critical'].append(r['id'])
             save()
             wanted = f"{info['want_effective']} = {r['want']} - {info['lowered_by']} allowed" if info['lowered_by'] else r['want']
+            scope = f" [data-scope {r['data_scope']}]" if r.get('data_scope') else ''
             print(f"{now()} smoke {args.tier} {r['engine']} {r['script']} {r['mode']}{r['tag']}: PASS {npass} (want >= {wanted}) "
-                  f"FAIL {len(left)}{' ALLOWED ' + str(len(allowed)) if allowed else ''} rc {rc} [{idle}] [load {load_start}/{load_end}] -> {verdict}{' CRITICAL' if critical else ''}",
+                  f"FAIL {len(left)}{' ALLOWED ' + str(len(allowed)) if allowed else ''} rc {rc} [{idle}] [load {load_start}/{load_end}]{scope} -> {verdict}{' CRITICAL' if critical else ''}",
                   file=L, flush=True)
             if critical and args.tier == 'gate':
                 break
     crash = mac(f'bash {w}/infra/release/smokes/mac-helper.sh crashes {w}/build/runs/smoke-crash-mark')
+    if crash.returncode == 255:
+        return pause('crash audit connection lost')
     if crash.returncode:
         state['critical'].append('crash report: ' + crash.stdout.strip().replace('\n', ' '))
     state.update(state='complete' if not state['reds'] and not state['critical'] else 'red', ended=now(),
@@ -1128,13 +1226,27 @@ def rerun(args):
     unknown = [i for i in ids if not any(i in (r['id'], r.get('case')) for r in rows)]
     if unknown or not rows:
         print(f'smokes.py rerun: not in the plan\'s tail: {unknown or ids}', file=sys.stderr); return 2
+    try:
+        rows = rerun_rows(p, rows)
+    except ValueError as exc:
+        print(f'smokes.py rerun: {exc}', file=sys.stderr); return 2
     out = Path(args.out); out.mkdir(parents=True, exist_ok=True)
-    sub_plan = dict(p, tail=rows); (out / 'rerun-plan.json').write_text(json.dumps(sub_plan, indent=1) + '\n')
-    a = SimpleNamespace(**vars(args)); a.plan = str(out / 'rerun-plan.json'); a.tier = 'tail'; a.rerun_of = rec.get('started')
+    if any((out / item).exists() for item in ('tail', 'smokes.log', 'rerun-plan.json', 'rerun-smokes.json')):
+        out = out / ('rerun-' + uuid.uuid4().hex)
+        out.mkdir()
+    print(f'rerun evidence: {out}', flush=True)
+    with (out / 'rerun-plan.json').open('x') as stream:
+        json.dump(dict(p, tail=rows), stream, indent=1)
+        stream.write('\n')
+    a = SimpleNamespace(**vars(args)); a.out = str(out); a.plan = str(out / 'rerun-plan.json'); a.tier = 'tail'; a.rerun_of = rec.get('started')
     rc = run(a)
     st = json.loads((out / 'rerun-smokes.json').read_text())
+    # A partial rerun has no completed crash audit. Never clear a blocker with it.
+    if rc == 75:
+        return rc
     adds = [dict(id=r['id'], verdict=r['verdict'], critical=bool(r.get('critical')), at=r.get('at'), work=args.work,
-                 out=str(out), passes=r.get('passes'), want=r.get('want'), fails=(r.get('fails') or [])[:5]) for r in st['results']]
+                 out=str(out), passes=r.get('passes'), want=r.get('want'), fails=(r.get('fails') or [])[:5],
+                 **({'data_scope': r['data_scope']} if r.get('data_scope') else {})) for r in st['results']]
     crash = [c for c in st.get('critical', []) if str(c).startswith('crash report')]
     with _Locked(status):
         targets = [rec_f]
@@ -1145,7 +1257,7 @@ def rerun(args):
             d = json.loads(f.read_text()) if f.exists() else dict(rec)
             d.setdefault('reruns', []).extend(adds)
             if crash:
-                d['critical'] = list(d.get('critical', [])) + [f'rerun {args.out}: {c}' for c in crash]
+                d['critical'] = list(d.get('critical', [])) + [f'rerun {out}: {c}' for c in crash]
             _write_json(f, d)
     print(f"rerun {args.release} on work/{args.work}: " + ', '.join(f"{x['id']} {x['verdict']}" for x in adds)
           + (f'; crash reports: {crash}' if crash else ''))

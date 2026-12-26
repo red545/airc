@@ -29,6 +29,7 @@ app within budget; 1: over budget or a run without a paint; 2: setup error.
 """
 import argparse, json, os, shutil, statistics, subprocess, sys, time
 from pathlib import Path
+import runpy
 
 PERF = Path(__file__).resolve().parents[1] / 'perf'
 sys.path.insert(0, str(PERF))
@@ -91,6 +92,7 @@ def main():
             rows = []
 
             def launch(kind, profile, home, link, stay, tag):
+                runpy.run_path(str(Path(__file__).resolve().parents[2] / 'scripts/ui-session-preflight.py'))['require_session']()
                 mark = pages.mark()
                 browser.timeline = base / f'{tag}.timeline.json' if link else None
                 r = {'kind': kind, 'tag': tag, 'load_before': os.getloadavg()}

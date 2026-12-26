@@ -381,7 +381,15 @@ if [[ -n "$SNAPSHOTS" ]]; then
   UI_LOCK_BUDGET="$ROOT/build/.ui-lock-budget-$$"
   echo 0 > "$UI_LOCK_BUDGET"
   trap 'rm -f "$UI_LOCK_BUDGET"' EXIT
-  ui_open() { AIRC_UI_LOCK_BUDGET_FILE="$UI_LOCK_BUDGET" python3 "$ROOT/scripts/ui-check-lock.py" python3 "$ROOT/infra/ui_gate.py" launch "$UI_GATE" open "$@"; }
+  ui_open() {
+    local rc=0
+    AIRC_UI_LOCK_BUDGET_FILE="$UI_LOCK_BUDGET" python3 "$ROOT/scripts/ui-check-lock.py" python3 "$ROOT/infra/ui_gate.py" launch "$UI_GATE" open "$@" || rc=$?
+    if [[ $rc == 75 ]]; then
+      # Admission may have stopped before ui_gate.py had a chance to write its receipt.
+      python3 "$ROOT/infra/ui_gate.py" refused "$UI_GATE" || exit $?
+    fi
+    return "$rc"
+  }
   scenarios() {
     local engine=$1 out=$2 home="$ROOT/build/snapshot-home/$1"
     echo "== snapshots ($engine) -> $out"

@@ -49,7 +49,11 @@ if (( $# )); then
     [[ $r =~ ^dev[0-9]{3}$ ]] || { echo "not a dev run name: $r" >&2; exit 2; }
     [[ ! -e gate-development/$r ]] || { note "gate-retry: $r already exists; pick the next dev number"; exit 1; }
     note "gate-retry: uncounted $r"
-    python3 run-gate.py $r < /dev/null > gate-$r-driver.log 2>&1 || log "$r runner rc $?"
+    python3 run-gate.py $r < /dev/null > gate-$r-driver.log 2>&1 || {
+      rc=$?
+      if [[ $rc == 75 ]]; then echo "$(date -u +%FT%TZ) UI lock refused, uncounted" >> pipeline.log; exit 75; fi
+      log "$r runner rc $rc"
+    }
     python3 gate-verdict.py gate-development/$r > gate-$r-verdict.log 2>&1 || true
     if grep -q '"verdict": "GO"' gate-development/$r/verdict.json 2>/dev/null; then log "$r GO"; go=1; break; fi
     log "$r STOP"; genv $r gate-development/$r
@@ -70,7 +74,11 @@ while :; do
   (( n <= max )) || { note "gate-retry: counted attempt $n would exceed kit.json counted_attempts $max: the lead's call"; exit 1; }
   note "gate-retry: counted release001 attempt $n of at most $max"
   python3 @@PRIO@@ hold @@AGENT@@ >> pipeline.log 2>&1 || true
-  python3 run-gate.py release001 --release < /dev/null > gate-driver.log 2>&1 || log "release001 attempt $n runner rc $?"
+  python3 run-gate.py release001 --release < /dev/null > gate-driver.log 2>&1 || {
+    rc=$?
+    if [[ $rc == 75 ]]; then echo "$(date -u +%FT%TZ) UI lock refused, uncounted" >> pipeline.log; exit 75; fi
+    log "release001 attempt $n runner rc $rc"
+  }
   if grep -q FileExistsError gate-driver.log || ! grep -q '@@LOCKED@@' gate-driver.log; then
     note "gate-retry: counted attempt $n INVALID (never launched: no @@LOCKED@@ or FileExistsError in gate-driver.log)"
     [[ -e gate ]] && mv gate gate-attempt$n-INVALID

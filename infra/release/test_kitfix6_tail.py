@@ -35,7 +35,7 @@ class TailResume(unittest.TestCase):
                 name = c.split('smoke/')[1].split('/')[0]
                 dd = out / 'tail' / name; dd.mkdir(parents=True, exist_ok=True)
                 (dd / 'log.txt').write_text('PASS one\n')
-            return SimpleNamespace(returncode=0, stdout='', stderr='')
+            return SimpleNamespace(returncode=0, stdout='SESSION-READY initial' if '--recover' in c else '', stderr='')
         plan = Path(d) / 'plan.json'
         plan.write_text(json.dumps(dict(rev='r1', gate=[], tail=rows, allow=[])))
         args = SimpleNamespace(plan=str(plan), tier='tail', out=str(out), work='release900', release='9.9.9', allow=None,

@@ -174,6 +174,16 @@ class ClassifierTests(unittest.TestCase):
             self.assertEqual(ui_gate.preflight(path), 75)
             self.assertEqual(json.loads(path.read_text())['state'], 'ENV')
 
+    def test_refused_before_launch_is_retryable_and_preserves_prior_failures(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / 'ui-gate.json'
+            for initial, final, rc in [('PASS', 'ENV', 75), ('FAIL', 'FAIL', 1), ('WAIT', 'WAIT', 75)]:
+                launches = [dict(state='FAIL')] if initial == 'FAIL' else []
+                ui_gate.save(path, dict(state=initial, launches=launches))
+                self.assertEqual(ui_gate.refused(path), rc)
+                data = json.loads(path.read_text())
+                self.assertEqual((data['state'], data['launches']), (final, launches))
+
     def test_exit_75_requires_gate_evidence(self):
         with tempfile.TemporaryDirectory() as temp:
             run = Path(temp)
@@ -340,7 +350,7 @@ state = states[min(n - 1, len(states) - 1)]
 run = status / 'runs' / f'{n:04d}'
 run.mkdir(parents=True)
 rc = 0 if state == 'PASS' else 1 if state == 'FAIL' else 75
-(run / 'steps.tsv').write_text(f'mac-online\\t0\\t1\\nbuild-app\\t{rc}\\t1\\n')
+(run / 'steps.tsv').write_text(f'mac-online\\t0\\t1\\nexport\\t0\\t1\\nbuild-app\\t{rc}\\t1\\n')
 (run / 'ui-gate.json').write_text(json.dumps(dict(state=state)))
 count.write_text(str(n))
 """)

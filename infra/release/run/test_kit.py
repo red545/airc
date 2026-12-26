@@ -312,6 +312,18 @@ class TailTimingLoadGate(unittest.TestCase):
         return subprocess.run(['bash', str(out / 'timing-step.sh'), 'tail', 'linkpaint', 'chromium'], env=e,
                               capture_output=True, text=True, timeout=60)
 
+    def test_refused_timing_does_not_grade_or_consume_a_run(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = rendered(d)
+            (out / 'stage.txt').write_text(str(out))
+            (out / 'release.json').write_text('{"build": "test"}')
+            (out / 'run-linkpaint.py').write_text("print('SESSION-REFUSED uncounted')\nraise SystemExit(75)\n")
+            r = self.step(out, ['1.0'])
+            self.assertEqual(r.returncode, 75, r.stderr)
+            self.assertFalse((out / 'tail-linkpaint-chromium.exit').exists())
+            self.assertNotIn('GUARD FAIL', (out / 'pipeline.log').read_text())
+            self.assertEqual(len(list(out.glob('uncounted-*/linkpaint-chromium-driver.log'))), 1)
+
     def test_high_load_is_not_measured_not_red(self):
         with tempfile.TemporaryDirectory() as d:
             out = rendered(d)

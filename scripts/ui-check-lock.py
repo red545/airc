@@ -72,15 +72,21 @@ def main():
                 print("UI lock: coordinator refused launch", flush=True)
                 return 75
         command = sys.argv[1:]
-        if os.environ.get("AIRC_UI_DEDICATED_SESSION") == "1":
-            if not acquired:
+        # Always check under the lock after RUN (a timing coordinator may
+        # have waited for load). Posted/background checks need a usable
+        # console too, but must never hide other apps.
+        dedicated = os.environ.get("AIRC_UI_DEDICATED_SESSION") == "1"
+        if dedicated and not acquired:
+            return 75
+        import runpy
+        try:
+            session = runpy.run_path(str(Path(__file__).with_name("ui-session-preflight.py")))
+            if not session["admit"]():
                 return 75
-            import runpy
-            try:
-                runpy.run_path(str(Path(__file__).with_name("ui-session-preflight.py")))["prepare"]()
-            except Exception as error:
-                print(f"UI preflight: refused ({type(error).__name__})", flush=True)
-                return 75
+        except Exception as error:
+            print(f"SESSION-REFUSED uncounted: preflight unavailable ({type(error).__name__})", flush=True)
+            return 75
+        if dedicated:
             # open -g deliberately leaves Finder/the previous app active. A
             # dedicated UI check must activate normally, on its current Space.
             if "open" in command:

@@ -27,6 +27,7 @@ window's unified log of the app (airc-log.ndjson.gz).
 """
 import json, os, signal, subprocess, sys, time
 from pathlib import Path
+import runpy
 
 ENGINE, OUT, ROUNDS = sys.argv[1], Path(sys.argv[2]).resolve(), int(sys.argv[3])   # absolute: the app starts in /
 ARMS = [a.split('=', 1) for a in sys.argv[4:]]
@@ -111,6 +112,7 @@ def launch(arm, app, tag):
     arm_env = os.environ.get(f'LAUNCHAB_ENV_{arm}', '').split()
     arm_args = os.environ.get('LAUNCHAB_ARGS', '').split() + os.environ.get(f'LAUNCHAB_ARGS_{arm}', '').split()
     if arm_env or arm_args: row['env'], row['args'] = arm_env, arm_args
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'scripts/ui-session-preflight.py'))['require_session']()
     t0 = time.monotonic()
     subprocess.run(['open', '-n', '--env', f'CFFIXED_USER_HOME={home}', '--env', f'AIRC_LAUNCH_TIMELINE={tl}',
                     '--env', 'AIRC_UI_DEDICATED_SESSION=1', '--env', 'AIRC_TELEMETRY_ENABLED=0',

@@ -285,6 +285,18 @@ print((dest / 'runner.log').read_text())
             self.assertIn('INVALID (never launched', log)
             self.assertTrue((out / 'gate-attempt1-INVALID').is_dir())
 
+    def test_refusal_after_handshake_does_not_spend_counted_attempt(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = self.setup(d, ['GO'])
+            env = stub_bin(Path(d))
+            (out / 'run-gate.py').write_text("print('@@LOCKED@@')\nraise SystemExit(75)\n")
+            self.assertEqual(self.go(out, env=env).returncode, 75)
+            self.assertIn('UI lock refused, uncounted', (out / 'pipeline.log').read_text())
+            self.assertFalse(list(out.glob('gate-attempt*')))
+            (out / 'run-gate.py').write_text(self.FAKE_RUN)
+            self.assertEqual(self.go(out, env=env).returncode, 0)
+            self.assertIn('release001 GO', (out / 'pipeline.log').read_text())
+
     def test_no_counted_retry_beyond_counted_attempts(self):
         with tempfile.TemporaryDirectory() as d:
             out = self.setup(d, ['GO'])

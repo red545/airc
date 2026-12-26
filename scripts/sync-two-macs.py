@@ -277,7 +277,7 @@ class Run:
         ssh('mac-manual', f'test ! -e {REMOTE} && mkdir -p {REMOTE}')
         self.laptop_owned = True
         # Install the tiny guardian first; if transfer fails, it still removes the partial bundle.
-        for name in ('sync-test-host.py', 'ui-check-lock.py'):
+        for name in ('sync-test-host.py', 'ui-check-lock.py', 'ui-session-preflight.py'):
             ssh('mac-manual', f'cat > {REMOTE}/{name}', data=Path(__file__).with_name(name).read_bytes())
         self.guardian_log = (self.out / 'laptop-guardian.log').open('wb')
         guard('mac-manual')

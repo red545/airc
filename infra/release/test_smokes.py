@@ -603,7 +603,7 @@ class TimingLoad(unittest.TestCase):
         calls = []
         def fake_run(cmd, *a, **k):
             calls.append(cmd if isinstance(cmd, str) else ' '.join(map(str, cmd)))
-            out = '36.6\n' if 'mac-helper.sh load' in calls[-1] else ''
+            out = '36.6\n' if 'mac-helper.sh load' in calls[-1] else 'SESSION-READY initial' if '--recover' in calls[-1] else ''
             return SimpleNamespace(returncode=0, stdout=out, stderr='')
         row = dict(id='chromium-idlecpu-front', case='idlecpu-front', engine='chromium', script='idlecpu', mode='front',
                    tag='', tier='timing', kind='nf', want=11, idle=None, seconds=524, limit=800, nf_env=[])

@@ -134,7 +134,9 @@ def main():
                 command = [x for x in command if x != '-g']
                 command[1:1] = ['--env', 'AIRC_MEDIA_PROMPT_CHECKS=0', '--env', 'AIRC_UI_DEDICATED_SESSION=1', '--env', 'AIRC_LA_AS_OWNER=1']
                 import runpy
-                runpy.run_path('scripts/ui-session-preflight.py')['prepare']()
+                if not runpy.run_path('scripts/ui-session-preflight.py')['admit']():
+                    print('@@YIELD@@ console unavailable', flush=True)
+                    return 75
                 if gate.preflight(Path(job['receipt'])):
                     return 75
                 command = [sys.executable, 'infra/ui_gate.py', 'launch', job['receipt'], *command]

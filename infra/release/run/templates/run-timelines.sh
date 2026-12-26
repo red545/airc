@@ -16,18 +16,27 @@ gap(){
 }
 if [[ $tier == release ]]; then
   bash timing-step.sh release timeline-atlaunch chromium
+  [[ $? == 75 ]] && exit 75
   # wkrules' BlockingRules inside the signed, notarized, stapled bundle.
   python3 wkrules-bundle.py < /dev/null > wkrules-bundle.log 2>&1; rc=$?; echo $rc > wkrules-bundle.exit
   echo "$(date -u +%FT%TZ) wkrules bundle check rc $rc" >> pipeline.log
   exit 0
 fi
+tail_step(){
+  local rc
+  while :; do
+    gap
+    bash timing-step.sh tail "$@"; rc=$?
+    [[ $rc == 75 ]] || return "$rc"
+  done
+}
 lpred=0
 while read -r kind engine runs; do
   [[ -n $kind ]] || continue
   if [[ -n $runs ]]; then
-    for n in $(seq 1 $runs); do gap; bash timing-step.sh tail $kind $engine $n; done
+    for n in $(seq 1 $runs); do tail_step "$kind" "$engine" "$n"; done
   else
-    gap; bash timing-step.sh tail $kind $engine || { [[ $kind == linkpaint ]] && lpred=1; }
+    tail_step "$kind" "$engine" || { [[ $kind == linkpaint ]] && lpred=1; }
   fi
 done < <(python3 kit/kitlib.py get kit.json tail_timing)
 if (( ! lpred )); then ssh -n buildmac "rm -rf ~/arcfork/work/@@AGENT@@-linkpaint" && echo "$(date -u +%FT%TZ) deleted work/@@AGENT@@-linkpaint" >> pipeline.log; fi
