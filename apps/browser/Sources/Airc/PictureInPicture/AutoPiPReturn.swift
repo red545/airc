@@ -28,7 +28,8 @@ enum AutoPiPReturn {
 
     /// Open now and automatic.
     private static var automatic: [ObjectIdentifier: Entry] = [:]
-    /// Airc asked for an automatic one (the open follows within `window`).
+    /// Airc dispatched a Chromium Media Session action (the open follows within `window`).
+    /// WebKit instead carries the reason on its serialized entry until the native callback.
     private static var requested: [ObjectIdentifier: Entry] = [:]
     /// Airc asked for one explicitly (it stays when the page comes back).
     private static var explicit: [ObjectIdentifier: Entry] = [:]
@@ -66,11 +67,18 @@ enum AutoPiPReturn {
             if automatic.removeValue(forKey: key) != nil { log("closed \(key.hashValue)") }
             return
         }
-        guard automatic[key] == nil else { return }
+        guard !isAutomatic(page) else { return }
         let fresh: (Entry?) -> Bool = { e in e.map { $0.page === page && Date().timeIntervalSince($0.since) < window } ?? false }
-        let asked = fresh(requested.removeValue(forKey: key))
+        let asked: Bool
+        if let webKit = page as? WebKitTab {
+            asked = webKit.systemPictureInPictureEntry?.automatic == true
+        } else {
+            asked = fresh(requested.removeValue(forKey: key))
+        }
         let byHand = fresh(explicit.removeValue(forKey: key))
-        let away = !onScreen(page, uncovered: false)
+        // A site's handler can open PiP before Airc's delayed Media Session request. The page can still be
+        // attached to the selected tab while its window is fully covered or on a different macOS Space.
+        let away = !onScreen(page)
         guard asked || (away && !byHand && !(page is WebKitTab)) else {
             log("opened, not automatic (asked \(asked), explicit \(byHand), off screen \(away))")
             return
@@ -105,53 +113,50 @@ enum AutoPiPReturn {
                 #endif
                 continue
             }
-            automatic[key] = nil
-            log("\(page is WebKitTab ? "WebKit" : "Chromium") page on screen again: closing")
-            close(page)
+            // Chromium can announce entry before it has placed the window. Keep this entry for the
+            // scheduled recheck if we can't yet confirm that the player belongs to this page.
+            if close(page), automatic[key] === e {
+                automatic[key] = nil
+                log("\(page is WebKitTab ? "WebKit" : "Chromium") page on screen again: closing")
+            }
         }
     }
 
-    /// `page` was just put on screen by its engine (a split pane): close its automatic one now, without waiting for the
-    /// next chrome refresh.
-    static func returned(_ page: EngineTab) {
-        guard enabled, automatic[ObjectIdentifier(page)]?.page === page else { return }
-        automatic[ObjectIdentifier(page)] = nil
-        log("\(page is WebKitTab ? "WebKit" : "Chromium") back as a pane: closing")
-        close(page)
-    }
-
-    /// The page's view is in a visible, unminimized browser or Little Airc window, Airc not hidden; with `uncovered`,
-    /// that window isn't covered either (its occlusion state). An open counts as away only when the page itself is gone
-    /// (a tab or Space switch, a window ordered out or minimized): a page under another app's window can still be the
-    /// one the person just clicked. A close waits for the window to be uncovered too: Airc's own call route opens one
-    /// for a covered window.
+    /// Use the same visibility test for automatic entry and return. Chromium can keep a departing tab's
+    /// view attached until the frame commits, so check the owning window's selected tab or split as well.
     static func onScreen(_ page: EngineTab, uncovered: Bool = true) -> Bool {
         let v = page.view
         guard !NSApp.isHidden, let w = v.window, w.isVisible, !w.isMiniaturized, !(w is CallPanel),
               !v.isHiddenOrHasHiddenAncestor, v.bounds.width > 1, v.bounds.height > 1 else { return false }
+        if let owner = (NSApp.delegate as? AppDelegate)?.controller(owning: page), let id = owner.tabID(for: page),
+           owner.window !== w || !owner.visibleTabIDs.contains(id) { return false }
         guard uncovered else { return true }
         #if AIRC_TESTING
         // Scripted runs: the owner's own windows cover the test window at random; the check says what counts.
         if let assumed = assumeUncovered { return assumed }
         #endif
-        return w.occlusionState.contains(.visible)
+        return w.isOnActiveSpace && w.occlusionState.contains(.visible)
     }
     #if AIRC_TESTING
     static var assumeUncovered: Bool?
     #endif
 
-    private static func close(_ page: EngineTab) {
+    private static func close(_ page: EngineTab) -> Bool {
         if let webKit = page as? WebKitTab {
-            if SystemPictureInPicture.isOpenOrOpening(webKit) { webKit.closeSystemPictureInPicture(pause: false) }
-            return
+            guard SystemPictureInPicture.isOpen(webKit) else { return false }
+            webKit.closeSystemPictureInPicture(pause: false)
+            return true
         }
         #if canImport(AircCore)
         if let chromium = (NSApp.delegate as? AppDelegate)?.engine as? ChromiumEngine {
             // Only this page's: the engine's exit closes whichever picture in picture is open.
             // The engine's state is nil while this page has none open.
-            if PiPEngineOverlay.state(page, in: chromium) != nil { chromium.closePictureInPicture(page) }
+            guard PiPEngineOverlay.state(page, in: chromium) != nil else { return false }
+            chromium.closePictureInPicture(page)
+            return true
         }
         #endif
+        return false
     }
 
     private static func watch() {
@@ -162,5 +167,7 @@ enum AutoPiPReturn {
             + [NSApplication.didUnhideNotification, NSApplication.didBecomeActiveNotification].map {
                 NotificationCenter.default.addObserver(forName: $0, object: NSApp, queue: .main) { _ in schedule() }
             }
+        observers.append(NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification,
+                                                                          object: nil, queue: .main) { _ in schedule() })
     }
 }

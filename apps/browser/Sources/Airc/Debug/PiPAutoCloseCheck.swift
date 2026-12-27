@@ -15,7 +15,7 @@ import AircCore
 /// A picture in picture opened by hand on the shown page stays. A Safari-engine page (localhost listed as a protected
 /// media host, as pipreturn) left while playing gets the system player as HybridEngine asks for it ([posted]: without
 /// the key-window gate) and comes back as a split pane. AIRC_PIP_RETURN_CLOSE=0 shows the old behaviour (red).
-/// No devices, no HID input, no screen capture.
+/// With the dedicated UI driver, also switch tabs by clicking their rows. No devices or screen capture.
 extension SnapshotRunner {
     func pipAutoCloseScenario() {
         #if canImport(AircCore)
@@ -31,10 +31,25 @@ extension SnapshotRunner {
         func state(_ id: String) -> [String: Any]? { page(id).flatMap { PiPEngineOverlay.state($0, in: chromium) } }
         func open(_ id: String) -> Bool { state(id)?["kind"] != nil }   // nil while closed (engine/PIP.md)
         func separate() { for s in c.store.splits(ofSpace: c.currentSpaceID) { try? c.store.separateSplit(s.id) } }
+        func clickTab(_ tab: @escaping () -> String, _ label: String) {
+            step { [self] done in
+                let id = tab()
+                guard realPointerInput, let list = c.pageView(for: c.currentSpaceID), let row = todayRow(id, in: list) else {
+                    check(false, "pipautoclose: \(label): missing driver or row"); return done()
+                }
+                let point = row.convert(NSPoint(x: 90, y: row.bounds.midY), to: nil)
+                eventsRealClick(point) { ok, _ in
+                    self.waitUntil({ self.c.shownTabID == id }, timeout: 3) {
+                        self.check(ok && self.c.shownTabID == id, "pipautoclose: \(label): clicked the sidebar row [real]")
+                        done()
+                    }
+                }
+            }
+        }
 
         run { [self] in
             CallWindowController.followsWindowVisibility = false
-            AutoPiPReturn.assumeUncovered = true
+            AutoPiPReturn.assumeUncovered = realPointerInput ? nil : true
             AutoPiPReturn.events = []
             ProtectedMedia.shared.testHosts = ["localhost"]
             home = c.currentSpaceID
@@ -70,7 +85,7 @@ extension SnapshotRunner {
             step { [self] done in
                 waitUntil({ open(meet) }, timeout: 6) {
                     self.check(open(meet) && state(meet)?["kind"] as? String == "document" && !MediaLibrary.shared.calls.isShowing,
-                               "pipautoclose: \(name): leaving opens the site's Document PiP through Airc's request (kind \(state(meet)?["kind"] ?? "none"), call window \(MediaLibrary.shared.calls.isShowing))")
+                               "pipautoclose: \(name): leaving opens the site's Document PiP (kind \(state(meet)?["kind"] ?? "none"), call window \(MediaLibrary.shared.calls.isShowing))")
                     done()
                 }
             }
@@ -89,6 +104,18 @@ extension SnapshotRunner {
 
         // 1. The sidebar: another tab, then the call's tab again.
         leaveAndReturn("tab switch", away: { [self] in c.show(other, focus: false) }, back: { [self] in c.show(meet, focus: false) })
+        if UIDriverClient.requested {
+            clickTab({ other }, "leave call")
+            step { [self] done in waitUntil({ open(meet) }, timeout: 6) {
+                self.check(state(meet)?["kind"] as? String == "document", "pipautoclose: call opens Document PiP [real]")
+                done()
+            } }
+            clickTab({ meet }, "return to call")
+            step { [self] done in waitUntil({ !open(meet) }, timeout: 3) {
+                self.check(!open(meet), "pipautoclose: returning to the call closes Document PiP [real]")
+                done()
+            } }
+        }
         // 2. An Airc Space switch and back.
         run { [self] in
             do {
@@ -107,6 +134,47 @@ extension SnapshotRunner {
             MediaLibrary.shared.calls.windowVisibility(true)
             NotificationCenter.default.post(name: NSWindow.didChangeOcclusionStateNotification, object: c.window)
         })
+        // The site can beat Airc's delayed call request. The tab is still selected and attached to its window,
+        // but the window is covered. Run the page's registered Media Session action just as Chromium would.
+        var cover: NSWindow?
+        if realPointerInput {
+            run {
+                AutoPiPReturn.assumeUncovered = nil
+                let w = NSWindow(contentRect: NSRect(x: 200, y: 200, width: 500, height: 400),
+                                 styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+                w.isReleasedWhenClosed = false
+                w.collectionBehavior = [.fullScreenPrimary]
+                cover = w
+                w.makeKeyAndOrderFront(nil)
+                w.toggleFullScreen(nil)
+            }
+            step { [self] done in waitUntil({ !self.c.window.isOnActiveSpace }, timeout: 6) {
+                self.check(!self.c.window.isOnActiveSpace, "pipautoclose: another test window occupies a different macOS Space")
+                done()
+            } }
+        }
+        leaveAndReturn("site opens before call fallback", away: { [self] in
+            if cover == nil { AutoPiPReturn.assumeUncovered = false }
+            MediaLibrary.shared.calls.windowVisibility(false)
+            let ran = page(meet).map { chromium.performMediaAction("enterpictureinpicture", value: 0, in: $0) } == true
+            check(ran, "pipautoclose: dispatch the site's Media Session action while the call is off screen")
+        }, back: { [self] in
+            check(open(meet) && (cover == nil || !c.window.isOnActiveSpace),
+                  "pipautoclose: the call stays in Document PiP until the window returns")
+            if let cover { cover.toggleFullScreen(nil); return }
+            AutoPiPReturn.assumeUncovered = true
+            MediaLibrary.shared.calls.windowVisibility(true)
+            NotificationCenter.default.post(name: NSWindow.didChangeOcclusionStateNotification, object: c.window)
+        })
+        if realPointerInput {
+            step { [self] done in waitUntil({ self.c.window.isOnActiveSpace && cover?.styleMask.contains(.fullScreen) == false }, timeout: 6) {
+                cover?.orderOut(nil); cover = nil
+                self.c.window.makeKeyAndOrderFront(nil)
+                self.check(self.c.window.isOnActiveSpace && self.c.shownTabID == meet, "pipautoclose: back on the call's macOS Space")
+                MediaLibrary.shared.calls.windowVisibility(true)
+                done()
+            } }
+        }
         // 4. Back as a split pane beside another tab.
         leaveAndReturn("split pane", away: { [self] in c.show(other, focus: false) }, back: { [self] in
             do {
@@ -162,12 +230,29 @@ extension SnapshotRunner {
             guard let p = page(video) as? WebKitTab else { return done() }
             p.evaluate("v.play(); true") { _ in DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: done) }
         }
+        if UIDriverClient.requested {
+            clickTab({ other }, "leave WebKit video")
+            step { [self] done in
+                waitUntil({ (page(video) as? WebKitTab).map(SystemPictureInPicture.isOpen) == true }, timeout: 5) {
+                    self.check((page(video) as? WebKitTab).map(SystemPictureInPicture.isOpen) == true,
+                               "pipautoclose: leaving WebKit video opens system PiP [real]")
+                    done()
+                }
+            }
+            clickTab({ video }, "return to WebKit video")
+            step { [self] done in
+                waitUntil({ (page(video) as? WebKitTab).map(SystemPictureInPicture.isOpen) == false }, timeout: 4) {
+                    self.check((page(video) as? WebKitTab).map(SystemPictureInPicture.isOpen) == false,
+                               "pipautoclose: returning to WebKit video closes system PiP [real]")
+                    done()
+                }
+            }
+        }
         run { [self] in c.show(other, focus: false) }
         wait(0.4)
         step { [self] done in
             guard let p = page(video) as? WebKitTab else { return done() }
             // HybridEngine.autoPictureInPicture without its key-window gate (a background launch is never key).
-            AutoPiPReturn.automaticRequest(p)
             p.requestSystemPictureInPicture(automatic: true) { r in self.note("pipautoclose: WebKit automatic entry: \(r) [posted]"); done() }
         }
         step { [self] done in

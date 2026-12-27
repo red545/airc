@@ -166,7 +166,6 @@ extension SnapshotRunner {
         step { [self] done in
             guard let p = video?.page as? WebKitTab else { return done() }
             // HybridEngine.autoPictureInPicture without its key-window gate (a background launch is never key).
-            AutoPiPReturn.automaticRequest(p)
             p.requestSystemPictureInPicture(automatic: true) { r in self.note("littlepipreturn: WebKit automatic entry: \(r) [posted]"); done() }
         }
         step { [self] done in

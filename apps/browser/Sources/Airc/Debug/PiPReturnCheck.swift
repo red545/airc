@@ -349,8 +349,12 @@ extension SnapshotRunner {
             openPictureInPicture("close", { video }) { [self] in c.show(other, focus: false) }
             run {
                 asked = page(video).map(returnRequestCount) ?? 0
-                verdict(PiPAgentProbe.current.map { PiPAgentProbe.stop($0) } == true,
+                let controller = PiPAgentProbe.current
+                let dispatched = controller.map(PiPAgentProbe.stop) == true
+                verdict(dispatched,
                         "pipreturn: close: the native dismiss action is dispatched")
+                verdict(dispatched && controller.map(PiPAgentProbe.stop) == false,
+                        "pipreturn: close: a second stop cannot dismiss the same player twice")
             }
             expectPage("close: ✕ pauses the video", { video }, "v.paused")
             run { [self] in
@@ -670,12 +674,18 @@ enum PiPAgentProbe {
     /// animation-completed callback; sending pipDidClose: ourselves races its real close.
     @discardableResult static func stop(_ pip: NSObject) -> Bool {
         let action = NSSelectorFromString("pipActionStop:")
-        let dismiss = NSSelectorFromString("dismissViewController:")
-        guard let d = delegate(of: pip), d.responds(to: action), pip.responds(to: dismiss),
-              let content = presented.object(forKey: pip) else { return false }
+        guard let presenter = pip as? NSViewController, let content = presented.object(forKey: pip) as? NSViewController,
+              let d = delegate(of: pip), d.responds(to: action) else { return false }
+        // The delegate may still be set after the presentation ended. Consume this pair before invoking it:
+        // the stop action can itself tear down the presentation or reenter this probe.
+        func isPresented() -> Bool {
+            content.presentingViewController === presenter && presenter.presentedViewControllers?.contains { $0 === content } == true
+        }
+        guard isPresented() else { return false }
+        presented.removeObject(forKey: pip)
         typealias F = @convention(c) (NSObject, Selector, NSObject) -> Void
         unsafeBitCast(d.method(for: action), to: F.self)(d, action, pip)
-        unsafeBitCast(pip.method(for: dismiss), to: F.self)(pip, dismiss, content)
+        if isPresented() { presenter.dismiss(content) }
         return true
     }
 }

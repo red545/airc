@@ -507,9 +507,11 @@ extension SnapshotRunner {
         // The request itself: WebKit's picture in picture opens (it may want a key window; then FAIL-ENV).
         step { [self] done in
             guard let p = c.engineTab(for: pip) as? WebKitTab else { return done() }
+            note("\(tag): automatic entry before the explicit request: \(SystemPictureInPicture.requestResults[ObjectIdentifier(p)] ?? "pending")")
             ChromiumWindow.requestPictureInPicture(p) { asked in
                 self.waitUntil({ false }, timeout: 1.5) {
                     p.evaluate("document.pictureInPictureElement ? 'in' : 'out'") { v in
+                        self.note("\(tag): return events: \(AutoPiPReturn.events.suffix(4))")
                         let inPiP = v as? String == "in"
                         let what = "\(tag): the WebKit page's video enters the system picture in picture (asked: \(asked), now \(v as? String ?? "?"))"
                         if !inPiP && !self.c.window.isKeyWindow { self.note("FAIL-ENV " + what + " (our window isn't key: the scripted run never takes focus)") }

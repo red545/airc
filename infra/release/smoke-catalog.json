@@ -2288,8 +2288,8 @@
    "script": "pipreturn",
    "mode": "bg",
    "engines": {
-    "chromium": 89,
-    "webkit": 89
+    "chromium": 91,
+    "webkit": 91
    },
    "seconds": {
     "chromium": 21,
@@ -2375,7 +2375,7 @@
    "script": "pipautoclose",
    "mode": "bg",
    "engines": {
-    "chromium": 16
+    "chromium": 20
    },
    "limit": 300,
    "seconds": {
@@ -2387,7 +2387,7 @@
     "S/Engine/WebKitMediaControls.swift",
     "S/Media/MediaLibrary.swift"
    ],
-   "note": "fbdec9 5d3b4674 (artifacts/fbdec9/REPORT.md): an automatic picture in picture closes when its tab is on screen again (tab switch, Space switch, window back on screen, split pane, Safari-engine split pane); a PiP opened by hand stays. Chromium build only (the WebKit build has no automatic PiP). AIRC_PIP_RETURN_CLOSE=0 = before (5 FAIL). C 16/0 on M156 and M160."
+   "note": "Automatic PiP closes when its tab returns, including a site opening Document PiP before the call fallback, Space switches and split panes in both engines. Manual Chromium PiP stays open. The Chromium build hosts both engines. Real input also exercises sidebar clicks and a separate macOS Space."
   },
   {
    "id": "caljoinprofile-bg",

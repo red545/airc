@@ -328,9 +328,8 @@ extension ChromiumWindow {
         let before = webKit.made?.visibleTabs ?? []
         if webPanes.isEmpty { webKit.hide() } else { webKit.window.attachPanes(webPanes) }
         for t in before where !webPanes.contains(where: { $0.tab === t }) { autoPictureInPicture(t) }
-        // fbdec9: a page back on screen as a pane closes its automatic picture in picture, as showing it alone does
-        // (WebKitWindow.activateTab); attachPanes never did.
-        for p in webPanes where !before.contains(where: { $0 === p.tab }) { AutoPiPReturn.returned(p.tab) }
+        // Check for a return after the controller has selected the split and placed its panes.
+        if !webPanes.isEmpty { AutoPiPReturn.schedule() }
         focusPane(focused)
     }
 
@@ -492,7 +491,6 @@ extension ChromiumWindow {
         HybridTesting.autoPictureInPicture.append((page: ObjectIdentifier(page), result: refusal ?? "requested"))
         #endif
         guard refusal == nil else { return }
-        AutoPiPReturn.automaticRequest(page)   // closes when the page is on screen again, a split pane too (fbdec9)
         page.requestSystemPictureInPicture(automatic: true, completion: nil)
     }
 

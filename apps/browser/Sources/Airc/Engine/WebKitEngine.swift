@@ -544,7 +544,9 @@ final class WebKitTab: NSObject, EngineTab, WKNavigationDelegate, WKUIDelegate {
     var systemPictureInPictureCloses = 0
     /// An open came after a pausing close: the close leaves playback alone (the newer request wants the video).
     var systemPictureInPicturePauseSuperseded = false
-    var systemPictureInPictureEntry: [((String) -> Void)?]?
+    // Keep the reason with this entry, including while its script waits for WebKit's native notification.
+    // A skipped automatic entry (e.g. muted video) must not mark the next manual player as automatic.
+    var systemPictureInPictureEntry: (automatic: Bool, completions: [((String) -> Void)?])?
     /// A close, Return or teardown still owns this page's presentation; an open waits for it.
     var isClosingSystemPictureInPicture: Bool {
         systemPictureInPictureCloses > 0 || closingMediaPresentations || nativePictureInPictureReturnInFlight

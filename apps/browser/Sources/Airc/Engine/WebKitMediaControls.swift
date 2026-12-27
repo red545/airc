@@ -231,7 +231,7 @@ extension WebKitTab {
             return SystemPictureInPicture.enqueue(self, automatic: automatic, forCall: forCall, completion: completion, behind: why)
         }
         // This tab's entry is running (and no close came after it): the same open, one answer for both.
-        if let entry = systemPictureInPictureEntry { systemPictureInPictureEntry = entry + [completion]; return }
+        if systemPictureInPictureEntry != nil { systemPictureInPictureEntry?.completions.append(completion); return }
         if let other = SystemPictureInPicture.openPage(except: self) {
             SystemPictureInPicture.enqueue(self, automatic: automatic, forCall: forCall, completion: completion,
                                            behind: "another tab's player to close")
@@ -243,12 +243,12 @@ extension WebKitTab {
 
     func beginSystemPictureInPictureEntry(automatic: Bool, forCall: Bool, completion: ((String) -> Void)?) {
         SystemPictureInPicture.track(self)
-        systemPictureInPictureEntry = [completion]
+        systemPictureInPictureEntry = (automatic, [completion])
         runSystemPictureInPictureEntry(automatic: automatic, forCall: forCall, reconciled: false)
     }
 
     private func finishSystemPictureInPictureEntry(_ answer: String) {
-        let callbacks = systemPictureInPictureEntry ?? []
+        let callbacks = systemPictureInPictureEntry?.completions ?? []
         systemPictureInPictureEntry = nil
         #if AIRC_TESTING
         SystemPictureInPicture.requestResults[ObjectIdentifier(self)] = answer
