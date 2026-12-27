@@ -1300,5 +1300,11 @@
     "detail": "Start an agent in any Space and its tabs and sidebar rows stay there. Switching Spaces keeps each task with the tabs it belongs to. Approval badges take you back to the right Space when a task needs you.",
     "action": "none",
     "image": null
+  },
+  "Picture-in-picture": {
+    "title": "Picture-in-picture",
+    "detail": "Automatic picture-in-picture closes when you return to its tab. Windows you opened yourself stay open.",
+    "action": "none",
+    "image": null
   }
 }
