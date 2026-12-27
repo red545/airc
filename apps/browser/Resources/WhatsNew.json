@@ -2,6 +2,17 @@
   "schema": 1,
   "releases": [
     {
+      "version": "0.1.99",
+      "highlights": [
+        {
+          "title": "Picture-in-picture",
+          "lead": "Picture-in-picture",
+          "detail": "Automatic picture-in-picture closes when you return to its tab. Windows you opened yourself stay open.",
+          "icon": "pip"
+        }
+      ]
+    },
+    {
       "version": "0.1.98",
       "highlights": [
         {
