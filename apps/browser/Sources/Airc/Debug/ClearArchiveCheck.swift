@@ -7,11 +7,13 @@ extension SnapshotRunner {
     func clearArchiveCheck() {
         var count = 0
         var originalFolder: String?
+        let chosen = dir.appendingPathComponent("clear-backups", isDirectory: true)
         let model = { self.c.library?.model }
         run { [self] in
             originalFolder = app?.settings.values.backupFolder
-            app?.settings.values.backupFolder = dir.appendingPathComponent("clear-backups").path
             do {
+                try FileManager.default.createDirectory(at: chosen, withIntermediateDirectories: true)
+                app?.settings.values.backupFolder = chosen.path
                 let p = try c.store.createProfile(name: "Archive check", emoji: "🌱")
                 let s = try c.store.createSpace(name: "Archive elsewhere", profileID: p.id)
                 for sid in [c.currentSpaceID, s.id] {
@@ -65,7 +67,8 @@ extension SnapshotRunner {
             check(c.store.state.archive.isEmpty, "clear archive: confirmed removal empties all profiles, including search-hidden entries")
             do {
                 let url = model()?.lastArchiveBackup
-                check(url != nil && FileManager.default.fileExists(atPath: url!.path), "clear archive: recovery backup exists")
+                check(url?.deletingLastPathComponent().standardizedFileURL.path == chosen.standardizedFileURL.path,
+                      "clear archive: recovery backup uses the chosen folder")
                 if let url {
                     let recovered = try SpacesStore(path: nil)
                     try recovered.restore(fromBackup: Data(contentsOf: url))

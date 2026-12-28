@@ -21,7 +21,7 @@ import AppKit
 ///   - Capture Full Page, 1×, page zoom, a save that fails, splits, a note in a split and Peek (CaptureParityCheck.swift);
 ///   - Capture in Portrait Mode (PortraitCaptureCheck.swift).
 extension SnapshotRunner {
-    func captureScenario() {
+    func captureScenario(regionOnly: Bool = false) {
         var server: LocalPageServer?
         var base = ""
         var tabID = ""
@@ -171,6 +171,46 @@ extension SnapshotRunner {
             let action = c.commandActions().first { $0.title == "Capture…" }
             check(action?.hint == "⇧⌘2" && action?.keywords.contains("screenshot") == true, "capture: the Command Bar's Capture… action (⇧⌘2)")
             check(KeyReservation.of(KeyCombo("2", [.shift, .command])) == nil, "capture: ⇧⌘2 isn't a reserved key")
+        }
+
+        // A short, end-to-end pass for --script parityactions. Drive the overlay through
+        // window events, then decode both outputs instead of relying on the success toast.
+        if regionOnly {
+            for copy in [true, false] {
+                if copy {
+                    captureKey("cmd+shift+2", "@", 19, [.command, .shift])
+                    step { [self] done in waitUntil({ active()?.picturesReady == true }, timeout: 8, then: done) }
+                } else {
+                    start("Command Bar")
+                }
+                captureDrag()
+                run { [self] in
+                    check(overlay()?.selection?.size == CGSize(width: 200, height: 120),
+                          "parityactions: selected 200 × 120 pt on the page")
+                }
+                captureKey(copy ? "cmd+c" : "cmd+s", copy ? "c" : "s", copy ? 8 : 1, .command)
+                step { [self] done in
+                    waitUntil({
+                        active() == nil && !self.c.root.subviews.contains { $0 is CaptureOverlayView } && (copy || !files().isEmpty)
+                    }, timeout: 4) {
+                        let names = files()
+                        let png = copy ? board.data(forType: .png) : names.first.flatMap { try? Data(contentsOf: scratch.appendingPathComponent($0)) }
+                        let d = decode(png)
+                        let valid = copy ? names.isEmpty : names.count == 1 && names[0].hasSuffix(".png")
+                        let pixels = d.map { $0.w == Int(200 * scale()) && $0.h == Int(120 * scale()) && quarters($0).0 } == true
+                        self.check(valid && active() == nil && pixels
+                                   && points(png) == CGSize(width: 200, height: 120),
+                                   "parityactions: \(copy ? "Copy" : "Save") produces the selected four-colour PNG at \(scale())×")
+                        done()
+                    }
+                }
+            }
+            run { [self] in
+                check(used == [.copy, .save], "parityactions: Copy and Save each complete once")
+                board.releaseGlobally()
+                server?.stop()
+            }
+            return
         }
 
         // 1. ⇧⌘2 (a posted key through the key monitor): the overlay over the card only.

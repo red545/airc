@@ -170,7 +170,7 @@ Requirement IDs (`SB-…`, `SP-…`) are for tracking and tests. "Arc ref" point
 - **SB-50** Left: Library button (⇧⌘L). Middle: one icon per Space, emoji or a dot, the current one full-strength and the others dimmed. Right: "+".
 - **SB-51** Many Spaces squeeze instead of scroll: cells shrink from 34 pt, the current one keeps at least 22 pt, others turn into dots.
 - **SB-52** Drag footer icons to reorder Spaces. Right-click for the Space menu.
-- **SB-53** **Built:** the "+" menu offers New Space, New Folder, New Note (NT-1), New Tab and horizontal/vertical Split View, in Arc's order. Extra Boost/file entries are Next (§6).
+- **SB-53** The default sidebar “+” menu offers New Boost…, New Space…, New Folder…, New Live Folder…, New Note (NT-1), New Easel, New Tab, New Split View, New Bottom Split and Add Files… (SB-64). Connect Claude… appears until an AI app connects.
 - **SB-54** Download progress and a media tray (a player for tabs playing in the background) sit above the footer. **Built**, including background playback controls; provider-specific PiP qualification remains separate (SB-55).
 - **SB-55 Picture-in-picture for videos and calls (v1, owner's favourite feature, 2026-11-05).** When you leave a tab, by switching tab or Space or opening another window, and that tab is playing a video or is in a call (Google Meet first, then Zoom, Teams and Slack huddles in the browser), it pops out automatically into a floating picture-in-picture window, as in Arc:
   - **Calls** use the site's own Document Picture-in-Picture where it exists (Meet's tile grid with mute, camera and leave controls), not just the active speaker's video. Otherwise you get the camera tiles plus Airc's own mute and leave buttons.
@@ -525,7 +525,7 @@ Original task numbers retained for traceability (not requirement IDs):
 | 1.7 Arc flows | Implemented with gaps tracked below and in the parity review |
 | 2.1 store; 2.2 profiles; 2.3 tabs; 2.4 Chrome UI; 2.5 sidebar; 2.6 drag; 2.7 switching | Built; Chrome UI coverage, timing and bulk-selection integration need qualification |
 | 2.8 profile creation; 2.9 hide/reveal/fullscreen | Built; sign-in completion, reveal dwell and geometry gaps below |
-| 2.10 Command Bar; 2.11 Archive/Library; 2.12 themes; 2.13 menus/keys | Built; first-frame budgets, Clear Archive and exact motion remain |
+| 2.10 Command Bar; 2.11 Archive/Library; 2.12 themes; 2.13 menus/keys | Built; first-frame budgets and exact motion remain |
 | 3.1 first-run; 3.2 sidebar import; 3.3 login import; 3.4 onboarding; 3.5 default browser | Built in native Swift; device-bound sessions and later-profile flow remain acceptance work |
 | 4.1 signing; 4.2 updates; 4.3 rebase agent; 4.4 smoke suite | Tooling built; distribution qualification and multi-release replay remain separate gates |
 | Phase 5 release | Promote only with release evidence and daily-use acceptance, not the obsolete week estimate |
@@ -535,21 +535,21 @@ Original task numbers retained for traceability (not requirement IDs):
 Use the [ranked Next up list](qa/arc-parity.md#next-up) as the coordination ledger. Its 2026-11-07 snapshot orders the following work; concurrent implementations must be checked before reopening a task:
 
 1. **CB-1 / SP-10:** meet first-frame Command Bar and new-Space budgets, including tails.
-2. ~~**PK-1 / AT-1:** finish and verify Public Suffix List site identity and rule precedence for page/Peek links.~~ Done (peekrules: `--script peekrules`, real clicks on both engines).
+2. ~~**PK-1 / AT-1** Peek site identity and link rules.~~ Done (`fc54a76b`). `--script peekrules` checks registrable domains, meeting links and rule precedence on both engines.
 3. ~~**SB-61:** recheck key-window, pointer and hidden state after reveal dwell.~~ Done (81ef100).
 4. ~~**SB-36:** finish and verify the concurrent bulk-selection UI across windows and saved items.~~ Done (4abcd61..06fc76c).
 5. **SP-12 / ON-3:** complete ordinary new-profile sign-in feedback and suggested Favorites.
 6. ~~**SB-33:** separate folder open/close motion curves.~~ Done (e18710a).
 7. **DEV-1:** preserve console call-site attribution and remove disabled instrumentation; coordinate current work.
 8. ~~**SP-21 / proposed SP-25:** reconcile the create detent with the measured distance and add left-end Library swipe.~~ Done (0df83bb).
-9. **CB-5:** region and full-page Capture with copy/save/share are built (`--script capture`, `notescapture` with its relaunch); portrait Capture (P08b) is not.
+9. ~~**CB-5** Region, full-page and portrait Capture.~~ Done (3f9a2f94, 0d44a2cc, 841a6e20). See `--script capture` and `parityactions`.
    **NT-1:** Notes are built (`--script notes` and `notes-read`, model-level on a locked screen); the visible checks and the marketing shot (`--parts notes`) remain.
-10. **Proposed LIB-2:** confirmed Clear Archive.
+10. ~~**LIB-2** Confirm Clear Archive.~~ Done (21a3b289). Choose an age, save a recovery backup and offer Undo.
 11. ~~**WIN-4:** hide at the specified resize minimum or explicitly approve the current hysteresis.~~ Done (4ab943b): hides at the minimum.
-12. **Proposed SB-63:** plus-menu Boost and file entries.
-13. **SP-31:** wire and verify Open Link in Space context-menu routing.
+12. ~~**SB-63** Boost and file entries in the sidebar + menu.~~ Done (a5dca11f, 216db2ec). New Boost… opens the editor and Add Files… opens files as tabs.
+13. ~~**SP-31** Open Link in Space.~~ Done (`9b2cf852`, `d06acee6`, `2c8ef48c`). `--script paritylinkspaces` selects a Space in each engine’s native link menu.
 14. **Proposed BST-2:** local Boost sharing/import with executable-code review.
-15. **SET-3:** honour the selected backup folder on the archive-triggered path.
+15. ~~**SET-3** Use the chosen backup folder on auto-archive.~~ Done (`209a624a`, `17597c91`). `--script archive` and `--script paritybackupfolder` check the chosen folder and fallback.
 
 **Additional qualification / decisions:** WIN-3 needs a real fullscreen visual check at rest and with the native titlebar revealed, including a notched display. An unhidden button in an offscreen titlebar is not evidence of an always-visible traffic light; if lights remain visible at rest, fix that implementation/test coverage rather than weakening WIN-3. Research does not establish Arc’s exact revealed-titlebar/notch behavior. IM-3 has dedicated synthetic coverage (`--script arcimport2`); WAL-only history requires quitting Arc and reimporting, and extension-localized names can fall back to IDs. Complete permission/passkey, call-provider, protected-service and real-model AI qualification, performance/memory acceptance, and release/rebase gates without treating source presence as a pass.
 

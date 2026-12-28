@@ -34,6 +34,10 @@ esac
 for kv in ${NF_ENV:-}; do FGENV="$FGENV --env $kv"; done
 # fixturehosts: the suite's launch arguments (scripts/build-app.sh), on both engines.
 [[ $script == fixturehosts ]] && ARGS="$ARGS --host-resolver-rules=MAP\ *.airc-fixture.co.uk\ 127.0.0.1 --disable-features=HttpsUpgrades"
+# Boost fixtures serve a synthetic site from the run's loopback server. WebKit simulates the response.
+if [[ $engine == chromium && ( $script == boostsplus || $script == parityarchboost ) ]]; then
+  ARGS="$ARGS --host-resolver-rules=MAP\ example.com\ 127.0.0.1 --disable-features=HttpsUpgrades"
+fi
 # NF_ARGS="…" adds app arguments (micprompt: --use-fake-device-for-media-stream).
 ARGS="$ARGS ${NF_ARGS:-}"
 # As fpbridge and ganalytics ran them: Chromium gets --deny-permission-prompts for the media/network checks.

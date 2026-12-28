@@ -3,7 +3,7 @@
 # (scripts/tests/oauthapps/run-checks.sh in the test build's work folder, one UI-lock hold per launch, exit 75 = retry):
 #   warm real (UI driver, dedicated session) 52/0, warm posted 51/0, cold = Airc not running, the fake app's sign-in
 #   link launches it: posted 12/0, real 12/0; both engines. Its regressions as its regress.sh ran them (run-script.sh,
-#   open -g, ephemeral): routing C 14 / W 9 with *.co.uk mapped, parityfedcm W 4 (C runs in agents-smoke, FG),
+#   open -g, ephemeral): routing C 14 / W 12 with *.co.uk mapped, parityfedcm W 4 (C runs in agents-smoke, FG),
 #   prompts C 38 (WebKit: SKIP by design). littlearc and ganalytics run in newfeat-smoke.sh.
 # Each run needs >= the agent's PASS count, 0 FAIL, 0 FAIL-ENV, and no zero-assertion run. A red in oauthapps is this
 # release's change: NOT a simple flake, ask the lead.
@@ -68,7 +68,7 @@ for e in chromium webkit; do
   oa $e cold real 12
 done
 reg chromium routing 14 "--host-resolver-rules=MAP *.co.uk 127.0.0.1" --disable-features=HttpsUpgrades
-reg webkit routing 9 "--host-resolver-rules=MAP *.co.uk 127.0.0.1" --disable-features=HttpsUpgrades
+reg webkit routing 12 "--host-resolver-rules=MAP *.co.uk 127.0.0.1" --disable-features=HttpsUpgrades
 reg webkit parityfedcm 4
 reg chromium prompts 38 --use-fake-device-for-media-stream
 # The fake desktop app is ours (build/oauthapps in the work folder); run-checks.sh registers it with Launch Services for

@@ -336,6 +336,7 @@ final class SnapshotRunner {
         case "gesturefeel": gestureFeelScenario()   // Q03/W08: interrupted swipes, slides, ⌘S and reveal; threshold haptics (GestureFeelCheck.swift)
         case "hoverscroll": hoverScrollScenario()   // one hovered row while the list scrolls under a resting pointer (HoverScrollCheck.swift)
         case "capture": captureScenario()
+        case "parityactions": parityActionsScenario()   // CB-5, SB-63, LIB-2 (CaptureCheck.swift) (ParityArchBoostCheck.swift)
         case "notescapture": notesCaptureScenario()
         case "notescapture-read": notesCaptureReadScenario()
         case "notes": notesScenario()

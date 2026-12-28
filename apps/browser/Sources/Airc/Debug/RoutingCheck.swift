@@ -13,11 +13,13 @@ extension SnapshotRunner {
         var port: UInt16 = 0
         var home = "", destination = "", source = ""
         var originalRules: [LinkRule] = []
+        var originalPeek = true
         var originalRouter: ((EngineLinkRequest) -> Bool)?
         let page = { self.c.engineTab(for: source) }
         func url(_ host: String, _ path: String) -> URL { URL(string: "http://\(host):\(port)/\(path)")! }
         step { [self] done in
             originalRules = c.app?.settings.values.linkRules ?? []
+            originalPeek = c.app?.settings.values.peekEnabled ?? true
             originalRouter = app?.engine.linkRouter
             app?.engine.linkRouter = { request in
                 let peek = self.c.wantsPeek(request)
@@ -153,27 +155,51 @@ extension SnapshotRunner {
         }
         loadSource()
         run { [self] in
+            // An explicit Space choice wins even when a rule would route this link back home.
+            c.app?.settings.values.linkRules = [LinkRule(pattern: "b.co.uk", spaceID: home)]
+            let target = url("b.co.uk", "menu").absoluteString
             #if canImport(AircCore)
             if let p = page() as? ChromiumTab {
-                let target = url("b.co.uk", "menu").absoluteString
                 let entries = p.tab(p.core, spacesForContextMenuLink: target)
                 check(entries.compactMap { $0["id"] as? String } == c.windowSpaces.map(\.id), "routing: adapter supplies this window's ordered Spaces")
                 check(entries.contains { ($0["title"] as? String) == "🧭 Routing destination" }, "routing: Space emoji accompanies its title")
                 p.tab(p.core, openContextMenuLink: target, inSpace: destination)
                 note("routing: context menu driven through ChromiumTab's native delegate entry points, not posted right-clicks")
-            } else { skip("routing: WebKit has no context-menu customization path; see routing engine ask") }
-            #else
-            skip("routing: WebKit has no context-menu customization path; see routing engine ask")
-            #endif
-        }
-        wait(0.6)
-        run { [self] in
-            #if canImport(AircCore)
-            if page() is ChromiumTab {
-                check(c.currentSpaceID == destination && c.store.todayTabs(ofSpace: destination).contains { $0.url == url("b.co.uk", "menu").absoluteString && $0.itemID == nil }, "routing: menu opens Today tab in chosen Space")
+                return
             }
             #endif
+            guard let p = page() as? WebKitTab, let view = p.webView as? PageMenuWebView else {
+                return check(false, "routing: a WebKit page for the link menu")
+            }
+            let menu = NSMenu()
+            let anchor = menu.addItem(withTitle: "Copy Link", action: nil, keyEquivalent: "")
+            anchor.identifier = NSUserInterfaceItemIdentifier("WKMenuItemIdentifierCopyLink")
+            view.noteContextLink(target)
+            view.insertLinkSpaces(in: menu, tab: p)
+            guard let spaces = menu.items.first(where: { $0.identifier == PageMenuWebView.linkSpacesItem })?.submenu,
+                  let index = spaces.items.firstIndex(where: { $0.representedObject as? String == destination }) else {
+                return check(false, "routing: WebKit's link submenu contains the destination")
+            }
+            check(spaces.items.compactMap { $0.representedObject as? String } == c.windowSpaces.map(\.id),
+                  "routing: WebKit supplies this window's ordered Spaces")
+            check(spaces.items[index].title == "🧭 Routing destination", "routing: Space emoji accompanies its title")
+            spaces.performActionForItem(at: index)
+        }
+        step { [self] done in
+            let target = url("b.co.uk", "menu").absoluteString
+            let opened = { self.c.currentSpaceID == destination && self.c.store.todayTabs(ofSpace: destination).contains {
+                $0.id == self.c.shownTabID && $0.url == target
+            } }
+            waitUntil(opened, timeout: 5) {
+                self.check(opened() && self.c.peek == nil
+                    && !self.c.store.todayTabs(ofSpace: home).contains { $0.url == target },
+                    "routing: the menu opens a Today tab in the chosen Space despite a conflicting rule")
+                done()
+            }
+        }
+        run { [self] in
             c.app?.settings.values.linkRules = originalRules
+            c.app?.settings.values.peekEnabled = originalPeek
             app?.engine.linkRouter = originalRouter
             if let profile = c.profiles.engineProfile(for: c.store.selectedSpace.profileID) as? WebKitProfile {
                 WebKitProfile.resetTestProxy(profile.dataStore)

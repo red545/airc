@@ -42,7 +42,10 @@ extension SnapshotRunner {
         run { [self] in
             guard let settings = app?.settings else { return expect(false, "fixture: the app's settings") }
             original = settings.values.backupFolder
-            try? fm.removeItem(at: chosen)
+            do {
+                if fm.fileExists(atPath: chosen.path) { try fm.removeItem(at: chosen) }
+                try fm.createDirectory(at: chosen, withIntermediateDirectories: true)
+            } catch { return expect(false, "fixture: chosen backup folder: \(error)") }
             settings.values.backupFolder = chosen.path
             do {
                 for i in 0..<3 {
@@ -57,10 +60,14 @@ extension SnapshotRunner {
             c.store.now = { later }
             c.runAutoArchive()
             let archived = ids.filter { id in c.store.state.archive.values.contains { $0.tab.id == id && $0.reason == .auto } }
-            expect(archived.count == ids.count, "1. auto-archive archived the due tabs (\(archived.count)/\(ids.count))")
+            expect(archived.count == 3, "1. auto-archive archived the due tabs (\(archived.count)/3)")
             let name = day(later)
-            expect(fm.fileExists(atPath: chosen.appendingPathComponent(name).path),
-                   "1. the archive-triggered backup \(name) is in the chosen folder")
+            do {
+                let data = try Data(contentsOf: chosen.appendingPathComponent(name))
+                let backup = try SpacesStore.readBackup(data)
+                let saved = Set(backup.state.archive.values.filter { $0.reason == .auto }.map { $0.tab.id })
+                expect(Set(ids).isSubset(of: saved), "1. the chosen folder's \(name) contains all three newly archived tabs")
+            } catch { expect(false, "1. read the archive-triggered backup in the chosen folder: \(error)") }
             let defaultAfter = Set((try? fm.contentsOfDirectory(atPath: AppPaths.backups.path)) ?? [])
             expect(!defaultAfter.contains(name) && defaultAfter.subtracting(defaultBefore).isEmpty,
                    "1. nothing new in the default folder (\(defaultAfter.subtracting(defaultBefore).sorted()))")

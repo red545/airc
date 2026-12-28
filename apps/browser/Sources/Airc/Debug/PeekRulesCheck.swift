@@ -13,6 +13,7 @@ import WebKit
 ///     place; one to peek-b.co.uk opens Peek, the pinned page stays;
 ///   - inside that Peek, a link a rule ("peek-c.co.uk" → a second Space) matches goes to the rule's Space, Peek closes;
 ///   - a pinned link to peek-c.co.uk itself goes straight to the rule's Space, no Peek;
+///   - a loopback meeting link opens a Today tab unless ⇧-clicked or routed by a rule;
 ///   - a pinned tab on alice-peek.duckdns.org: www.alice-peek… stays in place, bob-peek… opens Peek (each tenant of a
 ///     private suffix is its own site, as github.io);
 ///   - a Today tab: a plain cross-site click navigates in place (Peek is for pinned tabs and Favorites); ⇧-click opens
@@ -27,12 +28,15 @@ extension SnapshotRunner {
         var home = "", dest = "", tab = ""
         var originalRules: [LinkRule] = []
         var originalPeek = true
+        let meetingHost = PeekRulesServer.meetingHost
+        let originalMeetingHost = PreviewService.fixtureHosts[meetingHost]
         func url(_ host: String, _ path: String) -> String { "http://\(host):\(port)\(path)" }
         func mainPage() -> EngineTab? { c.engineTab(for: tab) }
         func restore() {
             c.closePeek()
             app?.settings.values.linkRules = originalRules
             app?.settings.values.peekEnabled = originalPeek
+            PreviewService.fixtureHosts[meetingHost] = originalMeetingHost
             if let profile = c.profiles.engineProfile(for: c.store.selectedSpace.profileID) as? WebKitProfile {
                 WebKitProfile.resetTestProxy(profile.dataStore)
             }
@@ -168,10 +172,13 @@ extension SnapshotRunner {
         }
         let peekPage: () -> EngineTab? = { self.c.peek?.page }
 
-        // 1. Same registrable domain under co.uk: in place.
+        // 1. Same registrable domain under co.uk: in place even with a matching rule.
+        run { [self] in app?.settings.values.linkRules = [LinkRule(pattern: "news.peek-a.co.uk", spaceID: dest)] }
         load("peek-a.co.uk", pinned: true)
-        click("pinned peek-a.co.uk → news.peek-a.co.uk (same site) navigates in place", "same",
-              expect: { mainPage()?.url?.host == "news.peek-a.co.uk" && mainPage()?.isLoading == false && self.c.peek == nil }, detail: state)
+        click("a matching rule leaves a same-site pinned link in place", "same",
+              expect: { mainPage()?.url?.host == "news.peek-a.co.uk" && mainPage()?.isLoading == false
+                        && self.c.currentSpaceID == home && self.c.peek == nil }, detail: state)
+        run { [self] in app?.settings.values.linkRules = [] }
         // 2. Another site: Peek over the page, the pinned page stays.
         load("peek-a.co.uk", pinned: true)
         click("pinned peek-a.co.uk → peek-b.co.uk (another site) opens Peek", "cross",
@@ -206,7 +213,27 @@ extension SnapshotRunner {
         click("pinned alice.… → bob.… (another tenant of the suffix) opens Peek", "neighbour",
               expect: { self.c.peek?.page.url?.host == "bob-peek.duckdns.org" && mainPage()?.url?.host == "alice-peek.duckdns.org" },
               detail: state)
-        // 7. A Today tab: a plain cross-site click is an ordinary click; ⇧-click is Peek.
+        // 7. Only the classifier sees a meeting service. Both engines load a plain fixture page on loopback.
+        run { PreviewService.fixtureHosts[meetingHost] = "meet.google.com" }
+        load("peek-a.co.uk", pinned: true)
+        click("a meeting opens a foreground Today tab and keeps the pinned page", "meeting",
+              expect: { self.c.peek == nil && mainPage()?.url?.host == "peek-a.co.uk" && self.c.currentSpaceID == home
+                  && self.c.store.todayTabs(ofSpace: home).contains {
+                      $0.id == self.c.shownTabID && $0.url == url(meetingHost, "/call")
+                  } }, detail: state)
+        load("peek-a.co.uk", pinned: true)
+        click("⇧-click explicitly Peeks a meeting", "meeting", mods: "shift",
+              expect: { self.c.peek?.page.url?.host == meetingHost && self.c.currentSpaceID == home }, detail: state)
+        run { [self] in
+            app?.settings.values.linkRules = [LinkRule(pattern: meetingHost, spaceID: "gone-space"),
+                                              LinkRule(pattern: meetingHost, spaceID: dest)]
+        }
+        load("peek-a.co.uk", pinned: true)
+        click("the first surviving rule routes a meeting to its Space", "meeting",
+              expect: { self.c.currentSpaceID == dest && self.c.peek == nil
+                  && self.c.store.todayTabs(ofSpace: dest).contains { $0.url == url(meetingHost, "/call") } }, detail: state)
+        run { [self] in app?.settings.values.linkRules = [] }
+        // 8. A Today tab: a plain cross-site click is an ordinary click; ⇧-click is Peek.
         load("peek-a.co.uk", pinned: false)
         click("Today tab peek-a.co.uk → peek-b.co.uk navigates in place (Peek is for pinned tabs)", "cross",
               expect: { mainPage()?.url?.host == "peek-b.co.uk" && self.c.peek == nil }, detail: state)
@@ -219,6 +246,7 @@ extension SnapshotRunner {
 
 /// Loopback HTTP fixture and CONNECT endpoint (WebKit's per-profile proxy). Serves every host itself; never forwards.
 private final class PeekRulesServer {
+    static let meetingHost = "meet.peek-b.co.uk"
     private let listener: NWListener
     private let queue = DispatchQueue(label: "airc.peekrules.fixture")
     init() throws {
@@ -252,7 +280,8 @@ private final class PeekRulesServer {
             return "<title>peek source</title>" + style
                 + link("same", "news.peek-a.co.uk", "/same") + link("cross", "peek-b.co.uk", "/cross")
                 + link("rule", "peek-c.co.uk", "/ruled") + link("tenant", "www.alice-peek.duckdns.org", "/tenant")
-                + link("neighbour", "bob-peek.duckdns.org", "/neighbour") + script
+                + link("neighbour", "bob-peek.duckdns.org", "/neighbour")
+                + link("meeting", meetingHost, "/call") + script
         case "/cross":
             return "<title>peek target</title>" + style + link("rule", "peek-c.co.uk", "/ruled") + script
         default:

@@ -115,6 +115,14 @@ final class PeekRulesTests: XCTestCase {
                                               rules: uk, existingSpaces: spaces, suffixes: psl), .engine)
     }
 
+    func testRulesInsidePeekRespectPrivateSuffixBoundaries() {
+        let tenant = URL(string: "https://docs.foo.github.io/start")!
+        let neighbour = URL(string: "https://bar.github.io/start")!
+        let link = "https://foo.github.io/next"
+        XCTAssertEqual(target(link, from: tenant, peek: false, fromPeek: true), .engine)
+        XCTAssertEqual(target(link, from: neighbour, peek: false, fromPeek: true), .space("code"))
+    }
+
     func testMeetingLinksSkipPeek() {
         // A pinned tab's call link opens in a new tab, as in Arc; ⇧-click still Peeks; a rule still wins.
         XCTAssertEqual(target("https://meet.google.com/abc-defg-hij", peek: true), .newTab)

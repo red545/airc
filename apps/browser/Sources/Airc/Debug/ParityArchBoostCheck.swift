@@ -6,7 +6,7 @@ import AircKit
 /// `--script parityarchboost` (both engines; real driver clicks and keys with AIRC_REAL_KEYS=1 in a dedicated session,
 /// posted clicks otherwise, and the log says which):
 ///   - LIB-2: five archived tabs (two 40 days old, one 10 days, two today). Library › Archived Tabs › Clear Archive…,
-///     Arc's question; the pop-up is opened with a click and set to "Older than 7 days" with ↓ Return; Clear Archive
+///     Arc's question; a click selects "Older than 7 days"; Clear Archive
 ///     removes the three old ones only; the toast's Undo puts back exactly those three; ⌘Z can't.
 ///   - BST-2: a Boost with CSS and JavaScript is exported to a `.airc-boost` file through the share sheet, removed, and
 ///     the file opened (the Finder double-click path) while a second Airc profile's Space is shown. The review sheet
@@ -50,14 +50,18 @@ extension SnapshotRunner {
 
     // MARK: - Clear Archive
 
-    private func archBoostArchive(_ ok: @escaping (Bool, String) -> Void) {
+    func archBoostArchive(_ ok: @escaping (Bool, String) -> Void) {
         let model = { self.c.library?.model }
         var old: Set<String> = [], recent: Set<String> = []
         var before: [String: ArchiveEntry] = [:]
         var originalFolder: String?
         run { [self] in
             originalFolder = app?.settings.values.backupFolder
-            app?.settings.values.backupFolder = dir.appendingPathComponent("archboost-backups").path
+            // Keep the backup under the test profile so the confirmation shows a short path in the scratch home.
+            let folder = AppPaths.dataDirectory.appendingPathComponent("Archive Backups", isDirectory: true)
+            do { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+            catch { ok(false, "create the scratch backup folder: \(error)") }
+            app?.settings.values.backupFolder = folder.path
             let sid = c.currentSpaceID, real = c.store.now
             func archive(_ title: String, daysAgo: Double) -> String {
                 c.store.now = { Date().addingTimeInterval(-daysAgo * 86400) }
@@ -79,7 +83,9 @@ extension SnapshotRunner {
         abClick({ self.c.library.flatMap { TestAnchors.view("library.clearArchive", in: $0) } }, "Clear Archive… in the Archive")
         step { [self] done in waitUntil({ model()?.archiveConfirmation != nil }, timeout: 3, then: done) }
         run { [self] in
-            if model()?.archiveConfirmation == nil {
+            if realPointerInput {
+                ok(model()?.archiveConfirmation != nil, "the real Clear Archive click opened the confirmation")
+            } else if model()?.archiveConfirmation == nil {
                 note("parityarchboost: the click didn't open the question; the button's own action opens it")
                 model()?.requestClearArchive()
             }

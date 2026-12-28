@@ -2203,6 +2203,58 @@
    ]
   },
   {
+   "id": "peekrules-real",
+   "kind": "agents",
+   "script": "peekrules",
+   "mode": "real",
+   "engines": {
+    "chromium": 27,
+    "webkit": 27
+   },
+   "limit": 300,
+   "seconds": {
+    "chromium": 24,
+    "webkit": 18
+   },
+   "paths": [
+    "S/Browser/Peek.swift",
+    "S/App/AppDelegate.swift",
+    "K/LinkRules.swift",
+    "K/PublicSuffixList.swift",
+    "packages/AircKit/Resources/public_suffix_list.dat",
+    "K/Boosts.swift",
+    "K/Calendar/MeetingCalendar.swift"
+   ],
+   "app_args": [
+    "--host-resolver-rules=MAP *.co.uk 127.0.0.1, MAP *.duckdns.org 127.0.0.1",
+    "--disable-features=HttpsUpgrades"
+   ],
+   "note": "PK-1, AT-1. Real clicks on loopback pages cover public and private suffixes, meeting links, Shift and rules from the page and inside Peek."
+  },
+  {
+   "id": "paritylinkspaces-real",
+   "kind": "agents",
+   "script": "paritylinkspaces",
+   "mode": "real",
+   "engines": {
+    "chromium": 12,
+    "webkit": 13
+   },
+   "limit": 300,
+   "seconds": {
+    "chromium": 19,
+    "webkit": 16
+   },
+   "paths": [
+    "S/App/AppDelegate.swift",
+    "S/Browser/PageContextMenu.swift",
+    "S/Engine/ChromiumEngine.swift",
+    "S/Engine/WebKitPageContextMenu.swift",
+    "K/LinkSpaceMenu.swift"
+   ],
+   "note": "SP-31. Real Control-click and keyboard selection in both native menus, including a Space in a different profile."
+  },
+  {
    "id": "littlearc-tfg",
    "kind": "nf",
    "script": "littlearc",
@@ -2846,7 +2898,8 @@
    "scripts": [
     "oauthapps",
     "oauthapps-cold",
-    "oauthapps-google"
+    "oauthapps-google",
+    "routing"
    ]
   },
   {
@@ -3094,6 +3147,76 @@
     "S/Agent/AgentMainView.swift"
    ],
    "note": "agentparkclick: spaces asserts s1's parked-page clicks (strict by default) and no stale-look refusal; askswitch (7) the asked Space."
+  },
+  {
+   "id": "parityactions-bg",
+   "kind": "nf",
+   "script": "parityactions",
+   "mode": "bg",
+   "engines": {
+    "chromium": 29,
+    "webkit": 29
+   },
+   "limit": 300,
+   "seconds": {
+    "chromium": 16,
+    "webkit": 13
+   },
+   "paths": [
+    "S/App/Commands.swift",
+    "S/CommandBar/CommandBar.swift",
+    "S/Browser/Capture.swift",
+    "S/Browser/WindowActions.swift",
+    "S/Library/LibraryPanel.swift",
+    "S/Import/SidebarFileImport.swift",
+    "S/Boosts/BoostSharing.swift"
+   ],
+   "note": "Posted region selection, Copy and Save, both sidebar + actions and Clear Archive with Undo."
+  },
+  {
+   "id": "parityactions-real",
+   "kind": "nf",
+   "script": "parityactions",
+   "mode": "real",
+   "engines": {
+    "chromium": 35,
+    "webkit": 35
+   },
+   "limit": 300,
+   "seconds": {
+    "chromium": 20,
+    "webkit": 20
+   },
+   "paths": [
+    "S/App/Commands.swift",
+    "S/CommandBar/CommandBar.swift",
+    "S/Browser/Capture.swift",
+    "S/Browser/WindowActions.swift",
+    "S/Library/LibraryPanel.swift",
+    "S/Import/SidebarFileImport.swift",
+    "S/Boosts/BoostSharing.swift"
+   ],
+   "note": "Driver keys and drags for Capture, driver clicks on + and Clear Archive, and native menu actions."
+  },
+  {
+   "id": "parityarchboost-real",
+   "kind": "nf",
+   "script": "parityarchboost",
+   "mode": "real",
+   "engines": {
+    "chromium": 34,
+    "webkit": 34
+   },
+   "limit": 300,
+   "seconds": {
+    "chromium": 18,
+    "webkit": 17
+   },
+   "paths": [
+    "K/ArchiveScope.swift",
+    "S/Boosts/BoostSharing.swift"
+   ],
+   "note": "Clear Archive by age with Undo, then review and install a synthetic Boost from a file."
   },
   {
    "id": "capture-bg",
