@@ -44,7 +44,10 @@ extension SnapshotRunner {
         if part == "video-blocking" { mkBlockingShots(video: true); return }
         if part == "blocking" { mkBlockingShots(); return }
         mkPrepare(d)
-        if part == "onboarding" {
+        if part == "mediaone" {
+            // The local reading page and three videos need no site visits or seeded accounts.
+            mediaOneScenario(marketing: true)
+        } else if part == "onboarding" {
             mkOnboardingShots()
         } else if part == "arcimport2" {
             arcImport2Scenario(marketing: true)

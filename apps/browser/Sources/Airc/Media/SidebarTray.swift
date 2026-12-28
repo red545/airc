@@ -5,10 +5,8 @@ import AppKit
 import Combine
 import SwiftUI
 
-/// SB-54: above the footer, the players of tabs playing in the background (any Space) and the downloads, as in Arc
-/// (Arc ref §2.9): 40 pt rows, 6 pt apart, at most three players (more condense into the last row's menu, one on a
-/// short window), at most two downloads (more condense into one summary row). It grows and shrinks on the row spring,
-/// rising out of the footer; with nothing to show it takes no space.
+/// SB-54: one relevant background player above the footer, followed by downloads.
+/// It grows and shrinks on the row spring; with nothing to show it takes no space.
 final class SidebarTrayView: NSView {
     static let rowHeight: CGFloat = 40
     static let gap: CGFloat = 6
@@ -62,9 +60,11 @@ final class SidebarTrayView: NSView {
     /// The players or downloads changed: the rows, and the height on the spring.
     func contentChanged() {
         guard let library else { return }
-        let compact = (superview?.bounds.height ?? 900) < 620
-        let plan = TrayPlan(players: library.media?.players ?? [], downloads: library.downloads?.sidebarItems ?? [],
-                            maxPlayers: compact ? 1 : 3)
+        var maxPlayers = 1
+        #if AIRC_TESTING
+        if MediaOneBaseline.enabled { maxPlayers = (superview?.bounds.height ?? 900) < 620 ? 1 : 3 }
+        #endif
+        let plan = TrayPlan(players: library.media?.players ?? [], downloads: library.downloads?.sidebarItems ?? [], maxPlayers: maxPlayers)
         let casts = CastCenter.shared.sessions.filter { session in
             (controller?.promptShownPage as? CastEngineTab)?.castProfileKey == session.profile
         }
@@ -104,7 +104,6 @@ final class SidebarTrayView: NSView {
 /// What the tray shows, row by row (its height follows from it).
 struct TrayPlan: Equatable {
     var players: [MediaCenter.Player] = []
-    /// Players beyond the last row (they're in its menu).
     var morePlayers: [MediaCenter.Player] = []
     var downloads: [DownloadCenter.Item] = []
     /// Three or more downloads: one row for all of them.
@@ -112,13 +111,9 @@ struct TrayPlan: Equatable {
 
     init() {}
 
-    init(players all: [MediaCenter.Player], downloads d: [DownloadCenter.Item], maxPlayers: Int) {
-        if all.count > maxPlayers {
-            players = Array(all.prefix(maxPlayers))
-            morePlayers = Array(all.dropFirst(maxPlayers))
-        } else {
-            players = all
-        }
+    init(players all: [MediaCenter.Player], downloads d: [DownloadCenter.Item], maxPlayers: Int = 1) {
+        players = Array(all.prefix(maxPlayers))
+        morePlayers = Array(all.dropFirst(maxPlayers))
         if d.count > 2 { summary = d } else { downloads = d }
     }
 
@@ -157,11 +152,7 @@ struct TrayContent: View {
                     .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
                     .accessibilityLabel("Casting to \(session.name)")
             }
-            ForEach(Array(model.plan.players.enumerated()), id: \.element.id) { i, p in
-                let more = i == model.plan.players.count - 1 ? model.plan.morePlayers : []
-                MediaPlayerRow(player: p, more: more, library: model.library, controller: model.controller)
-                    .transition(.opacity.combined(with: .offset(y: 8)))
-            }
+            playerRows
             ForEach(model.plan.downloads) { d in
                 SidebarDownloadRow(item: d, library: model.library)
                     .transition(.opacity.combined(with: .offset(y: 8)))
@@ -179,6 +170,30 @@ struct TrayContent: View {
         .testAnchorRoot()
         .aircTheme(theme)
     }
+
+    @ViewBuilder private var playerRows: some View {
+        #if AIRC_TESTING
+        if MediaOneBaseline.enabled {
+            ForEach(Array(model.plan.players.enumerated()), id: \.element.id) { i, p in
+                let more = i == model.plan.players.count - 1 ? model.plan.morePlayers : []
+                MediaPlayerRow(player: p, more: more, library: model.library, controller: model.controller)
+                    .transition(.opacity.combined(with: .offset(y: 8)))
+            }
+        } else { singlePlayer }
+        #else
+        singlePlayer
+        #endif
+    }
+
+    @ViewBuilder private var singlePlayer: some View {
+        // Keep one view identity when the target changes: an outgoing row must not
+        // stack above its replacement during the insertion/removal animation.
+        if let p = model.plan.players.first {
+            MediaPlayerRow(player: p, more: [], library: model.library, controller: model.controller)
+                .transition(.opacity.combined(with: .offset(y: 8)))
+        }
+    }
+
 }
 
 // MARK: - Rows
@@ -283,7 +298,6 @@ struct TrayArtwork: View {
 /// A tab playing in the background, or a call: artwork, title and artist, and its controls. A click goes to its tab.
 struct MediaPlayerRow: View {
     let player: MediaCenter.Player
-    /// Players beyond this row (a menu of them on the "+N" chip).
     let more: [MediaCenter.Player]
     weak var library: MediaLibrary?
     weak var controller: WindowController?
@@ -301,6 +315,7 @@ struct MediaPlayerRow: View {
                     .frame(width: 26, height: 26)
             } else {
                 TrayArtwork(artwork: s.artwork, pageURL: player.pageURL, capture: player.isCall ? s.capture : nil)
+                    .id(player.tabID)
             }
             VStack(alignment: .leading, spacing: 0) {
                 Text(player.title).aircFont(AircFont.callout.weight(.medium)).foregroundStyle(theme.text.color).lineLimit(1)

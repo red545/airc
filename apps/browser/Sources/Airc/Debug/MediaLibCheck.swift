@@ -3,6 +3,7 @@
 import AppKit
 import AircKit
 import Network
+import WebKit
 #if canImport(AircCore)
 import AircCore
 #endif
@@ -19,7 +20,7 @@ import AircCore
 ///   Keep Anyway); the Library's list and search, open, Show in Finder and the file to drag; the "still running"
 ///   question before a close.
 /// - media: a Media Session page's player in the tray (metadata, artwork), next / pause / play from the tray by real
-///   clicks, in any Space, a click on the player going to its tab, and four players condensing into three rows.
+///   clicks, in any Space, a click on the player going to its tab, and four sessions sharing one current player.
 /// - call: the call's page moving into the call window when it leaves the screen (a tab or Space switch, the window
 ///   off screen; not Airc merely resigning active, nor a window passing over it) and back (Back to Tab, the sidebar,
 ///   the window on screen again), mic / camera / leave from the tray and the window, the
@@ -642,16 +643,24 @@ extension SnapshotRunner {
             check(c.currentSpaceID == home && c.shownTabID == music && player() == nil,
                   "media: a click on the player goes to its tab, in its Space (shown \(c.shownTabID == music), Space \(c.currentSpaceID == home))")
         }
-        // Several sessions condense: three rows, the rest in the last row's menu.
+        // Several sessions share one card: the latest playing tab wins.
         for n in 2...4 {
             run { [self] in
                 if let t = try? c.store.openTab(url: x.base + "/music?n=\(n)", inSpace: home) { extra.append(t.id); c.show(t.id, focus: false) }
             }
             waitForTitle({ extra.last ?? "" }, "Music")
             playMusic({ extra.last ?? "" })
+            // Registration can precede playback. Establish the start order before hiding each page.
+            step { [self] done in
+                let id = extra.last ?? ""
+                func playing() -> Bool { MediaLibrary.shared.media?.sessions[id]?.session.playback == .playing }
+                waitUntil(playing, timeout: 6) {
+                    self.check(playing(), "media: fixture \(n) is playing before the tab switch")
+                    done()
+                }
+            }
         }
         run { [self] in c.show(other, focus: false) }
-        step { [self] done in waitUntil({ (MediaLibrary.shared.media?.players.count ?? 0) >= 4 }, timeout: 6) { done() } }
         wait(0.5)
         run { [self] in
             let plan = c.sidebar.tray.model.plan
@@ -660,11 +669,17 @@ extension SnapshotRunner {
                 let s = MediaLibrary.shared.media?.engine.mediaSession(of: page)
                 note("media: \(page.title): engine session \(s.map { "\($0.playback) \($0.title)" } ?? "none"), tray \(MediaLibrary.shared.media?.sessions[id] != nil)")
             }
-            check(plan.players.count == 3 && plan.morePlayers.count == 1,
-                  "media: four players condense into three rows and a +1 (\(plan.players.count) rows, \(plan.morePlayers.count) more)")
+            if MediaOneBaseline.enabled {
+                check(plan.players.count == 3 && plan.morePlayers.count == 1,
+                      "media: baseline four players condense into three rows and a +1")
+            } else {
+                let retained = ([music] + extra).filter { MediaLibrary.shared.media?.sessions[$0] != nil }
+                check(retained.count == 4 && plan.players.count == 1 && plan.players.first?.tabID == extra.last && plan.morePlayers.isEmpty,
+                      "media: four sessions show one latest-playing card (\(plan.players.count) rows)")
+            }
         }
         capture("medialib-tray-condensed")
-        mediaLibUpdateOverTray({ music })
+        mediaLibUpdateOverTray({ MediaLibrary.shared.media?.players.first?.tabID ?? "" })
         run { [self] in
             for id in extra { c.closeTab(id) }
             c.engineTab(for: music)?.evaluate("document.getElementById('a').pause()", completion: nil)
@@ -697,7 +712,8 @@ extension SnapshotRunner {
             let t = c.root.convert(tray.bounds, from: tray), pill = c.root.convert(update.pillRect, from: update)
             // The first player's row, where a click on it lands (its anchor, in the tray's SwiftUI root).
             let name = "tray.player.\(music())"
-            let row = TestAnchors.frames[name].map { host.convert(NSPoint(x: $0.midX, y: $0.midY), to: nil) }
+            // A reused card can change tabs without changing geometry. Read its live native anchor.
+            let row = anchorPoint(name, in: host)
             let frame = c.window.contentView?.superview
             let hit = row.flatMap { p in frame?.hitTest(frame!.convert(p, from: nil)) }
             let rowTakesClick = hit.map { $0 === host || $0.isDescendant(of: host) } ?? false
@@ -728,7 +744,13 @@ extension SnapshotRunner {
                 return
             }
             #endif
-            page.evaluate(js) { _ in done() }
+            // evaluateJavaScript returns before the play promise settles. Hiding the tab then
+            // can interrupt the last fixture and leave it paused while the earlier ones play.
+            guard let webKit = page as? WebKitTab else { check(false, "media: missing WebKit music page"); return done() }
+            webKit.webView.callAsyncJavaScript("await (\(js)); return true", arguments: [:], in: nil, in: .page) { result in
+                if case .failure(let error) = result { self.check(false, "media: fixture playback failed (\(error))") }
+                done()
+            }
         }
     }
 

@@ -305,8 +305,7 @@ extension SnapshotRunner {
             pressReturn("other Space", { spaced })
             returned("other Space", { spaced }, window: { [self] in c }, space: { secondSpace })
             run { [self] in if let p = page(spaced) { p.evaluate("v.pause(); true", completion: nil) } }
-            // Done with it: a paused player stays in the tray (as in Arc), so in the full run it would be a third row
-            // under case f's two. Close the tab rather than loosen f's exact stack.
+            // Keep the later tray case isolated to its two sessions in both configurations.
             run { [self] in c.closeTab(spaced) }
             expect("other Space: closing its tab takes its row out of the tray", { media?.sessions[spaced] == nil && media?.players.contains { $0.tabID == spaced } == false })
 
@@ -394,8 +393,8 @@ extension SnapshotRunner {
         }
 
         if tray {
-            // f. Two players stack, the latest first (as Arc's tray); Close Player (Arc's Close Mini Player) pauses and hides
-            // one until its tab plays again or you go back to it.
+            // f. One relevant player; Close Player pauses and hides it until playback starts again.
+            // The test-only baseline retains the former stacked-card and tab-visit behavior.
             beginCase("close players")
             // The video tab hidden and paused: a second, paused player.
             value({ video }, "v.play(); true") { _ in }
@@ -404,10 +403,16 @@ extension SnapshotRunner {
             value({ video }, "v.pause(); true") { _ in }
             func rows() -> [String] { media?.players.map(\.tabID) ?? [] }
             run { if let p = media?.sessions[player] { media?.perform("play", p) } }
-            expect("two players stack, the playing one first, the paused one under it", { rows() == [player, video] },
-                   { "\(media?.players.map { "\($0.title) \($0.session.playback) \($0.tabID == player ? "player" : $0.tabID == video ? "video" : $0.tabID == spaced ? "spaced" : $0.tabID)" } ?? [])" })
-            run { if let p = media?.players.first(where: { $0.tabID == video }) { media?.closePlayer(p) } }
-            expect("Close Player hides the paused row and keeps the other", { rows() == [player] && media?.sessions[video] != nil })
+            if MediaOneBaseline.enabled {
+                expect("two players stack, the playing one first, the paused one under it", { rows() == [player, video] })
+                run { if let p = media?.players.first(where: { $0.tabID == video }) { media?.closePlayer(p) } }
+                expect("Close Player hides the paused row and keeps the other", { rows() == [player] && media?.sessions[video] != nil })
+            } else {
+                expect("one playing card replaces the paused card", {
+                    rows() == [player] && media?.players.first?.session.playback == .playing
+                })
+                expect("the paused session remains available in its tab", { media?.sessions[video]?.session.playback == .paused })
+            }
             run { if let p = media?.players.first(where: { $0.tabID == player }) { media?.closePlayer(p) } }
             expectPage("Close Player pauses the song", { player }, "audio.paused")
             expect("and its row goes", { rows().isEmpty && media?.sessions[player]?.session.playback == .paused })
@@ -416,7 +421,11 @@ extension SnapshotRunner {
             run { [self] in c.show(video, focus: false) }
             wait(0.3)
             run { [self] in c.show(other, focus: false) }
-            expect("going back to a closed player's tab and leaving it brings it back", { rows().contains(video) })
+            if MediaOneBaseline.enabled {
+                expect("going back to a closed player's tab and leaving it brings it back", { rows().contains(video) })
+            } else {
+                expect("visiting a stale paused tab does not replace the playing card", { rows() == [player] })
+            }
             run { if let p = media?.sessions[player] { media?.perform("pause", p) } }
             endCase()
 

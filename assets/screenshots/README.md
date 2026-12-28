@@ -81,6 +81,7 @@ profiles through Create Profile instead).
 | `private-window-start.webp` | Private windows: a new one | A new private window before its first tab: what it keeps and what it doesn't | 2026-11-06 | 202611062051 (abc32c5) |
 | `private-window-find.webp` | Private windows: find | ⌘F in a private window: "cookie" found on Wikipedia's Private browsing, the same find field as the main window's | 2026-11-06 | polish1 copy (4b0791f) |
 | `manage-spaces.webp` | Manage Spaces | Every Space in one card: drag to reorder, rename, icon, theme, profile and delete | 2026-11-06 | 202611062051 (abc32c5) |
+| `media-one-player.webp` | One media player | Three paused local films share one sidebar card for the most recently paused tab | 2026-12-28 | 202612281151 (6ed9a4a4 with the single-player change) |
 | `media-controls.webp` | Media controls | A background radio tab with artwork, pause, skip and seeking in the sidebar, over Kyoto on Wikivoyage | 2026-11-08 | 202611080811 (P16a isolated build) |
 | `calendar.webp` | Live Calendar | The Calendar Favorite counting down to the next meeting, and its card: Today with a big Join for the one moments away, then Tomorrow, + for a new event (synthetic events, the macOS Calendar route) | 2026-11-13 | 202611130233 (73e9dbfd with the shot code) |
 | `calendar-join.webp` | Live Calendar, Join | A minute before: the meeting and Join under the Favorites | 2026-11-13 | 202611130233 (73e9dbfd with the shot code) |

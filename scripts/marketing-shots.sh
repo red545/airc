@@ -41,6 +41,7 @@ PARTS="$PARTS whatsnew"   # the What's new card after an update (Debug/Marketing
 PARTS="$PARTS agents"   # the sidebar's Agents folder and Watch (Debug/MarketingAgents.swift)
 PARTS="$PARTS calgrid"   # the calendar card's hour grid (Debug/MarketingCalGrid.swift)
 PARTS="$PARTS tidyhint"   # the sidebar's tidy card, light and dark (Debug/MarketingTidyHint.swift)
+PARTS="$PARTS mediaone"   # Three paused local films share one sidebar player
 PARTS="$PARTS textures"   # Arc's Space textures and the picker's texture swatches (Debug/MarketingTextures.swift)
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -53,7 +54,8 @@ while [ $# -gt 0 ]; do
 done
 
 # Each shot: file name | feature | what it shows. The README's table comes from this list.
-SHOTS='call-chat|Call chat|Full call page with one provider chat row below the slim browser bar
+SHOTS='media-one-player|One media player|Three paused local films share one sidebar card for the most recently paused tab
+call-chat|Call chat|Full call page with one provider chat row below the slim browser bar
 call-chat-dark|Call chat, dark|The same call and unread badge in dark appearance
 cast-picker|Cast|Native device picker with a safe no-device state
 video-blocking|Video ad filtering|Player-response ad removal and Site Controls on a synthetic local Field Notes film
@@ -258,6 +260,7 @@ if [ "$ON_MAC" = 1 ]; then
     # The aidemo shop is HTTP on loopback; HTTPS-First Mode upgrades it even with HttpsUpgrades disabled.
     part_secure=$secure
     [[ $part == aidemo ]] && part_secure="$secure,http://steepwell.aircbrowser.com"
+    [[ $part == mediaone ]] && part_secure="$secure,http://fieldnotes.aircbrowser.com"
     # English (UK) numbers and times whatever the Mac's own locale. Live search suggestions for the Command Bar shots
     # (one cookie-less request per query), canned elsewhere.
     live=0; [ "$part" = browser ] && live=1
@@ -268,7 +271,12 @@ if [ "$ON_MAC" = 1 ]; then
     # Local synthetic peers use direct host candidates; Airc routes the site PiP action.
     disabled_features=HttpsUpgrades
     case "$part" in calls|media2) disabled_features+=,WebRtcHideLocalIpsWithMdns; mkdir -p "$home/$part/Chromium"; gate_args="--airc-data-dir=$home/$part --airc-test=parityp16a --airc-switches=autoPip=off" ;; esac
-    python3 "$ROOT/scripts/ui-check-lock.py" open -g -n -W --env "CFFIXED_USER_HOME=$home" --env "AIRC_MARKETING_PART=$part" --env "AIRC_MARKETING_PORT=$port" \
+    # On a dedicated display, park the pointer off the card so Close doesn't cover the artwork.
+    launch=(-g)
+    if [[ $part == mediaone && ${AIRC_MARKETING_DEDICATED_SESSION:-0} == 1 ]]; then
+      launch=(--env AIRC_UI_DEDICATED_SESSION=1 --env AIRC_REAL_KEYS=1 --env AIRC_MARKETING_ONSCREEN=1)
+    fi
+    python3 "$ROOT/scripts/ui-check-lock.py" open -n -W "${launch[@]}" --env "CFFIXED_USER_HOME=$home" --env "AIRC_MARKETING_PART=$part" --env "AIRC_MARKETING_PORT=$port" \
       --env "AIRC_LIVE_SUGGESTIONS=$live" --env "AIRC_SYNC_DEVICE_NAME=MacBook Pro" --env "AIRC_AIDEMO_SHOP=$ROOT/tools/agent-demo-shop/site" "$app" --args \
       --engine="${AIRC_MARKETING_ENGINE:-chromium}" --snapshot "$out/png" --script marketing --ephemeral --data-dir "$home/$part" \
       --autoplay-policy=no-user-gesture-required "--host-resolver-rules=MAP *.aircbrowser.com 127.0.0.1:$port,MAP meet.localhost 127.0.0.1:$port" \
@@ -278,6 +286,14 @@ if [ "$ON_MAC" = 1 ]; then
   done
   rm -rf "$home"
   grep -E "marketing: (MISSING|shot|pages not settled|.* didn't)" "$out/png/log.txt" | sed 's/^/  /' || true
+  if [[ " $PARTS " == *" mediaone "* ]] && {
+    ! grep -q '^PASS mediaone: local reading page loaded' "$out/png/log.txt" ||
+    grep -q '^FAIL mediaone:' "$out/png/log.txt" ||
+    [ ! -s "$out/png/media-one-player.png" ]
+  }; then
+    echo "error: marketing: incomplete media player fixture, see log.txt" >&2
+    exit 1
+  fi
   # A demo page's name that reached the real host instead of MarketingServer (FixtureHosts.swift): no shot of it ships.
   if grep -q "fixture host leaked to the network" "$out/png/log.txt" 2>/dev/null; then
     grep "fixture host leaked to the network" "$out/png/log.txt" | sed 's/^/  /' >&2

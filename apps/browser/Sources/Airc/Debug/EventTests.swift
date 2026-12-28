@@ -1198,13 +1198,16 @@ enum TestAnchors {
     private final class WeakView { weak var view: NSView?; init(_ view: NSView) { self.view = view } }
     private static var views: [String: [WeakView]] = [:]
     static func register(_ view: NSView, name: String) {
+        // A single card may reuse its native view for another tab. Old names must
+        // stop resolving to it when SwiftUI updates the anchor in place.
+        view.identifier = NSUserInterfaceItemIdentifier(name)
         var current = views[name, default: []].filter { $0.view != nil && $0.view !== view }
         current.append(WeakView(view))
         views[name] = current
     }
     static func view(_ name: String, in host: NSView) -> NSView? {
         views[name, default: []].reversed().compactMap(\.view).first {
-            $0.window === host.window && $0.isDescendant(of: host)
+            $0.identifier?.rawValue == name && $0.window === host.window && $0.isDescendant(of: host)
         }
     }
     static func frame(_ name: String, in host: NSView) -> CGRect? {

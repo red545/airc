@@ -118,8 +118,20 @@ extension SnapshotRunner {
             media?.sessions[latest]?.session.playback == .paused && media?.sessions[first]?.session.playback == .playing
         }
         js({ latest }, "a.paused", "latest page confirms remote pause")
-        run { media?.nowPlaying.perform("play") }
-        expect("remote play resumes retained destination", window: { second?.window }) { media?.sessions[latest]?.session.playback == .playing }
+        if MediaOneBaseline.enabled {
+            run { media?.nowPlaying.perform("play") }
+            expect("remote play resumes retained destination", window: { second?.window }) { media?.sessions[latest]?.session.playback == .playing }
+        } else {
+            expect("still-playing session owns commands after latest pauses", window: { second?.window }) {
+                media?.nowPlaying.tabID == first
+            }
+            run { media?.nowPlaying.perform("pause") }
+            expect("remote pause reaches still-playing session", window: { second?.window }) { media?.sessions[first]?.session.playback == .paused }
+            run { media?.nowPlaying.perform("play") }
+            expect("remote play resumes most recently paused destination", window: { second?.window }) { media?.sessions[first]?.session.playback == .playing }
+            run { if let p = media?.sessions[latest] { media?.perform("play", p) } }
+            expect("explicit resume selects latest again", window: { second?.window }) { media?.sessions[latest]?.session.playback == .playing && media?.nowPlaying.tabID == latest }
+        }
         run { page(latest)?.load(URL(string: "about:blank")!) }
         expect("ending latest document hands control back", window: { second?.window }) {
             media?.sessions[latest] == nil && media?.nowPlaying.tabID == first

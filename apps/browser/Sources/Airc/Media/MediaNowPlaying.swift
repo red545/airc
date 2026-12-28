@@ -3,7 +3,7 @@ import AppKit
 import AircKit
 import MediaPlayer
 
-/// One command destination for both engines. Pausing retains the last-playing tab so Play resumes it.
+/// One command destination for both engines: playing first, else the last interaction or pause.
 /// Chromium's independent hardware-key listener is disabled at startup; page Media Sessions stay enabled.
 final class MediaNowPlaying {
     weak var center: MediaCenter?
@@ -41,7 +41,7 @@ final class MediaNowPlaying {
     }
 
     func update() {
-        let p = center?.sessions.values.filter { !$0.isCall }.max { $0.since < $1.since }
+        let p = center?.nowPlayingPlayer
         tabID = p?.tabID
         let c = MPRemoteCommandCenter.shared(), info = MPNowPlayingInfoCenter.default()
         c.playCommand.isEnabled = p != nil

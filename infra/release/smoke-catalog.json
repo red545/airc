@@ -2283,6 +2283,27 @@
    "note": "P06d: ⌥⌘-clicked links open in Little Airc. The ⌥⌘-click line needs real clicks (posted: 6/1); littleflow's run with real clicks: C 11/0, W 11/0."
   },
   {
+   "id": "mediaone-pfg",
+   "kind": "nf",
+   "script": "mediaone",
+   "mode": "pfg",
+   "engines": {
+    "chromium": 81,
+    "webkit": 81
+   },
+   "seconds": {
+    "chromium": 45,
+    "webkit": 45
+   },
+   "paths": [
+    "S/Media/MediaCenter.swift",
+    "S/Media/MediaNowPlaying.swift",
+    "S/Media/SidebarTray.swift",
+    "K/MediaPlayerSelection.swift"
+   ],
+   "note": "Three generated local videos: one rendered sidebar card follows playback and pause/interaction recency, real Close does not reveal stale paused sessions, and a new play restores one card. No devices or external pages. AIRC_MEDIAONE_BASELINE=1 retains the original stack in test builds for same-binary controls."
+  },
+  {
    "id": "pipreturn-bg",
    "kind": "nf",
    "script": "pipreturn",

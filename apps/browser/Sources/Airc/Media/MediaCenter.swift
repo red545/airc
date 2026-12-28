@@ -18,7 +18,7 @@ final class MediaCenter: ObservableObject {
         var muted: Bool
         /// A Safari-engine page's video is in the system picture in picture window.
         var inSystemPictureInPicture = false
-        /// When it last started playing (the tray shows the latest first; calls come before music).
+        /// When it last started playing, retained for ordering concurrent calls.
         var since: Date
         var positionUpdatedAt = Date()
         var playbackPosition: Double {
@@ -29,7 +29,7 @@ final class MediaCenter: ObservableObject {
         var isCall: Bool { session.isCall }
     }
 
-    /// What the tray shows: the sessions of tabs that aren't on screen.
+    /// The one background session shown in the sidebar. Calls retain their existing priority.
     @Published private(set) var players: [Player] = []
     /// Every tab with a session, on screen or not, by tab ID.
     private(set) var sessions: [String: Player] = [:]
@@ -47,8 +47,19 @@ final class MediaCenter: ObservableObject {
     var retainedTrackCount: Int { trackStates.count }
     lazy var nowPlaying = MediaNowPlaying(center: self)
     private var rawSessions: [ObjectIdentifier: EngineMediaSession] = [:]
-    /// Players closed from the tray (Arc's Close Mini Player): out of it until their tab plays again or is shown.
-    private var closed: Set<String> = []
+    private var selection = MediaPlayerSelection()
+    #if AIRC_TESTING
+    // Same-binary origin/main control for checks on a degraded build host. Never in public builds.
+    private var baselineClosed: Set<String> = []
+    #endif
+
+    /// System playback commands include the visible tab and keep a dismissed session resumable.
+    var nowPlayingPlayer: Player? {
+        #if AIRC_TESTING
+        if MediaOneBaseline.enabled { return sessions.values.filter { !$0.isCall }.max { $0.since < $1.since } }
+        #endif
+        return selection.selected(from: sessions.values.filter { !$0.isCall }.map(\.tabID)).flatMap { sessions[$0] }
+    }
 
     func trackStateChanged(_ tab: EngineTab, json: String) {
         guard !tab.isClosed else { return }
@@ -98,7 +109,10 @@ final class MediaCenter: ObservableObject {
         trackStates = [:]
         rawSessions = [:]
         sessions = [:]
-        closed = []
+        selection = MediaPlayerSelection()
+        #if AIRC_TESTING
+        baselineClosed = []
+        #endif
         players = []
         nowPlaying.update()
     }
@@ -142,19 +156,24 @@ final class MediaCenter: ObservableObject {
         var p = old ?? Player(tabID: id, session: s, title: "", subtitle: "", pageURL: "", muted: tab.isMuted, since: Date())
         if old == nil || (s.playback == .playing && old?.session.playback != .playing) {
             p.since = Date()
-            closed.remove(id)
+            #if AIRC_TESTING
+            baselineClosed.remove(id)
+            #endif
         }
         p.session = s
         p.positionUpdatedAt = Date()
         describe(&p, tab: tab)
-        sessions[id] = p
+        record(p)
         CallTools.shared.update(id, page: tab, active: s.isCall, sharing: s.capture.screen || s.capture.tab)
         library?.calls.sessionChanged(id, s)
         refresh()
     }
 
     private func sessionEnded(_ id: String) {
-        closed.remove(id)
+        #if AIRC_TESTING
+        baselineClosed.remove(id)
+        #endif
+        selection.remove(id)
         guard sessions.removeValue(forKey: id) != nil else { return }
         CallTools.shared.update(id, page: nil, active: false)
         library?.calls.sessionChanged(id, EngineMediaSession())
@@ -185,7 +204,9 @@ final class MediaCenter: ObservableObject {
     func visibilityChanged(_ now: Set<String>) {
         guard now != visible else { return }
         for id in now.subtracting(visible) {
-            closed.remove(id)
+            #if AIRC_TESTING
+            baselineClosed.remove(id)
+            #endif
             if let page = library?.page(for: id), HiddenMiniPlayers.isHidden(page) {
                 // Returning to the tab ends this hidden presentation; the next playback can open normally.
                 PiPOverlays.shared.close(page, pause: false)
@@ -203,8 +224,20 @@ final class MediaCenter: ObservableObject {
         guard var p = sessions[tabID], let page = library?.page(for: tabID) else { return }
         describe(&p, tab: page)
         guard p != sessions[tabID] else { return }
-        sessions[tabID] = p
+        record(p)
         refresh()
+    }
+
+    private func record(_ player: Player) {
+        let id = player.tabID
+        let previous = sessions.updateValue(player, forKey: id)
+        guard !player.isCall else { selection.remove(id); return }
+        selection.update(id, playing: player.session.playback == .playing)
+        // Opening the system player chooses this tab even when another video
+        // started later. Repeated state notifications must not steal it back.
+        if player.inSystemPictureInPicture && previous?.inSystemPictureInPicture != true {
+            selection.interact(id)
+        }
     }
 
     func miniPlayerVisibilityChanged() { refresh() }
@@ -213,11 +246,17 @@ final class MediaCenter: ObservableObject {
         nowPlaying.update()
         let shown = sessions.values.filter { p in
             let hidden = library?.page(for: p.tabID).map { HiddenMiniPlayers.isHidden($0) } ?? false
-            return (!visible.contains(p.tabID) || hidden) && !closed.contains(p.tabID) && library?.controller?.store.tab(p.tabID) != nil
+            return (!visible.contains(p.tabID) || hidden) && library?.controller?.store.tab(p.tabID) != nil
         }
             .sorted { a, b in a.isCall != b.isCall ? a.isCall : a.since > b.since }
-        if shown != players {
-            players = shown
+        let selected = shown.first(where: \.isCall)
+            ?? selection.selected(from: shown.map(\.tabID), forSidebar: true).flatMap { sessions[$0] }
+        var next = selected.map { [$0] } ?? []
+        #if AIRC_TESTING
+        if MediaOneBaseline.enabled { next = shown.filter { !baselineClosed.contains($0.tabID) } }
+        #endif
+        if next != players {
+            players = next
             library?.trayContentChanged()
         }
     }
@@ -228,8 +267,20 @@ final class MediaCenter: ObservableObject {
     func perform(_ action: String, _ p: Player, value: Double = 0) -> Bool {
         guard let page = library?.page(for: p.tabID), p.session.actions.contains(action)
             || (["play", "pause"].contains(action) && p.session.playback != .none) else { return false }
-        if FairPlayBridge.shared.owns(page) { return FairPlayBridge.shared.perform(action, value: value, in: page) }
-        return engine.performMediaAction(action, value: value, in: page)
+        let delivered = FairPlayBridge.shared.owns(page)
+            ? FairPlayBridge.shared.perform(action, value: value, in: page)
+            : engine.performMediaAction(action, value: value, in: page)
+        #if AIRC_TESTING
+        if MediaOneBaseline.enabled { return delivered }
+        #endif
+        // A dispatched Play may still be paused. Promoting it now lets Close see a
+        // paused card and miss the incoming playback. Rank play/pause on the engine
+        // transition in sessionChanged, and other controls on delivery.
+        if delivered, !p.isCall, action != "play", action != "pause" {
+            selection.interact(p.tabID)
+            refresh()
+        }
+        return delivered
     }
 
     func togglePlayback(_ p: Player) {
@@ -237,15 +288,18 @@ final class MediaCenter: ObservableObject {
     }
 
     /// Close Player (Arc's Close Mini Player): the media pauses, its picture in picture closes, and the row goes until
-    /// the tab plays again or you go back to it. Not for calls: their row is where the microphone shows.
+    /// a tab starts playing again. Old paused sessions do not replace it. Not for calls: their row shows the microphone.
     func closePlayer(_ p: Player) {
         guard !p.isCall, let page = library?.page(for: p.tabID) else { return }
+        selection.dismissSidebar()
         if p.session.playback == .playing { perform("pause", p) }
         if let webKit = page as? WebKitTab, SystemPictureInPicture.isOpenOrOpening(webKit) { webKit.closeSystemPictureInPicture(pause: true) }
         if PiPOverlays.shared.controls(for: page)?.window != nil || HiddenMiniPlayers.isHidden(page) {
             PiPOverlays.shared.close(page, pause: true)
         }
-        closed.insert(p.tabID)
+        #if AIRC_TESTING
+        baselineClosed.insert(p.tabID)
+        #endif
         refresh()
     }
 
@@ -253,7 +307,12 @@ final class MediaCenter: ObservableObject {
     func toggleMute(_ p: Player) {
         guard let page = library?.page(for: p.tabID) else { return }
         page.isMuted.toggle()
+        #if AIRC_TESTING
+        if MediaOneBaseline.enabled { pageChanged(p.tabID); return }
+        #endif
+        selection.interact(p.tabID)
         pageChanged(p.tabID)
+        refresh()
     }
 
     /// A click on a hidden player's tray row brings back the same window without interrupting playback.

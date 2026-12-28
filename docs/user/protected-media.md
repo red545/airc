@@ -139,10 +139,15 @@ elements report through the same bridge: Spotify’s web player keeps its audio 
 MediaSource buffers through Web Audio and sets its Media Session only after Play, and it shows in the tray like any
 other player.
 
-As in Arc, the tray stacks the players of every tab playing or paused in the background, the latest first (up to
-three; more go in the last row’s menu). Each has Arc’s close: under the pointer its artwork becomes ✕ (Close Player,
-also in its right-click menu). The media pauses, its picture in picture closes, and the row stays away until the tab
-plays again or you go back to it. A call’s row has no close: it’s where its microphone shows.
+The tray shows one background player. If several tabs are playing, it shows the one you most recently
+started or controlled. Opening a video in the system picture-in-picture window counts as a control.
+If all are paused, the tray shows the tab you most recently paused or controlled.
+You can still use the other players in their tabs. A background call takes priority and shows microphone
+controls in place of the close button.
+
+Hover over the artwork and click ✕, or right-click the player and choose Close Player. This pauses the media,
+closes its picture in picture and hides the card. Other sessions stay hidden even if you revisit their tabs.
+The card returns when a tab starts playing again.
 
 WebKit draws protected video in the system picture-in-picture window (macOS’s own: ✕ at the top left, the return
 button at the top right, ±10 s, play/pause and a scrubber). Airc cannot draw over, resize or collapse it. Its return
@@ -158,14 +163,20 @@ goes on in its tab), – hides the window while playback goes on (click the tray
 Tab. Esc collapses it to a pill. If the video changes while the player is collapsed or hidden, it takes the
 new video's shape when it expands or returns; it does not keep the previous video's aspect ratio.
 
-Airc publishes one Now Playing destination: the tab that most recently started playing, across both engines.
-Pausing keeps that destination so Play resumes it, including when paused at the very beginning. Media that has
-never played does not create a player. Closing or unloading the tab clears its Now Playing entry and returns
-commands to the previous session, if one remains. Chromium’s independent hardware-key listener is disabled;
+Airc uses the same priority for Now Playing and the media keys across both engines, including the visible tab.
+If you pause one tab while another is playing, the controls switch to the one still playing. Otherwise, Play
+resumes the most recently paused or controlled tab, even if you paused at the very beginning or closed the
+sidebar player. Media that has never played does not create a player. Closing or unloading the tab clears its
+entry and selects another session, if one remains. Chromium’s independent hardware-key listener is disabled.
 WebKit transport handlers forward system commands to the same destination. Next/previous are offered only when
 the page supports them. This does not add account access or provider-specific playback controls.
 
 ## Testing
+
+- `--script mediaone` uses three local videos to check that one sidebar card follows playback and recent
+  controls. It hovers over the artwork, clicks Close and checks that only new playback restores the card.
+  Both engines run with the UI driver in a dedicated session. Test builds support `AIRC_MEDIAONE_BASELINE=1`
+  to compare against the original stack in the same binary.
 
 - `--script parityp16a`: two-window remote command routing, pause at zero, never-played media, source replacement,
   close/unload cleanup, synthetic call teardown while hidden, and video aspect changes through the pill and hide.
@@ -185,9 +196,9 @@ the page supports them. This does not add account access or provider-specific pl
   MediaSource audio through Web Audio, started by the page’s own Play button, the Media Session set after play, no
   position state, a muted looping Canvas clip beside it) reaches the tray with its title, artwork, clock and handlers;
   its Canvas never goes to picture in picture by itself; when the page sends the Canvas there and it’s closed, the
-  row’s length and position are the song’s throughout; two players stack, and Close Player pauses and hides one until
-  it plays again. The second: the system window’s return button for a video in a hidden tab, a tab in another Space
-  and a tab whose window is behind another one (the tab comes back and the video goes back into the page, playing),
+  row’s length and position are the song’s throughout. A playing tab takes priority over a paused tab, and Close
+  Player pauses it and hides the card until playback starts again. The second checks the system window’s return
+  button for a video in a hidden tab, a tab in another Space and a tab whose window is behind another one (the tab comes back and the video goes back into the page, playing),
   its ✕, the tray’s Hide and Close, and the Mini Player’s corner. WebKit’s controller for that window is in Airc’s
   process (the window is macOS’s PIPAgent’s), and the check calls its delegate as the button does; it can’t press the
   button itself (no HID events) or move a window to another macOS desktop. Every case records the window’s Space and

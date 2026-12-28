@@ -192,6 +192,7 @@ final class SnapshotRunner {
         case "parityp16b": parityP16bScenario()
         case "media2": media2Scenario()
         case "parityp16a", "parityp16a-video": parityP16aScenario()
+        case "mediaone": mediaOneScenario()
         case "webkitmedia": webKitMediaScenario()
         case "pipreturn", "pipreturn-tray", "pipreturn-return", "pipreturn-aspect", "pipreturn-rapid": pipReturnScenario()
         case "pipblack", "pipblack-long", "pipblack-pill": pipBlackScenario()   // PiP never goes black (PiPBlackCheck.swift)
