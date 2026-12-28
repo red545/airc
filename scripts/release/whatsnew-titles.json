@@ -1312,5 +1312,17 @@
     "detail": "The sidebar shows one player at a time, with calls taking priority. Close it and it stays hidden until playback starts again.",
     "action": "none",
     "image": null
+  },
+  "Release to me": {
+    "title": "Release to me",
+    "detail": "Click Release to me at the bottom of the page to end the agent’s access to that tab. You keep your place and anything you typed.",
+    "action": "none",
+    "image": null
+  },
+  "Give to Agent": {
+    "title": "Give to Agent",
+    "detail": "Choose Give to Agent from the tab menu or Command Bar. If there’s no active task in this Space, the tab is ready for your next request.",
+    "action": "none",
+    "image": null
   }
 }

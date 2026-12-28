@@ -1,15 +1,20 @@
-# Airc 0.1.100 public beta
+# Airc 0.1.101 public beta
 
 Airc is an Arc-style browser with a native macOS interface on Chromium 160.0.8195.45.
-This update simplifies media controls in the sidebar. It includes everything from 0.1.99. The release manifest
-records the exact build, source and checksums.
+This update lets you share a tab with Airc Agent and take it back. It includes everything from 0.1.100. The release
+manifest records the exact build, source and checksums.
 
 - **Mac:** Apple silicon only, macOS 14 or later. Tested on macOS 26.
 - **Installing:** open the signed, notarized DMG and drag Airc to Applications.
 - **Updates:** Stable checks automatically. Choose Nightly in Settings → General to try newer builds.
   Switching back never downgrades your data.
 
-## New since 0.1.99
+## New since 0.1.100
+
+- **Release to me.** Take back the tab without reloading it. Airc cancels pending approvals for that page.
+- **Give to Agent.** Right-click a tab to share it with the current or next Airc Agent task in that Space.
+
+## Included from 0.1.100
 
 - **One sidebar player.** Calls come first, and closing the player keeps it hidden until playback starts again.
 
@@ -1382,3 +1387,5 @@ Source: `e50833642123cea50bfbfd92164562469a2fe1f8`. Build: `202612250027`. Chann
 Source: `efdd6a775ca51077cddaeb06b957e0042a8486a6`. Build: `202612270956`. Channel: stable. Engine: release (non-official, AIRC_ENGINE_OUT=release).
 
 Source: `b2d25458d36f58159f56ac7a9112ba730da38916`. Build: `202612281553`. Channel: stable. Engine: release (non-official, AIRC_ENGINE_OUT=release).
+
+Source: `7eee7b129b9715f6f5feb05eaef6037c4907761b`. Build: `202612281947`. Channel: stable. Engine: release (non-official, AIRC_ENGINE_OUT=release).

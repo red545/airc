@@ -2,6 +2,23 @@
   "schema": 1,
   "releases": [
     {
+      "version": "0.1.101",
+      "highlights": [
+        {
+          "title": "Release to me",
+          "lead": "Release to me",
+          "detail": "Click Release to me at the bottom of the page to end the agent’s access to that tab. You keep your place and anything you typed.",
+          "icon": "hand.raised"
+        },
+        {
+          "title": "Give to Agent",
+          "lead": "Give to Agent",
+          "detail": "Choose Give to Agent from the tab menu or Command Bar. If there’s no active task in this Space, the tab is ready for your next request.",
+          "icon": "sparkles"
+        }
+      ]
+    },
+    {
       "version": "0.1.100",
       "highlights": [
         {
