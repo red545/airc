@@ -1,7 +1,7 @@
-# Airc 0.1.99 public beta
+# Airc 0.1.100 public beta
 
 Airc is an Arc-style browser with a native macOS interface on Chromium 160.0.8195.45.
-This update fixes picture-in-picture when you switch tabs. It includes everything from 0.1.98. The release manifest
+This update simplifies media controls in the sidebar. It includes everything from 0.1.99. The release manifest
 records the exact build, source and checksums.
 
 - **Mac:** Apple silicon only, macOS 14 or later. Tested on macOS 26.
@@ -9,7 +9,11 @@ records the exact build, source and checksums.
 - **Updates:** Stable checks automatically. Choose Nightly in Settings → General to try newer builds.
   Switching back never downgrades your data.
 
-## New since 0.1.98
+## New since 0.1.99
+
+- **One sidebar player.** Calls come first, and closing the player keeps it hidden until playback starts again.
+
+## Included from 0.1.99
 
 - **Picture-in-picture.** Automatic picture-in-picture closes when you return to its tab. Windows you opened yourself
   stay open.

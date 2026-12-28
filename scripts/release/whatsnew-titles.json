@@ -1306,5 +1306,11 @@
     "detail": "Automatic picture-in-picture closes when you return to its tab. Windows you opened yourself stay open.",
     "action": "none",
     "image": null
+  },
+  "One sidebar player": {
+    "title": "One sidebar player",
+    "detail": "The sidebar shows one player at a time, with calls taking priority. Close it and it stays hidden until playback starts again.",
+    "action": "none",
+    "image": null
   }
 }
