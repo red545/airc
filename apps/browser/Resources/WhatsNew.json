@@ -2,6 +2,17 @@
   "schema": 1,
   "releases": [
     {
+      "version": "0.1.100",
+      "highlights": [
+        {
+          "title": "One sidebar player",
+          "lead": "One sidebar player",
+          "detail": "The sidebar shows one player at a time, with calls taking priority. Close it and it stays hidden until playback starts again.",
+          "icon": "playpause"
+        }
+      ]
+    },
+    {
       "version": "0.1.99",
       "highlights": [
         {
