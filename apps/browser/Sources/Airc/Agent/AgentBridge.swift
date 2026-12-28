@@ -71,6 +71,7 @@ final class AgentBridge {
                 // tool failed at once ("The window has no tab"), and a page it opened itself never reached the main
                 // view. It gets a new blank page, placed like a new task's (its Today row, "Starting…").
                 // As open_window: placed once the engine has prepared the page.
+                w.hostsInMainView = false   // windowOpened places this first page, just as on a fresh window
                 w.openTab(nil) { [weak self, weak w] _ in
                     guard let self, let w, self.window === w, w.activeTab != nil else { return done("No agent window.") }
                     AgentMainView.shared.windowOpened(w)

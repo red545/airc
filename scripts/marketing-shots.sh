@@ -38,7 +38,7 @@ PARTS="$PARTS sharing"   # Share Space… and a shared Space's import preview (D
 PARTS="$PARTS favbadges mailcard profilesearch"   # Favorite badges, the Gmail card, Settings › Profiles search (Debug/MarketingFeatureShots.swift)
 PARTS="$PARTS feedback"   # Help › Send Feedback… (Debug/MarketingFeedback.swift)
 PARTS="$PARTS whatsnew"   # the What's new card after an update (Debug/MarketingWhatsNew.swift)
-PARTS="$PARTS agents"   # the sidebar's Agents folder and Watch (Debug/MarketingAgents.swift)
+PARTS="$PARTS agents agenthandoff"   # the sidebar's Agents folder and Watch (Debug/MarketingAgents.swift)
 PARTS="$PARTS calgrid"   # the calendar card's hour grid (Debug/MarketingCalGrid.swift)
 PARTS="$PARTS tidyhint"   # the sidebar's tidy card, light and dark (Debug/MarketingTidyHint.swift)
 PARTS="$PARTS mediaone"   # Three paused local films share one sidebar player
@@ -193,6 +193,7 @@ command-bar-connect-claude|Connect Claude|⌘T “connect claude”: Connect Cla
 agent-panel|Ask Airc|The Airc Agent panel (⌥⌘A) on a checkout: the task, its steps and “Pay on cornershop…?” saying what Airc will press and the basket'"'"'s total, with Deny and Allow Once, before anything is paid (synthetic shop, scripted model)
 agent-pane|Ask Airc, in the window|The Airc Agent at work in the main view: its page is the selected tab, full size, with a soft glow and the bar “Airc Agent is using this tab · Take over · Stop”; the pane beside it with one-line steps and the composer (synthetic shop, scripted model)
 agent-pane-dark|Ask Airc, dark|The same agent pane in dark mode
+agent-handoff|Agent tab handoff|Release to me on a Corner Shop checkout while Airc Agent waits for approval
 agent-pane-approval|Waiting for your OK|The agent pane pinning “Pay on cornershop…?” above the composer with a picture of the button Airc will press, outlined, then Deny and Allow once, before anything is paid
 agent-pane-approval-dark|Waiting for your OK, dark|The same approval in dark mode
 agent-pane-receipt|A receipt, not a paragraph|Allowed to pay, the agent'"'"'s answer leads with a receipt: Paid on cornershop…, the order number, total and delivery date its answer names, and Open page / Copy (synthetic shop, scripted model)
@@ -260,6 +261,7 @@ if [ "$ON_MAC" = 1 ]; then
     # The aidemo shop is HTTP on loopback; HTTPS-First Mode upgrades it even with HttpsUpgrades disabled.
     part_secure=$secure
     [[ $part == aidemo ]] && part_secure="$secure,http://steepwell.aircbrowser.com"
+    [[ $part == agenthandoff ]] && part_secure="$secure,http://cornershop.aircbrowser.com"
     [[ $part == mediaone ]] && part_secure="$secure,http://fieldnotes.aircbrowser.com"
     # English (UK) numbers and times whatever the Mac's own locale. Live search suggestions for the Command Bar shots
     # (one cookie-less request per query), canned elsewhere.

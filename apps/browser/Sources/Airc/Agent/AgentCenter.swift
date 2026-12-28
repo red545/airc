@@ -515,13 +515,14 @@ final class AgentCenter {
     }
 
     /// Take over: the agent tab's page (same profile, same page, its state) becomes a normal tab in `c`'s sidebar, in
-    /// the current Space when it has the agent's profile, else that profile's first Space. The connection is told the
+    /// the launch Space while it still has the agent's profile. The connection is told the
     /// next time it uses the window. Nil when done, else why not.
     func takeOver(window id: Int, tab tabID: Int, into c: WindowController) -> String? {
         guard let w = windows[id], let page = w.tab(tabID), !page.isClosed else { return "The agent's page is gone." }
         let store = c.store
         let spaceID: String
-        if store.space(c.currentSpaceID)?.profileID == w.profileID { spaceID = c.currentSpaceID }
+        if let space = w.spaceID, store.space(space)?.profileID == w.profileID { spaceID = space }
+        else if store.space(c.currentSpaceID)?.profileID == w.profileID { spaceID = c.currentSpaceID }
         else if let other = store.spaces(usingProfile: w.profileID).first { spaceID = other.id }
         else { return "No Space in this window uses the agent's profile." }
         let rowID = AgentActivityModel.rowID(window: id, tab: tabID)

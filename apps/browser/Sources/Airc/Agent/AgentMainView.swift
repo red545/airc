@@ -71,6 +71,16 @@ final class AgentMainView {
     /// agentparallel: everything below is per task (its run's taskID), so tasks run side by side.
     /// Where each task's next run starts.
     private var starts: [String: Start] = [:]
+    /// Explicit gifts wait for a request in the same window and Space. Keep the actual page identity: a
+    /// closed, moved or replaced tab never grants access to whichever page takes its place.
+    private struct Gift {
+        weak var controller: WindowController?
+        weak var page: EngineTab?
+        let spaceID: String
+        let tabSpaceID: String?   // nil for a profile Favorite
+        var task: String?
+    }
+    private var gifts: [String: Gift] = [:]
     /// A run's page when its window closed (Stop, a budget stop): Continue goes on in the same tab.
     private var released: [String: (controller: WeakController, tabID: String)] = [:]
     /// The person's tab they took over (the pane's Take over), until Hand back or Stop.
@@ -97,7 +107,7 @@ final class AgentMainView {
         guard subs.isEmpty else { return }
         // Any task's state or approval (agentparallel: every task's chrome and rows follow their own run).
         subs.append(NotificationCenter.default.publisher(for: AgentTaskCenter.changed).sink { [weak self] _ in
-            DispatchQueue.main.async { self?.refreshAll(); self?.dropBlankPages() }
+            DispatchQueue.main.async { self?.clearStaleGifts(); self?.refreshAll(); self?.dropBlankPages() }
         })
     }
 
@@ -108,7 +118,7 @@ final class AgentMainView {
 
     func entry(_ page: EngineTab) -> Hosted? { hosted.first { $0.page === page } }
     func entry(tabID: String, in c: WindowController) -> Hosted? { hosted.first { $0.tabID == tabID && $0.controller === c } }
-    func isHosted(_ tabID: String) -> Bool { hosted.contains { $0.tabID == tabID && $0.page != nil } }
+    func isHosted(_ tabID: String) -> Bool { gifts[tabID]?.page != nil || hosted.contains { $0.tabID == tabID && $0.page != nil } }
 
     /// The task's current page, if hosted.
     func entry(for run: AgentRunCenter) -> Hosted? {
@@ -146,6 +156,13 @@ final class AgentMainView {
     func willAsk(_ run: AgentRunCenter, in c: WindowController, page tabID: String?, background: Bool = false) {
         follow()
         starts[run.taskID] = Start(controller: c, tabID: tabID, background: background, spaceID: c.currentSpaceID)
+        if run.steps.isEmpty {
+            for (id, gift) in gifts where gift.controller === c && gift.spaceID == c.currentSpaceID && gift.task == nil {
+                gifts[id]?.task = run.taskID
+                // Explicit access wins over the composer’s “this page” heuristic.
+                starts[run.taskID]?.tabID = nil
+            }
+        }
         if !background { latestAsk[ObjectIdentifier(c)] = run.taskID }
         // agentflow: a stopped task's tab is kept (`released`): its follow-up goes on there (windowOpened).
         takenOvers[run.taskID] = nil
@@ -188,6 +205,12 @@ final class AgentMainView {
         guard let c = start?.controller ?? AgentMainView.frontController else { return }
         w.hostsInMainView = true
         let blank = w.activeTabID
+        if let run = run(of: w), acceptGifts(run, in: c, window: w) {
+            if let blank { w.closeTab(blank) }
+            refresh(c)
+            changed()
+            return
+        }
         // agentmainfix: the page shows in the main view only when the window is on a Space of the agent's profile now.
         // Otherwise it's a row of that profile's Space in this window, parked (live in the card) until the person picks
         // it: the window the person is in never changes Space by itself.
@@ -216,7 +239,8 @@ final class AgentMainView {
             changed()
             return
         }
-        if let id = start?.tabID, let page = c.engineTab(for: id), !page.isClosed, page.profile === w.profile {
+        if let id = start?.tabID, let page = c.engineTab(for: id), !page.isClosed, page.profile === w.profile,
+           entry(page) == nil, !isHosted(id) {
             // The task is about this page: the agent works in it.
             let e = Hosted(page: page, controller: c, window: w, tabID: id, personOwned: true)
             hosted.append(e)
@@ -301,7 +325,7 @@ final class AgentMainView {
     func agentOpened(_ w: AgentWindow, _ id: Int, foreground: Bool) {
         guard w.hostsInMainView, let page = w.tab(id), entry(page) == nil else { return }
         let anchor = hosted.first { $0.window === w && $0.controller != nil }
-        guard let c = anchor?.controller else { return }
+        guard let c = anchor?.controller ?? run(of: w)?.askedIn else { return }
         // agentparkclick: in the Space of the run's page (not whichever Space the window is on now).
         let anchorSpace = anchor.flatMap { c.store.tab($0.tabID)?.spaceID }.flatMap { id in
             c.store.space(id)?.profileID == w.profileID ? id : nil
@@ -362,7 +386,7 @@ final class AgentMainView {
         } else if let c, let task = w.taskID, w.activeTab == nil || w.activeTab === page {
             released[task] = (WeakController(c), e.tabID)
         }
-        if !closing, w.isParked(page), let c, !page.isClosed {
+        if !closing || (e.personOwned && !e.closedByPerson), w.isParked(page), let c, !page.isClosed {
             // The run ended while its page was parked: it goes back to the person's window, as their tab, not shown.
             if (try? c.engineWindow.moveTab(page, profile: page.profile, to: c.engineWindow.hostView)) != nil {
                 c.adopt(page, as: e.tabID)
@@ -389,6 +413,7 @@ final class AgentMainView {
     /// `tabID` is going away in `c` (closed by the person, or its page closed): the agent loses it; if it was the run's
     /// page while the run worked, the run stops.
     func personDropping(_ tabID: String, in c: WindowController) {
+        if gifts[tabID]?.controller === c { gifts[tabID] = nil; refresh(c) }
         guard !hosted.isEmpty else { return }
         guard c.store.tab(tabID) == nil, let e = entry(tabID: tabID, in: c), let page = e.page, let w = e.window else { return }
         e.closedByPerson = true
@@ -416,7 +441,7 @@ final class AgentMainView {
     }
 
     private func park(_ e: Hosted, in c: WindowController) {
-        guard let page = e.page, let w = e.window, !page.isClosed, !w.isParked(page), c.engineTab(for: e.tabID) === page else { return }
+        guard let page = e.page, let w = e.window, entry(page) === e, !page.isClosed, !w.isParked(page), c.engineTab(for: e.tabID) === page else { return }
         let now = page.view.bounds.size
         var size = now
         if let s = e.parkSize, s.width >= 1, s.height >= 1, Self.keepsSpaceSize { size = s }
@@ -498,6 +523,109 @@ final class AgentMainView {
         onEvent?("bring-back \(e.tabID)")
     }
 
+    // MARK: Permanent tab handoff
+
+    private func clearStaleGifts() {
+        for (id, gift) in gifts {
+            guard let c = gift.controller, let page = gift.page, !page.isClosed, c.engineTab(for: id) === page,
+                  let tab = c.store.tab(id), tab.spaceID == gift.tabSpaceID,
+                  c.store.space(gift.spaceID)?.profileID == tab.profileID else { gifts[id] = nil; continue }
+            // A queued task stopped, or setup failed before its window opened. Release its pending grants.
+            if let task = gift.task, tasks.run(task: task)?.isBusy != true { gifts[id] = nil }
+        }
+    }
+
+    func canRelease(_ id: String, in c: WindowController) -> Bool {
+        gifts[id]?.controller === c || entry(tabID: id, in: c) != nil
+            || takenOvers.values.contains { $0.controller.c === c && $0.tabID == id }
+    }
+
+    /// Keep a tab in its own Space. Never choose between parallel agents by recency or give a page to an
+    /// outside app. With no active task in the pane, wait for a new prompt before doing any model work.
+    func give(_ id: String, in c: WindowController) {
+        guard c.agentTabAction(id) == .give, let page = c.loadPageInBackground(id), !page.isClosed else { return }
+        let pane = AgentPaneController.show(c)
+        let run = pane.model.run
+        for (task, link) in released where link.tabID == id { released[task] = nil }
+        if run.state.isActive, run.askedIn === c, run.askedSpaceID == c.currentSpaceID,
+           let w = run.runWindowID.flatMap({ AgentCenter.shared.windows[$0] }), w.spaceID == c.currentSpaceID,
+           page.profile === w.profile {
+            attach(page, id: id, to: run, window: w, in: c, select: w.activeTab == nil)
+            c.showToast("Tab given to Airc Agent")
+        } else {
+            if c.shownTabID != id { c.show(id, focus: false) }
+            pane.newTask()
+            gifts[id] = Gift(controller: c, page: page, spaceID: c.currentSpaceID, tabSpaceID: c.store.tab(id)?.spaceID)
+            c.showToast("Tab added to your next request")
+            follow()
+        }
+        refresh(c)
+        changed()
+    }
+
+    private func acceptGifts(_ run: AgentRunCenter, in c: WindowController, window w: AgentWindow) -> Bool {
+        var attached = false
+        for (id, gift) in gifts where gift.task == run.taskID {
+            gifts[id] = nil
+            guard gift.controller === c, gift.spaceID == w.spaceID, let tab = c.store.tab(id),
+                  tab.spaceID == gift.tabSpaceID, tab.profileID == w.profileID, let page = gift.page,
+                  c.engineTab(for: id) === page, page.profile === w.profile, !page.isClosed, entry(page) == nil,
+                  Self.canGive(page.url) else { continue }
+            attach(page, id: id, to: run, window: w, in: c, select: !attached || c.shownTabID == id)
+            attached = true
+        }
+        return attached
+    }
+
+    static func canGive(_ url: URL?) -> Bool {
+        guard let url, ["https", "http"].contains(url.scheme?.lowercased() ?? ""), let host = url.host else { return false }
+        return !AgentModelSettings.shared.isBlocked(host)
+    }
+
+    private func attach(_ page: EngineTab, id: String, to run: AgentRunCenter, window w: AgentWindow, in c: WindowController, select: Bool) {
+        let e = Hosted(page: page, controller: c, window: w, tabID: id, personOwned: true)
+        hosted.append(e)
+        let number = w.host(page, select: select)
+        if !c.visibleTabIDs.contains(id) {
+            park(e, in: c)
+            if !select, let active = w.activeTab, w.isParked(active) { w.engineWindow.activateTab(active) }
+        }
+        run.receivedTab(number, selected: select)
+    }
+
+    /// Release only this page. Reclaim a parked page before dropping the agent's handle so a failed move
+    /// leaves it intact. Unlike Stop or Take over, Continue must never reattach it automatically.
+    func release(_ id: String, in c: WindowController) {
+        guard canRelease(id, in: c) else { return }
+        if let e = entry(tabID: id, in: c), let w = e.window, let page = e.page, let number = w.hostedID(page) {
+            let active = w.activeTab === page
+            let run = run(of: w)
+            if w.isParked(page) {
+                guard reclaim(id, into: c) === page else { return c.showToast("Couldn’t move this tab back") }
+                if let shown = c.shownTabID.flatMap({ c.engineTab(for: $0) }) { c.engineWindow.activateTab(shown) }
+            }
+            let row = AgentActivityModel.rowID(window: w.id, tab: number)
+            AgentPrompts.shared.cancelForRelease(page)
+            AgentNeedsYou.withdraw(rowID: row)
+            AgentActivity.shared.tookOver(row, page: page)
+            w.unhost(number, closing: false)
+            run?.releasedTab(number, active: active)
+        }
+        gifts[id] = nil
+        for (task, link) in released where link.tabID == id { released[task] = nil }
+        for (task, link) in takenOvers where link.tabID == id { takenOvers[task] = nil }
+        let pane = AgentPaneController.pane(of: c)
+        pane?.model.releasedTab(id)
+        refresh(c)
+        changed()
+        if c.shownTabID == id, let page = c.engineTab(for: id) {
+            pane?.endFocusKeep()
+            c.window.makeFirstResponder(page.view)
+            page.focus()
+        }
+        c.showToast("This tab is yours")
+    }
+
     // MARK: Take over, Hand back, Stop
 
     /// Take over: the run's page in the main view, the person's now (the run stops; Hand back starts it again).
@@ -518,6 +646,9 @@ final class AgentMainView {
     func handBack(_ tabID: String, from c: WindowController, into w: AgentWindow, as agentTabID: Int?) -> String? {
         guard let page = c.engineTab(for: tabID), !page.isClosed else { return "The page is gone." }
         guard page.profile === w.profile else { return "The page is in another profile than the agent's." }
+        guard gifts[tabID] == nil, entry(page)?.window == nil || entry(page)?.window === w else {
+            return "Another task is using this tab."
+        }
         let task = w.taskID ?? ""
         takenOvers[task] = nil
         starts[task] = nil
@@ -530,7 +661,6 @@ final class AgentMainView {
             e.personOwned = true
             w.select(id)
         } else {
-            if let old = entry(page) { hosted.removeAll { $0 === old } }
             hosted.append(Hosted(page: page, controller: c, window: w, tabID: tabID, personOwned: true))
             w.host(page, as: agentTabID)
         }
@@ -760,6 +890,10 @@ final class AgentMainView {
         guard create else { return nil }
         let v = AgentMainChromeView(frame: .zero)
         // agentparallel: the bar acts on the task whose page it lies over, and opens the pane on that task.
+        v.bar.onRelease = { [weak self, weak c] in
+            guard let self, let c, let id = c.shownTabID else { return }
+            self.release(id, in: c)
+        }
         v.bar.onTakeOver = { [weak self, weak c] in
             guard let self, let c, let r = self.shownRun(in: c) else { return }
             AgentPaneController.show(c, task: r).model.takeOver()
@@ -798,9 +932,12 @@ final class AgentMainView {
 
     private func mode(_ c: WindowController) -> AgentMainChromeView.Mode {
         guard let id = c.shownTabID, c.store.split(containing: id) == nil || c.visibleTabIDs.count <= 1 else { return .off }
+        if gifts[id]?.controller === c { return .ready }
         if takenOvers.values.contains(where: { $0.tabID == id && $0.controller.c === c }) { return .takenOver }
         guard let e = entry(tabID: id, in: c), let w = e.window, let page = e.page, !w.isParked(page) else { return .off }
-        guard let run = run(of: w), run.state.isActive, run.runWindowID == w.id else { return .off }
+        guard let run = run(of: w), run.runWindowID == w.id else { return .off }
+        // Completed tasks retain the handle for follow-ups. Keep Release available without blocking input.
+        guard run.state.isActive else { return .ready }
         return .working(waiting: run.approval != nil)
     }
 

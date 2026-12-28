@@ -2850,6 +2850,171 @@
    ]
   },
   {
+   "id": "parityp01-posted",
+   "kind": "agents",
+   "script": "parityp01",
+   "mode": "posted",
+   "engines": {
+    "chromium": 57,
+    "webkit": 57
+   },
+   "limit": 300,
+   "seconds": {
+    "chromium": 19,
+    "webkit": 25
+   },
+   "paths": [
+    "S/Browser/MenuMoveAndBulk.swift",
+    "S/Browser/WindowActions.swift",
+    "K/StoreActions.swift"
+   ]
+  },
+  {
+   "id": "parityS09S11-posted",
+   "kind": "agents",
+   "script": "parityS09S11",
+   "mode": "posted",
+   "engines": {
+    "chromium": 23,
+    "webkit": 23
+   },
+   "limit": 300,
+   "seconds": {
+    "chromium": 6,
+    "webkit": 6
+   },
+   "paths": [
+    "S/Browser/MenuMoveAndBulk.swift",
+    "K/MoveToCommands.swift",
+    "K/BulkActions.swift"
+   ]
+  },
+  {
+   "id": "paritymoveto-real",
+   "kind": "agents",
+   "script": "paritymoveto",
+   "mode": "real",
+   "engines": {
+    "chromium": 21,
+    "webkit": 21
+   },
+   "limit": 300,
+   "seconds": {
+    "chromium": 32,
+    "webkit": 31
+   },
+   "paths": [
+    "S/Browser/MenuMoveAndBulk.swift",
+    "K/MoveToCommands.swift"
+   ]
+  },
+  {
+   "id": "ownerquote-real",
+   "kind": "agents",
+   "script": "ownerquote",
+   "mode": "real",
+   "engines": {
+    "chromium": 14,
+    "webkit": 14
+   },
+   "limit": 300,
+   "seconds": {
+    "chromium": 26,
+    "webkit": 25
+   },
+   "paths": [
+    "S/Browser/SelectionShare.swift"
+   ]
+  },
+  {
+   "id": "ownerfs-real",
+   "kind": "agents",
+   "script": "ownerfs",
+   "mode": "real",
+   "engines": {
+    "chromium": 35,
+    "webkit": 35
+   },
+   "limit": 300,
+   "seconds": {
+    "chromium": 36,
+    "webkit": 36
+   },
+   "paths": [
+    "S/Browser/FullScreen.swift"
+   ]
+  },
+  {
+   "id": "agenthandoff-posted",
+   "kind": "agents",
+   "script": "agenthandoff",
+   "mode": "posted",
+   "engines": {
+    "chromium": 52,
+    "webkit": 52
+   },
+   "limit": 240,
+   "seconds": {
+    "chromium": 22,
+    "webkit": 22
+   },
+   "paths": [
+    "S/Agent/AgentTabHandoff.swift",
+    "S/Agent/AgentMainView.swift",
+    "S/Agent/AgentMainViewChrome.swift",
+    "S/Agent/AgentRun.swift",
+    "S/Agent/AgentBridge.swift",
+    "S/Agent/AgentTools.swift",
+    "S/Agent/AgentWindow.swift",
+    "S/Agent/AgentPrompts.swift",
+    "S/Agent/AgentPageScripts.swift",
+    "S/Agent/AgentDriver+Chromium.swift",
+    "S/Agent/AgentDriver+WebKit.swift",
+    "S/Agent/Pane/AgentPaneModel.swift",
+    "S/Browser/WindowActions.swift",
+    "S/CommandBar/CommandBar.swift",
+    "S/Sidebar/AgentWatchView.swift",
+    "S/Sidebar/SidebarAgents.swift",
+    "S/Sidebar/SidebarTaskRows.swift"
+   ],
+   "note": "Give to Agent and Release to Me via Today, the Command Bar and the page. Local FakeModelServer, in-flight approval, parked tabs, Space changes and same-page state."
+  },
+  {
+   "id": "agenthandoff-real",
+   "kind": "agents",
+   "script": "agenthandoff",
+   "mode": "real",
+   "engines": {
+    "chromium": 64,
+    "webkit": 64
+   },
+   "limit": 240,
+   "seconds": {
+    "chromium": 42,
+    "webkit": 42
+   },
+   "paths": [
+    "S/Agent/AgentTabHandoff.swift",
+    "S/Agent/AgentMainView.swift",
+    "S/Agent/AgentMainViewChrome.swift",
+    "S/Agent/AgentRun.swift",
+    "S/Agent/AgentBridge.swift",
+    "S/Agent/AgentTools.swift",
+    "S/Agent/AgentWindow.swift",
+    "S/Agent/AgentPrompts.swift",
+    "S/Agent/AgentPageScripts.swift",
+    "S/Agent/AgentDriver+Chromium.swift",
+    "S/Agent/AgentDriver+WebKit.swift",
+    "S/Agent/Pane/AgentPaneModel.swift",
+    "S/Browser/WindowActions.swift",
+    "S/CommandBar/CommandBar.swift",
+    "S/Sidebar/AgentWatchView.swift",
+    "S/Sidebar/SidebarAgents.swift",
+    "S/Sidebar/SidebarTaskRows.swift"
+   ],
+   "note": "Give to Agent and Release to Me via Today, the Command Bar and the page. Local FakeModelServer, in-flight approval, parked tabs, Space changes and same-page state."
+  },
+  {
    "id": "agentspace-real",
    "kind": "agents",
    "script": "agentspace",

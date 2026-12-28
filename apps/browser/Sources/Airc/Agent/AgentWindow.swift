@@ -249,7 +249,7 @@ final class AgentWindow: NSObject, EngineWindowDelegate, EngineTabDelegate {
     /// A page in a person's window becomes one of this window's tabs (shown to the agent: the active one). Its delegate
     /// stays the person's window; AgentMainView forwards what this window needs.
     @discardableResult
-    func host(_ page: EngineTab, as wanted: Int? = nil) -> Int {
+    func host(_ page: EngineTab, as wanted: Int? = nil, select: Bool = true) -> Int {
         let id: Int
         if let wanted, wanted < AgentWindow.nextTabID, !tabs.contains(where: { $0.id == wanted }) { id = wanted } else {
             id = AgentWindow.nextTabID
@@ -257,7 +257,7 @@ final class AgentWindow: NSObject, EngineWindowDelegate, EngineTabDelegate {
         }
         tabs.append(Tab(id: id, tab: page, hosted: true))
         outside.insert(ObjectIdentifier(page))
-        activeTabID = id
+        if select || activeTabID == nil { activeTabID = id }
         if let w = page.view.window { driver.prepare(page, in: w, visible: true) { _ in } }
         driver.holdFramesOnHide(page, true)
         onTabsChanged?()
@@ -320,7 +320,7 @@ final class AgentWindow: NSObject, EngineWindowDelegate, EngineTabDelegate {
     private func rearmAfterMove(_ page: EngineTab) {
         #if canImport(AircCore)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self, weak page] in
-            guard let self, let page, !page.isClosed else { return }
+            guard let self, let page, !page.isClosed, self.isHosted(page) else { return }
             (self.driver as? ChromiumAgentDriver)?.rearm(page)
         }
         #endif

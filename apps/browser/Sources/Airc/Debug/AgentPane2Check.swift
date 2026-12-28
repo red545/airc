@@ -61,6 +61,7 @@ final class AgentPane2Check {
     var pathDir: URL { root.appendingPathComponent("path") }
     /// The `.command` files Airc asked Terminal to open.
     var terminalFiles: [URL] = []
+    let focusPeer = AgentPaneFocusPeer()
     private var savedOpener: ((URL) -> Void)?
     static let signInPage = "<title>Sign in to Codex (fixture)</title><h1>Sign in</h1><p>The fake Codex finishes by itself.</p>"
     static let form = "<title>Order form</title><style>body{margin:0;font:16px sans-serif}.pad{height:3200px;background:linear-gradient(#fff,#dde)}</style>"
@@ -598,6 +599,7 @@ final class AgentPane2Check {
     // MARK: Finish
 
     func finish() {
+        focusPeer.stop()
         AgentButtonHint.close()
         model?.cancelSetup()
         if let o = savedOpener { AgentCLISetupFiles.openInTerminal = o }

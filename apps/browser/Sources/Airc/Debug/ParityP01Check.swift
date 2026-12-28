@@ -189,7 +189,7 @@ extension SnapshotRunner {
             }
             // Today (Arc 1.170's Today tab menu, plus Pin and Favorites as Airc's rows offer them).
             let today = model("Alpha")
-            check(p01Titles(today) == ["Copy Link", "Share", "Change Icon…", "Rename…", "Mute", "Customize Page…", "Add Split View", "Duplicate", "Move to",
+            check(p01Titles(today) == ["Copy Link", "Share", "Change Icon…", "Rename…", "Mute", "Customize Page…", "Give to Agent", "Add Split View", "Duplicate", "Move to",
                                        "Move to New Window", "—", "Pin Tab", "Add to Favorites", "—", "Archive Tab", "Archive Tabs Below"]
                   && p01Titles(today, alternates: true).contains("Copy Link as Markdown"),
                   "parityp01: Today tab menu: Arc's actions in Arc's order (\(p01Titles(today, alternates: true).joined(separator: ", ")))")
@@ -201,7 +201,7 @@ extension SnapshotRunner {
             let pinned = model("P")
             let edit = pinned.first { $0["title"] as? String == "Edit Pinned Page" }?["submenu"] as? [[String: Any]] ?? []
             // moveto (S09): Arc 1.171's tab-menu order and titles, decoded from its binary (artifacts/moveto/REPORT.md).
-            check(p01Titles(pinned) == ["Show Hover Preview", "—", "Copy Link", "Share", "—", "Change Icon…", "Rename…", "Mute", "Edit Pinned Page",
+            check(p01Titles(pinned) == ["Show Hover Preview", "—", "Copy Link", "Share", "—", "Change Icon…", "Rename…", "Mute", "Give to Agent", "Edit Pinned Page",
                                         "Back to Pinned URL", "—", "Open in Split View", "Duplicate", "Move to", "—", "Unpin", "Add to Favorites",
                                         "Close Tab", "Remove Pin", "—", "Customize Page…"]
                   && p01Titles(edit) == ["Edit…", "Replace Pinned URL with Current"] && p01Enabled(edit, "Replace Pinned URL with Current") == true,
@@ -220,7 +220,7 @@ extension SnapshotRunner {
                   + "(\(p01Titles(unloaded).joined(separator: ", ")))")
             // Favorite.
             let fav = model("F")
-            check(p01Titles(fav) == ["Show Hover Preview", "—", "Copy Link", "Share", "—", "Change Icon…", "Mute", "Edit Pinned Page", "—",
+            check(p01Titles(fav) == ["Show Hover Preview", "—", "Copy Link", "Share", "—", "Change Icon…", "Mute", "Give to Agent", "Edit Pinned Page", "—",
                                      "Open in Split View", "Move to", "—", "Unfavorite", "Close Favorite", "Remove Favorite", "—", "Customize Page…"],
                   "parityp01: Favorite menu (\(p01Titles(fav).joined(separator: ", ")))")
             // A Favorite on a site that counts unread items (built in memory: nothing loads): Arc's "Show Unread Badge",

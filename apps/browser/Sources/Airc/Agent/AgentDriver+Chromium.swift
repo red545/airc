@@ -46,7 +46,7 @@ final class ChromiumAgentDriver: AgentPageDriver {
 
     /// Arms the page unless it rests (its next wake arms it).
     private func armUnlessResting(_ tab: EngineTab) {
-        if idleRest?.isResting(tab) == true { return }
+        guard kept.contains(ObjectIdentifier(tab)), idleRest?.isResting(tab) != true else { return }
         arm(tab) { _ in }
     }
 
@@ -72,13 +72,24 @@ final class ChromiumAgentDriver: AgentPageDriver {
         arm(tab, completion)
     }
 
+    /// Each arm can install a new-document script. A live handoff removes those registrations as well as
+    /// the current document's overrides, even when the DevTools session survives the move.
+    private var guardScripts: [ObjectIdentifier: Set<String>] = [:]
+
     /// What lives in the DevTools session (and goes with it): focus emulation (visible, focused), no native drags,
     /// the page guards in every new document and in this one.
     private func arm(_ tab: EngineTab, _ completion: @escaping (String?) -> Void) {
         call(tab, "Emulation.setFocusEmulationEnabled", ["enabled": true]) { [weak self] _, error in
-            guard let self else { return completion(error) }
+            let key = ObjectIdentifier(tab)
+            guard let self, self.kept.contains(key) else { return completion(error) }
             self.call(tab, "Input.setInterceptDrags", ["enabled": true]) { _, _ in
-                self.call(tab, "Page.addScriptToEvaluateOnNewDocument", ["source": AgentPageScripts.guards]) { _, _ in
+                guard self.kept.contains(key) else { return completion(error) }
+                self.call(tab, "Page.addScriptToEvaluateOnNewDocument", ["source": AgentPageScripts.guards]) { result, _ in
+                    if let id = result?["identifier"] as? String {
+                        if self.kept.contains(key) { self.guardScripts[key, default: []].insert(id) }
+                        else { self.call(tab, "Page.removeScriptToEvaluateOnNewDocument", ["identifier": id]) { _, _ in } }
+                    }
+                    guard self.kept.contains(key) else { return completion(error) }
                     self.call(tab, "Runtime.evaluate", ["expression": AgentPageScripts.guards]) { _, _ in completion(error) }
                 }
             }
@@ -116,6 +127,9 @@ final class ChromiumAgentDriver: AgentPageDriver {
     func release(_ tab: EngineTab) {
         kept.remove(ObjectIdentifier(tab))
         loops[ObjectIdentifier(tab)] = nil
+        for id in guardScripts.removeValue(forKey: ObjectIdentifier(tab)) ?? [] {
+            call(tab, "Page.removeScriptToEvaluateOnNewDocument", ["identifier": id]) { _, _ in }
+        }
         idleRest?.forget(tab)
     }
 
@@ -242,6 +256,7 @@ final class ChromiumAgentDriver: AgentPageDriver {
         idleRest?.forget(tab)
         call(tab, "Emulation.setFocusEmulationEnabled", ["enabled": false]) { _, _ in }
         call(tab, "Input.setInterceptDrags", ["enabled": false]) { _, _ in }
+        call(tab, "Runtime.evaluate", ["expression": AgentPageScripts.removeGuards]) { _, _ in }
     }
 
     func capture(_ tab: EngineTab, completion: @escaping (Result<CGImage, AgentDriverError>) -> Void) {
@@ -320,9 +335,11 @@ final class ChromiumAgentDriver: AgentPageDriver {
     func scroll(_ tab: EngineTab, at p: CGPoint, dx: CGFloat, dy: CGFloat, modifiers: AgentModifiers,
                 completion: @escaping (String?) -> Void) {
         need(tab)
+        let place = AgentPrompts.agentPlace(of: tab)
         let finished: (String?) -> Void = { [weak self] error in
             guard let error, let self else { return completion(nil) }
             if error.contains("closed") || tab.isClosed { return completion(error) }
+            if let (owner, id) = place, owner.tab(id) !== tab { return completion("The person took back this tab.") }
             self.wheelFallbacks += 1
             self.scriptScroll(tab, at: p, dx: dx, dy: dy, completion: completion)
         }

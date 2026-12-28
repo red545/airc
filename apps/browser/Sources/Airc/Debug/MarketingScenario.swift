@@ -58,6 +58,7 @@ extension SnapshotRunner {
             case "sharing": mkSharingShots(d)   // MarketingSharing.swift: Share Space…, a shared Space's import preview
             case "feedback": mkFeedbackShots(d)   // MarketingFeedback.swift: Help › Send Feedback…
             case "whatsnew": mkWhatsNewShots(d)   // MarketingWhatsNew.swift: the What's new card after an update
+            case "agenthandoff": mkAgentPaneShots(d, handoffOnly: true)
             case "agents": mkAgentsShots(d)   // MarketingAgents.swift: the Agents folder and Watch
             case "profilesignin": mkProfileSignInShot(); mkProfileJourneyShots()
             case "browser": mkBrowserShots(d)

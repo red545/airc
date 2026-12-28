@@ -539,6 +539,7 @@ extension WindowController {
             m.add("Rename…") { [weak self] in self?.renameTodayTab(t.id) }
             m.add(t.isMuted ? "Unmute" : "Mute") { [weak self] in self?.toggleMute(t.id) }
             addCustomizePage(to: m, tabID: t.id)
+            addAgentTabAction(to: m, id: t.id)
             // P19c (L05): an Easel's row can't be a split's pane (P19b), so it has no Add Split View.
             if store.canBeSplitPane(t.id) {
                 m.add("Add Split View", ShortcutCenter.hint("tabs.newSplit", "⌃⇧+")) { [weak self] in self?.newSplitView(anchor: t.id) }
@@ -596,6 +597,7 @@ extension WindowController {
             if let t, live != nil {
                 m.add(t.isMuted ? "Unmute" : "Mute") { [weak self] in self?.toggleMute(t.id) }
             }
+            if let t { addAgentTabAction(to: m, id: t.id) }
             let pinnedURL = NSMenuItem(title: "Edit Pinned Page", action: nil, keyEquivalent: "")
             let sub = NSMenu()
             sub.add("Edit…") { [weak self] in self?.editSavedURL(item.id) }

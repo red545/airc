@@ -206,6 +206,7 @@ final class WebKitAgentDriver: AgentPageDriver {
         visible.remove(ObjectIdentifier(tab))
         forget(tab)
         guard let v = web(tab) else { return }
+        v.evaluateJavaScript(AgentPageScripts.removeGuards, in: nil, in: .page) { _ in }
         let sel = NSSelectorFromString("_setWindowOcclusionDetectionEnabled:")
         if v.responds(to: sel) {
             typealias Set = @convention(c) (AnyObject, Selector, Bool) -> Void
@@ -249,7 +250,13 @@ final class WebKitAgentDriver: AgentPageDriver {
         guard let v = web(tab), let w = v.window else { return completion("not a WebKit page") }
         need(tab)
         // A new document since the last press may not have its guards yet (no dialogs, no native drags).
-        if e.kind == .pressed { return guardPage(v) { self.deliver(v, w, e, completion) } }
+        if e.kind == .pressed {
+            let place = AgentPrompts.agentPlace(of: tab)
+            return guardPage(v) {
+                if let (owner, id) = place, owner.tab(id) !== tab { return completion("The person took back this tab.") }
+                self.deliver(v, w, e, completion)
+            }
+        }
         deliver(v, w, e, completion)
     }
 

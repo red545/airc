@@ -3721,6 +3721,7 @@ extension WindowController: CommandBarHost {
             FeedbackSheet.show(from: self.window, app: app)
         })
         a += askAICommandActions()   // P07b: Arc's "New ChatGPT Message" (ChatGPTCommand.swift)
+        if let action = agentHandoffCommand() { a.append(action) }
         a += agentsCommandActions()   // Connect Claude and other AI apps… (Agent/AgentsConnect.swift)
         if currentTab != nil {
             a.append(.init(title: "Add Split View", symbol: "rectangle.split.2x1", hint: ShortcutCenter.hint("tabs.newSplit", "⌃⇧+"), keywords: ["split", "side", "pane"]) { [weak self] in

@@ -232,6 +232,14 @@ final class AgentPrompts {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.watchChanged() }
     }
 
+    /// Permanent release dismisses this page's pending questions, including the ones hidden with Not now.
+    func cancelForRelease(_ tab: EngineTab) {
+        for p in prompts where page(p.id) === tab {
+            drop(p.id)
+            reply(tab, frame: p.frame, origin: p.origin, main: p.isMainFrame, id: p.id, go: false, why: "tab released")
+        }
+    }
+
     /// "Not now": out of the way, still in Needs you until the agent gives up.
     func dismiss(_ id: String) {
         guard let i = prompts.firstIndex(where: { $0.id == id }), !prompts[i].dismissed else { return }

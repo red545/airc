@@ -120,6 +120,7 @@ struct SidebarTaskRow: View {
     /// The live page's Watch (the running task only).
     var watch: (() -> Void)? = nil
     var takeOver: (() -> Void)? = nil
+    var release: (() -> Void)? = nil
     /// The page's favicon (the running task's page, else its first site's cached icon).
     var icon: NSImage? = nil
     @State private var hovered = false
@@ -131,6 +132,7 @@ struct SidebarTaskRow: View {
             .contextMenu {
                 Button("Open") { open() }
                 if let watch { Button("Watch the Page") { watch() } }
+                if let release { Button("Release to Me") { release() } }
                 if let takeOver { Button("Take Over the Page") { takeOver() } }
                 if let stop { Button("Stop") { stop() } }
                 Divider()

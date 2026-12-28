@@ -129,14 +129,29 @@ enum AgentPageScripts {
     /// once (an off-screen sheet would block the page and every later call), "Leave site?" is never asked, and no
     /// native drag starts (a drag session follows the person's real pointer and writes the drag pasteboard).
     static let guards = """
-    (function(){if(window.__aircAgentPage)return true;window.__aircAgentPage=true;
-    window.alert=function(){};window.confirm=function(){return false};window.prompt=function(){return null};
-    var add=EventTarget.prototype.addEventListener;
-    EventTarget.prototype.addEventListener=function(t,f,o){if(t==='beforeunload')return;return add.call(this,t,f,o);};
-    try{Object.defineProperty(window,'onbeforeunload',{configurable:true,get:function(){return null},set:function(){}});}catch(e){}
-    add.call(document,'dragstart',function(e){e.preventDefault();},true);
+    (function(){if(window.__aircAgentPage)return true;
+    var undo=[],add=EventTarget.prototype.addEventListener,remove=EventTarget.prototype.removeEventListener;
+    function replace(obj,key,fn){
+      var old=obj[key];obj[key]=fn;
+      undo.push(function(){if(obj[key]===fn)obj[key]=old;});
+    }
+    replace(window,'alert',function(){});replace(window,'confirm',function(){return false});replace(window,'prompt',function(){return null});
+    replace(EventTarget.prototype,'addEventListener',function(t,f,o){if(t==='beforeunload')return;return add.call(this,t,f,o);});
+    try{
+      var desc=Object.getOwnPropertyDescriptor(window,'onbeforeunload'),get=function(){return null};
+      Object.defineProperty(window,'onbeforeunload',{configurable:true,get:get,set:function(){}});
+      undo.push(function(){var d=Object.getOwnPropertyDescriptor(window,'onbeforeunload');
+        if(d&&d.get===get){if(desc)Object.defineProperty(window,'onbeforeunload',desc);else delete window.onbeforeunload;}});
+    }catch(e){}
+    function blockDrag(e){e.preventDefault();}
+    add.call(document,'dragstart',blockDrag,true);
+    window.__aircAgentPage=function(){delete window.__aircAgentPage;
+      remove.call(document,'dragstart',blockDrag,true);undo.forEach(function(f){try{f();}catch(e){}});};
     return true;})()
     """
+
+    /// Put this document back in ordinary browsing mode without a load. Leave page-installed replacements alone.
+    static let removeGuards = "if(typeof window.__aircAgentPage==='function')window.__aircAgentPage();true"
 
     static func jsString(_ s: String) -> String {
         let data = (try? JSONSerialization.data(withJSONObject: [s])) ?? Data("[\"\"]".utf8)

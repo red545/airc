@@ -265,6 +265,11 @@ final class SidebarAgentsView: NSView {
     /// Take over: the page becomes this window's tab. Shows why not in a toast when it can't.
     func takeOver(_ rowID: String) {
         guard let c = controller, let row = AgentActivity.shared.model.row(rowID), row.isLive else { return }
+        if let run = AgentTaskCenter.shared.run(agentWindow: row.window), let e = AgentMainView.shared.entry(for: run),
+           let owner = e.controller, e.window?.activeTabID == row.tab {
+            closeWatch()
+            return AgentPaneController.show(owner, task: run).model.takeOver()
+        }
         if watch?.rowID == rowID { closeWatch() }
         if let why = AgentCenter.shared.takeOver(window: row.window, tab: row.tab, into: c) { c.showToast(why) }
     }
@@ -499,6 +504,7 @@ private struct AgentTaskFolderRow: View {
                        stop: t.status == .running || t.status == .waiting ? { model.view?.stopTask(t.id) } : nil,
                        watch: page.map { id in { model.view?.openWatch(id) } },
                        takeOver: page.map { id in { model.view?.takeOver(id) } },
+                       release: line.liveRowID.map { id in { model.view?.releaseTab(id) } },
                        icon: model.view?.taskIcon(line))
             .background(GeometryReader { g in
                 Color.clear
@@ -631,6 +637,7 @@ private struct AgentFolderRow: View {
     @ViewBuilder private var menu: some View {
         if item.live {
             Button("Watch") { model.view?.openWatch(item.id) }
+            Button("Release to Me") { model.view?.releaseTab(item.id) }
             Button("Take Over") { model.view?.takeOver(item.id) }
             Divider()
             Button("Stop \(item.client)") { model.view?.stop(item.id) }

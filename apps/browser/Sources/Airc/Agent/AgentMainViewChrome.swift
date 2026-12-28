@@ -10,6 +10,7 @@ import SwiftUI
 final class AgentMainChromeView: NSView {
     enum Mode: Equatable {
         case off
+        case ready
         /// The agent drives the page. `waiting`: it waits for the person's OK in the pane.
         case working(waiting: Bool)
         /// The person took the tab over; Hand back gives it to the agent again.
@@ -20,11 +21,13 @@ final class AgentMainChromeView: NSView {
         @Published var mode: Mode = .off
         @Published var hint: String?
         @Published var name = "Airc Agent"
+        @Published var compact = false
         /// The buttons' frames in the bar's own space (top left), for the clicks AgentMainChromeView dispatches itself.
         var hitRects: [String: CGRect] = [:]
         @Published var pressed: String?
         /// The capsule's size (its buttons' frames in `hitRects` are in its own space).
         var capsule: CGSize = .zero
+        var onRelease: () -> Void = {}
         var onTakeOver: () -> Void = {}
         var onStop: () -> Void = {}
         var onHandBack: () -> Void = {}
@@ -120,14 +123,14 @@ final class AgentMainChromeView: NSView {
         mode = m
         // The pill's buttons replace the bar's (and back): the new ones report their frames once drawn. Other mode
         // changes keep the same buttons, whose frames are reported only when they move, so those keep theirs.
-        if (was == .takenOver) != (m == .takenOver) { bar.hitRects = [:] }
+        if (was == .takenOver) != (m == .takenOver) || (was == .ready) != (m == .ready) { bar.hitRects = [:] }
         bar.mode = m
         isHidden = m == .off
         barHost.isHidden = m == .off
         if m == .off { bar.hint = nil; setActing(false) }
         let target: Float
         switch m {
-        case .off: target = 0
+        case .off, .ready: target = 0
         case .working: target = acting ? 1 : 0.7
         case .takenOver: target = 0
         }
@@ -219,6 +222,8 @@ final class AgentMainChromeView: NSView {
         // comes and goes above it (a click on it must land where it was). agentpolish (agentuxreview #12): at the bottom
         // of the page, so the site's own header (nav, search, sign-in, cookie bars) stays visible and, after Take over,
         // usable; the page itself never moves or resizes.
+        // With the pane open a narrow card may only fit the controls. Keep every button reachable.
+        if bar.compact != (bounds.width < 520) { bar.compact = bounds.width < 520 }
         let size = barHost.fittingSize
         let w = min(bounds.width - 24, max(size.width, mode == .takenOver ? 120 : 200))
         barHost.frame = NSRect(x: ((bounds.width - w) / 2).rounded(), y: max(0, bounds.height - Self.barBottomInset - Self.barHostHeight),
@@ -265,6 +270,7 @@ final class AgentMainChromeView: NSView {
 
     private func fire(_ key: String) {
         switch key {
+        case "release": bar.onRelease()
         case "takeover": bar.onTakeOver()
         case "handback": bar.onHandBack()
         case "stop": bar.onStop()
@@ -404,6 +410,10 @@ struct AgentMainBar: View {
             }
             HStack(spacing: 8) {
                 switch model.mode {
+                case .ready:
+                    Image(systemName: "sparkle").foregroundStyle(theme.accent.color)
+                    Text("Ready for Airc Agent").aircFont(AircFont.caption).foregroundStyle(theme.surfaceText.color)
+                    release
                 case .takenOver:
                     // agentpolish: the person uses the page now: a compact pill (who waits is in its tooltip and the
                     // pane), so it covers as little of the page as it can.
@@ -419,12 +429,16 @@ struct AgentMainBar: View {
                         .modifier(BarHit(key: "stop", pill: true, model: model))
                 default:
                     Image(systemName: "sparkle").font(.system(size: 11, weight: .semibold)).foregroundStyle(theme.accent.color)
-                    Text(title).aircFont(AircFont.caption).foregroundStyle(theme.surfaceText.color).lineLimit(1)
-                        .testAnchor("agentmain.bar.title")
-                    Spacer(minLength: 6)
+                        .help(title).accessibilityLabel(title)
+                    if !model.compact {
+                        Text(title).aircFont(AircFont.caption).foregroundStyle(theme.surfaceText.color).lineLimit(1)
+                            .testAnchor("agentmain.bar.title")
+                        Spacer(minLength: 6)
+                    }
                     Button("Take over") { model.onTakeOver() }.buttonStyle(.airc(.secondary, size: .small)).testAnchor("agentmain.takeover")
                         .help("Use this page yourself; the agent waits until you hand it back")
                         .modifier(BarHit(key: "takeover", pill: false, model: model))
+                    release
                     Button("Stop") { model.onStop() }.buttonStyle(.airc(.secondary, size: .small)).testAnchor("agentmain.stop")
                         .help("Stop the task")
                         .modifier(BarHit(key: "stop", pill: false, model: model))
@@ -442,6 +456,13 @@ struct AgentMainBar: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         .testAnchor("agentmain.bar")
+    }
+
+    private var release: some View {
+        Button("Release to me") { model.onRelease() }
+            .buttonStyle(.airc(.secondary, size: .small)).testAnchor("agentmain.release")
+            .help("Keep this tab and remove it from the task")
+            .modifier(BarHit(key: "release", pill: false, model: model))
     }
 
     static let space = "agentmain.bar.space"

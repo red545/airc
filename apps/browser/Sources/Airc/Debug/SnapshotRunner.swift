@@ -363,6 +363,7 @@ final class SnapshotRunner {
         case "parityarchboost": parityArchBoostScenario()   // LIB-2 Clear Archive by age + Undo, BST-2 Boost files (ParityArchBoostCheck.swift)
         case "notes-read": notesReadScenario()
         case "parityp13b", "parityp13b-relaunch": parityP13bScenario()   // P13b: a note's title field, notes dragged into splits
+        case "agenthandoff": agentHandoffScenario()   // AgentHandoffCheck.swift
         case "agentspace": agentSpaceScenario()   // Space ownership (AgentSpaceCheck.swift)
         case "agentspike": agentSpikeScenario()   // the agent server end to end (AgentSpikeCheck.swift)
         case "agentwatch2": agentWatch2Scenario()   // watchfix: MCP windows live in Watch, attributed passkey prompts (AgentWatch2Check.swift)
@@ -999,7 +1000,11 @@ final class SnapshotRunner {
             let frameView = root.superview ?? root
             let base = render(frameView)
             overlays.forEach { $0.isHidden = false }
-            let overlayImages = overlays.map { ($0.frame, render($0)) }
+            var overlayImages = overlays.map { ($0.frame, render($0)) }
+            // The engine snapshot covers the card. Composite its own agent bar above it, below root overlays.
+            if let chrome = AgentMainView.shared.chromeView(c), !chrome.isHidden {
+                overlayImages.insert((root.convert(chrome.bounds, from: chrome), render(chrome)), at: 0)
+            }
             let cardFrame = c.card.frame
             // Peek's page goes into its card (window coordinates → root's flipped ones).
             let peekRect: NSRect? = c.peek.map { p in root.convert(p.view.pageHost.convert(p.view.pageHost.bounds, to: nil), from: nil) }

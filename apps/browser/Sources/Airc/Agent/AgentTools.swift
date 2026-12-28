@@ -200,8 +200,9 @@ extension AgentCenter {
     /// Asks the engine for the focused field's saved logins (username and site only reach Airc), picks one and has the
     /// engine fill it. Chromium only: the WebKit dev engine has no password store.
     func fillSavedLogin(_ a: [String: Any], _ s: AgentSession, _ done: @escaping (AgentResult) -> Void) {
-        withTab(a, s, done) { [self] _, tab in
+        withTab(a, s, done) { [self] w, tab in
             #if canImport(AircCore)
+            let handle = w.hostedID(tab)
             guard let chromium = app?.engine as? ChromiumEngine else { return done(.error("Saved logins fill on the Chromium engine only.")) }
             clearLoginRows(tab)
             _ = chromium.showAutofillSuggestions(in: tab, passwords: true)
@@ -214,6 +215,7 @@ extension AgentCenter {
             }
             func poll() {
                 guard !tab.isClosed else { return done(.error("The tab closed.")) }
+                guard let handle, w.tab(handle) === tab else { return finish(.error("The person took back this tab.")) }
                 guard let entry = loginRows[ObjectIdentifier(tab)] else {
                     if Date() > deadline {
                         return finish(.error("No saved login was offered here. Click the username or password field first; this profile may have none for the site."))
@@ -330,11 +332,13 @@ extension AgentCenter {
     }
 
     /// Runs `steps` one after another; stops at the first failure.
-    private func sequence(_ steps: [(@escaping (String?) -> Void) -> Void], _ done: @escaping (String?) -> Void) {
+    private func sequence(_ w: AgentWindow, _ tab: EngineTab, _ steps: [(@escaping (String?) -> Void) -> Void], _ done: @escaping (String?) -> Void) {
+        let handle = w.hostedID(tab)
         var rest = steps[...]
         func next(_ error: String?) {
             if let error { return done(error) }
             guard let step = rest.popFirst() else { return done(nil) }
+            guard let handle, w.tab(handle) === tab else { return done("The person took back this tab.") }
             step(next)
         }
         next(nil)
@@ -380,11 +384,11 @@ extension AgentCenter {
                 let count = action == "double_click" ? 2 : action == "triple_click" ? 3 : 1
                 var steps = [move(target ?? w.cursor)]
                 for n in 1...count { steps += [press(.pressed, button, n), press(.released, button, n)] }
-                sequence(steps, ok)
+                sequence(w, tab, steps, ok)
             case "right_click":
                 let p = target ?? w.cursor
                 w.cursor = p
-                sequence([move(p), { next in d.scriptContextClick(tab, at: p, completion: next) }], ok)
+                sequence(w, tab, [move(p), { next in d.scriptContextClick(tab, at: p, completion: next) }], ok)
             case "left_click_drag":
                 guard let start = point(a["start_coordinate"]), let end = target, inside(start) else {
                     return done(.error("start_coordinate and coordinate are [x, y] inside the screenshot"))
@@ -395,16 +399,16 @@ extension AgentCenter {
                     steps.append(move(CGPoint(x: start.x + (end.x - start.x) * f, y: start.y + (end.y - start.y) * f), held: .left))
                 }
                 steps.append(press(.released, .left, 1))
-                sequence(steps, ok)
+                sequence(w, tab, steps, ok)
             case "mouse_move":
                 guard let p = target else { return done(.error("coordinate is required")) }
-                sequence([move(p, held: s.leftDown ? .left : .none)], ok)
+                sequence(w, tab, [move(p, held: s.leftDown ? .left : .none)], ok)
             case "left_mouse_down":
                 s.leftDown = true
-                sequence([press(.pressed, .left, 1)], ok)
+                sequence(w, tab, [press(.pressed, .left, 1)], ok)
             case "left_mouse_up":
                 s.leftDown = false
-                sequence([press(.released, .left, 1)], ok)
+                sequence(w, tab, [press(.released, .left, 1)], ok)
             case "cursor_position":
                 done(.text("X=\(Int(w.cursor.x)), Y=\(Int(w.cursor.y))"))
             case "scroll":
@@ -418,7 +422,7 @@ extension AgentCenter {
                 case "right": dx = amount
                 default: return done(.error("scroll_direction is up, down, left or right"))
                 }
-                sequence([move(p), { next in d.scroll(tab, at: p, dx: dx, dy: dy, modifiers: mods, completion: next) }], ok)
+                sequence(w, tab, [move(p), { next in d.scroll(tab, at: p, dx: dx, dy: dy, modifiers: mods, completion: next) }], ok)
             case "type":
                 guard let text = a["text"] as? String else { return done(.error("text is required")) }
                 type(text, w, tab, ok)
@@ -491,7 +495,7 @@ extension AgentCenter {
             }
         }
         flush()
-        sequence(steps, done)
+        sequence(w, tab, steps, done)
     }
 
     private func key(_ combo: String, times: Int, hold: Double, _ w: AgentWindow, _ tab: EngineTab, _ done: @escaping (String?) -> Void) {
@@ -512,7 +516,7 @@ extension AgentCenter {
         if shortcut, letter == "a" || letter == "z" || letter == "y" {
             let command = letter == "a" ? "selectAll" : (letter == "y" || mods.contains(.shift)) ? "redo" : "undo"
             let one: (@escaping (String?) -> Void) -> Void = { next in d.editCommand(tab, command, completion: next) }
-            return sequence(Array(repeating: one, count: times), done)
+            return sequence(w, tab, Array(repeating: one, count: times), done)
         }
         var steps: [(@escaping (String?) -> Void) -> Void] = []
         for _ in 0..<times {
@@ -520,7 +524,7 @@ extension AgentCenter {
             if hold > 0 { steps.append { next in DispatchQueue.main.asyncAfter(deadline: .now() + hold) { next(nil) } } }
             steps.append { next in d.key(tab, k, down: false, modifiers: mods, completion: next) }
         }
-        sequence(steps, done)
+        sequence(w, tab, steps, done)
     }
 
     // MARK: Page answers
@@ -544,11 +548,14 @@ extension AgentCenter {
     }
 
     func waitForLoad(_ w: AgentWindow, _ tab: EngineTab, timeout: Double, _ done: @escaping (AgentResult) -> Void) {
+        let handle = w.hostedID(tab)
         let deadline = Date().addingTimeInterval(timeout)
         // A navigation may not have started yet in this turn: look after a moment.
         func poll() {
             guard !tab.isClosed else { return done(.error("The tab closed.")) }
+            guard let handle, w.tab(handle) === tab else { return done(.error("The person took back this tab.")) }
             w.driver.evaluate(tab, AgentPageScripts.state) { value in
+                guard w.tab(handle) === tab else { return done(.error("The person took back this tab.")) }
                 let s = agentJSON(value)
                 let complete = s?["readyState"] as? String == "complete" && !tab.isLoading
                 if complete || Date() > deadline {

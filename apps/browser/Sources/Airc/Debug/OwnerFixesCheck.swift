@@ -77,7 +77,7 @@ extension SnapshotRunner {
     /// A real ⌃-click at `point` (window points of `w`), then, in the root menu it opens, real ↓ until an item whose
     /// title `matches` is highlighted, and Return. `done(picked title or nil, the menu's titles, trace)` on main. The menu
     /// is always closed (Esc) when nothing was picked; the whole step is bounded (watchdog 20 s).
-    private func ownerMenuPick(at point: NSPoint, in w: NSWindow, posted: Bool = false, matching matches: @escaping (String) -> Bool,
+    func ownerMenuPick(at point: NSPoint, in w: NSWindow, posted: Bool = false, matching matches: @escaping (String) -> Bool,
                                _ done: @escaping (String?, [String], String) -> Void) {
         var trace: [String] = []
         var titles: [String] = []

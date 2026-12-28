@@ -93,7 +93,7 @@ extension SnapshotRunner {
             guard let a = c.store.tab(tab["A"]) else { return check(false, "parityS09S11: tab A") }
             let m = c.menu(for: .today(a))
             let t = titles(m)
-            check(t == ["Copy Link", "Share", "Change Icon…", "Rename…", "Mute", "Customize Page…", "Add Split View", "Duplicate", "Move to",
+            check(t == ["Copy Link", "Share", "Change Icon…", "Rename…", "Mute", "Customize Page…", "Give to Agent", "Add Split View", "Duplicate", "Move to",
                         "Move to New Window", "—", "Pin Tab", "Add to Favorites", "—", "Archive Tab", "Archive Tabs Below"]
                   && item(m, "Archive Tabs Below")?.isEnabled == true && item(m, "Move to")?.isEnabled == true,
                   "parityS09S11: a Today tab's menu, in Arc's order (\(t.joined(separator: ", ")))")

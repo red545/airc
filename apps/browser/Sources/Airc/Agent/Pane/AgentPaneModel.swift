@@ -515,7 +515,17 @@ final class AgentPaneModel: ObservableObject {
 
     func paneHidden() { armedStop = false }
 
+    func releasedTab(_ id: String) {
+        if page?.tabID == id { removedChipForTab = id; page = nil }
+        if takenOver?.tabID == id { takenOver = nil }
+        takenOvers = takenOvers.filter { $0.value.tabID != id }
+    }
+
     func removeChip() {
+        if let c = controller, let id = page?.tabID, AgentMainView.shared.isHosted(id),
+           AgentMainView.shared.entry(tabID: id, in: c) == nil {
+            return AgentMainView.shared.release(id, in: c)
+        }
         removedChipForTab = page?.tabID
         page = nil
     }

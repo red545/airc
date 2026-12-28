@@ -91,7 +91,7 @@ extension SnapshotRunner {
         // The menus, in Arc's order.
         run { [self] in
             let f = titles(entryMenu(fav))
-            check(f == ["Show Hover Preview", "—", "Copy Link", "Share", "—", "Change Icon…", "Edit Pinned Page", "—", "Open in Split View",
+            check(f == ["Show Hover Preview", "—", "Copy Link", "Share", "—", "Change Icon…", "Give to Agent", "Edit Pinned Page", "—", "Open in Split View",
                         "Move to", "—", "Unfavorite", "Close Favorite", "Remove Favorite"],
                   label("an unloaded Favorite's menu in Arc's order (\(f.joined(separator: ", ")))"))
             let mv = item(entryMenu(fav), "Move to")?.submenu
@@ -102,7 +102,7 @@ extension SnapshotRunner {
                   label("Favorite › Move to › lists its profile's Spaces, then the other profile (header, its Favorites and Spaces, "
                         + "with the cookies tooltip) (\(rows.joined(separator: ", ")); tooltips on \(cross))"))
             let p = titles(entryMenu(c.store.tab(bravo)?.itemID ?? ""))
-            check(p == ["Show Hover Preview", "—", "Copy Link", "Share", "—", "Change Icon…", "Rename…", "Mute", "Edit Pinned Page", "—",
+            check(p == ["Show Hover Preview", "—", "Copy Link", "Share", "—", "Change Icon…", "Rename…", "Mute", "Give to Agent", "Edit Pinned Page", "—",
                         "Open in Split View", "Duplicate", "Move to", "—", "Unpin", "Add to Favorites", "Close Tab", "Remove Pin", "—",
                         "Customize Page…"],
                   label("a loaded pinned tab's menu in Arc's order (\(p.joined(separator: ", ")))"))

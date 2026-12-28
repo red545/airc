@@ -102,7 +102,7 @@ final class AgentRunCenter: ObservableObject {
     private var generation = 0
     /// A turn's calls while they run: the ones not answered yet (the running one first) and the answers so far, so Stop
     /// can answer them all at once and keep the history valid.
-    private var inFlight: (pending: [AgentToolCall], outputs: [AgentToolOutput], notes: [String])?
+    private var inFlight: (pending: [AgentToolCall], outputs: [AgentToolOutput], notes: [String], key: String)?
     private var decide: ((Bool) -> Void)?
     /// Streamed text not yet shown (the panel updates at most every 50 ms, not per token).
     private var partialBuffer = ""
@@ -236,11 +236,51 @@ final class AgentRunCenter: ObservableObject {
         return Self.noteText(notes)
     }
 
+    // Ownership changes come from Airc, never the page. Tell both backends the numeric handle without
+    // putting a site-controlled title or a URL containing private data in an instruction.
+    private var tabChanges: [String] = []
+    private var lostCurrentTab = false
+
+    func receivedTab(_ id: Int, selected: Bool) {
+        let target = selected ? "It is your current tab." : "Use select_tab with tab \(id) to switch to it."
+        tabChanges.append("The person gave you tab \(id). \(target) Read it before acting. Do not reload it.")
+        steps.append(AgentStep(kind: .info, text: "You gave Airc Agent a tab."))
+    }
+
+    func releasedTab(_ id: Int, active: Bool) {
+        tabChanges.append("The person took back tab \(id). Do not use it or reopen it. Check list_tabs before continuing.")
+        steps.append(AgentStep(kind: .info, text: "You took back a tab."))
+        guard active else { return }
+        needChecks?.cancel()
+        if need?.kind == .page { need = nil }
+        guard state.isActive else { return }
+        // Never send an outstanding gesture, approval or the rest of this batch to the new active tab.
+        lostCurrentTab = true
+        if let f = inFlight {
+            generation += 1
+            decide = nil
+            finishApproval()
+            let cancelled = f.pending.map { AgentToolOutput(callID: $0.id, texts: [Self.tabLost], isError: true) }
+            runCalls([], outputs: f.outputs + cancelled, notes: f.notes, key: f.key)
+        } else if cli != nil, approval != nil {
+            answerApproval(allow: false)
+        }
+    }
+
+    private static let tabLost = "Not run. The person took back the current tab."
+    private func takeTabChanges() -> String? {
+        guard !tabChanges.isEmpty else { return nil }
+        defer { tabChanges = []; lostCurrentTab = false }
+        return tabChanges.joined(separator: "\n")
+    }
+
     /// The CLI's tool answer with the person's notes after it (Claude Code and Codex read them at that step).
     private func withNotes(_ r: AgentResult) -> AgentResult {
-        guard state.isActive, stopRequested == nil, let note = deliverNotes() else { return r }
+        guard state.isActive, stopRequested == nil else { return r }
         var r = r
-        r.content.append(["type": "text", "text": note])
+        for note in [takeTabChanges(), deliverNotes()].compactMap({ $0 }) {
+            r.content.append(["type": "text", "text": note])
+        }
         return r
     }
     /// Running, waiting for an OK, or queued for a free slot.
@@ -413,6 +453,8 @@ final class AgentRunCenter: ObservableObject {
         stop()
         reset(keepSteps: false)
         pendingNotes = []
+        tabChanges = []
+        lostCurrentTab = false
         privateWindow = false
         approval = nil
         decide = nil
@@ -458,6 +500,7 @@ final class AgentRunCenter: ObservableObject {
         // No step, time or token limit by default: only the person's own "Stop after N steps".
         if let why = budget.exceeded(steps: runSteps) { return end(.stopped(why)) }
         // No step limit, so a long task keeps its history small enough for the model's context.
+        if let changes = takeTabChanges() { conversation.addUser(changes) }
         conversation.pruneImages()
         conversation.shortenOldResults()
         event("turn")
@@ -529,8 +572,8 @@ final class AgentRunCenter: ObservableObject {
                 case .done:
                     if !said.isEmpty { self.steps.append(AgentStep(kind: .final, text: said)) }
                     // agentflow: the person wrote while this last turn ran: the task goes on with it.
-                    if self.stopRequested == nil, let note = self.deliverNotes() {
-                        conversation.addUser(note)
+                    if self.stopRequested == nil, !self.pendingNotes.isEmpty || !self.tabChanges.isEmpty {
+                        if let note = self.deliverNotes() { conversation.addUser(note) }
                         return self.turn(key: key)
                     }
                     self.end(.done)
@@ -563,12 +606,13 @@ final class AgentRunCenter: ObservableObject {
             if let why = stopRequested { return end(.stopped(why)) }
             return turn(key: key)
         }
-        inFlight = ([call] + Array(rest), outputs, notes)
+        inFlight = ([call] + Array(rest), outputs, notes, key)
         func next(_ out: AgentToolOutput, note: String? = nil) {
             runCalls(rest, outputs: outputs + [out], notes: notes + (note.map { [$0] } ?? []), key: key)
         }
         // Stopped, or a site the person blocked: the remaining calls are answered without running.
         if let why = stopRequested { return next(AgentToolOutput(callID: call.id, texts: ["Not run: \(why)"], isError: true)) }
+        if lostCurrentTab { return next(AgentToolOutput(callID: call.id, texts: [Self.tabLost], isError: true)) }
         if let e = call.inputError { return next(AgentToolOutput(callID: call.id, texts: [e], isError: true)) }
         // Started while the turn streamed: its answer (or wait for it).
         if let e = early[call.id] {
@@ -636,7 +680,7 @@ final class AgentRunCenter: ObservableObject {
     /// A call whose block is complete while the turn still streams: a read-only one starts now (in order, one at a
     /// time); anything else, and every call after it, waits for the turn's end.
     private func startEarly(_ call: AgentToolCall) {
-        guard earlyOpen, stopRequested == nil, let bridge, Self.readOnlyTools.contains(call.name), call.inputError == nil,
+        guard earlyOpen, !lostCurrentTab, stopRequested == nil, let bridge, Self.readOnlyTools.contains(call.name), call.inputError == nil,
               bridge.specs.first(where: { $0.name == call.name })?.problem(with: call.input) == nil,
               !AgentModelSettings.shared.isBlocked(bridge.window?.activeTab?.url?.host),
               budget.steps.map({ runSteps + earlyQueue.count + early.count < $0 }) ?? true else { earlyOpen = false; return }
@@ -646,7 +690,7 @@ final class AgentRunCenter: ObservableObject {
     }
 
     private func pumpEarly() {
-        guard !earlyRunning, !earlyQueue.isEmpty else { return }
+        guard !lostCurrentTab, !earlyRunning, !earlyQueue.isEmpty else { return }
         let call = earlyQueue.removeFirst()
         guard let e = early[call.id] else { return pumpEarly() }
         earlyRunning = true
@@ -670,6 +714,7 @@ final class AgentRunCenter: ObservableObject {
     /// injection warning (`note`: what Airc tells the model about it).
     private func runTool(_ name: String, _ input: [String: Any], _ done: @escaping (AgentResult, String?) -> Void) {
         guard let bridge else { return done(.error("The run ended."), nil) }
+        guard !lostCurrentTab else { return done(.error(Self.tabLost), nil) }
         let kind = AgentActionKind.of(tool: name)
         let site = (name == "navigate" || name == "open_tab")
             ? AgentRedaction.site(URL(string: input["url"] as? String ?? "")) : bridge.window?.activeTab.flatMap { AgentRedaction.site($0.url) }
@@ -701,6 +746,7 @@ final class AgentRunCenter: ObservableObject {
 
     private func callTool(_ name: String, _ input: [String: Any], kind: AgentActionKind, step: AgentStep, gen: Int, bridge: AgentBridge,
                           _ done: @escaping (AgentResult, String?) -> Void) {
+        guard !lostCurrentTab else { return done(.error(Self.tabLost), nil) }
         bridge.call(name, input) { [weak self] result in
             guard let self, gen == self.generation else { return }
             let untrusted = AgentBridge.output(result, callID: "").untrusted
@@ -737,6 +783,7 @@ final class AgentRunCenter: ObservableObject {
     /// `input`: the call's arguments: the card first gets a picture of exactly what the call will press (agentreplay,
     /// AgentBridge.approvalCrop, ≤ 0.8 s), then asks.
     private func askApproval(_ r: AgentApprovalRequest, input: [String: Any]? = nil, _ decide: @escaping (Bool) -> Void) {
+        guard !lostCurrentTab else { return decide(false) }
         if let input, r.crop == nil, let bridge {
             let gen = generation
             let asked = CACurrentMediaTime()
@@ -978,7 +1025,7 @@ extension AgentRunCenter {
         run.system = Self.system + Self.cliRules
         run.maxTurns = budget.steps.map { $0 + 10 }
         setPartial("")
-        run.send(text)
+        run.send([text, takeTabChanges()].compactMap { $0 }.joined(separator: "\n\n"))
     }
 
     /// The tools the CLI sees on the run's socket: the panel's tools by name and schema, each run through `gateCLI`.
@@ -1004,6 +1051,7 @@ extension AgentRunCenter {
             cli.stop()
             return done(.error("Not run: \(why)"))
         }
+        guard !lostCurrentTab else { return done(.error(Self.tabLost)) }
         if let problem = bridge.specs.first(where: { $0.name == name })?.problem(with: args) { return done(.error(problem)) }
         if let why = budget.exceeded(steps: runSteps) {
             stopRequested = why
@@ -1033,6 +1081,7 @@ extension AgentRunCenter {
             guard let risk else { return finish() }
             let site = (name == "navigate" || name == "open_tab") ? (host ?? "") : (bridge.window?.activeTab?.url.flatMap { AgentRedaction.site($0) } ?? host ?? "")
             self.askApproval(AgentApprovalRequest(risk: risk, site: site, tool: name, summary: facts?.summary), input: args) { allow in
+                guard !self.lostCurrentTab else { return done(.error(Self.tabLost)) }
                 if allow {
                     self.steps.append(AgentStep(kind: .decision, text: "Allowed: \(risk.category.verb) on \(site)"))
                     AgentCenter.shared.log(["event": "approval", "category": risk.category.rawValue, "allowed": true, "site": site])
@@ -1083,10 +1132,11 @@ extension AgentRunCenter {
                 if !t.text.isEmpty { steps.append(AgentStep(kind: .final, text: t.text)) }
                 if let why = stopRequested { return end(.stopped(why)) }
                 // agentflow: the person wrote after the CLI's last tool call: its next turn, in the same session.
-                if !pendingNotes.isEmpty, let path = cli?.executable {
+                if !pendingNotes.isEmpty || !tabChanges.isEmpty, let path = cli?.executable {
                     return DispatchQueue.main.async { [weak self] in
                         guard let self, self.state.isActive, self.stopRequested == nil, self.cliKind == kind else { return }
-                        guard let note = self.deliverNotes() else { return self.end(.done) }
+                        let note = self.deliverNotes() ?? ""
+                        guard !note.isEmpty || !self.tabChanges.isEmpty else { return self.end(.done) }
                         self.event("note turn")
                         self.cliSend(note, kind: kind, path: path)
                     }

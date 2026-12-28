@@ -3,6 +3,53 @@
 import AppKit
 import AircKit
 
+/// A second instance of this Test executable. It runs only AppKit, with no windows, browser
+/// profile or engine. The parent keeps the UI lock until the peer has exited.
+final class AgentPaneFocusPeer {
+    private static let argument = "--agentpane-focus-peer"
+    private let child = Process()
+    private let lifetime = Pipe()
+
+    static func runIfChild() {
+        guard CommandLine.arguments.dropFirst().elementsEqual([argument]),
+              ProcessInfo.processInfo.environment["AIRC_REAL_KEYS"] == "1" else { return }
+        let app = NSApplication.shared
+        app.setActivationPolicy(.accessory)
+        // EOF also handles an unexpected exit of the test runner.
+        DispatchQueue.global().async {
+            _ = FileHandle.standardInput.readDataToEndOfFile()
+            exit(0)
+        }
+        app.run()
+        exit(0)
+    }
+
+    func start() -> Bool {
+        if child.executableURL != nil { return child.isRunning }
+        child.executableURL = Bundle.main.executableURL
+        child.arguments = [Self.argument]
+        child.standardInput = lifetime
+        do { try child.run(); return true } catch { return false }
+    }
+
+    var isFront: Bool {
+        child.isRunning && NSWorkspace.shared.frontmostApplication?.processIdentifier == child.processIdentifier
+    }
+
+    func activate() -> Bool {
+        if isFront { return true }
+        if child.isRunning, let peer = NSRunningApplication(processIdentifier: child.processIdentifier), peer.isFinishedLaunching {
+            peer.activate(options: [])
+        }
+        return isFront
+    }
+
+    func stop() {
+        lifetime.fileHandleForWriting.closeFile()
+        if child.isRunning { child.waitUntilExit() }
+    }
+}
+
 /// agentux3, part of `--script agentpane2` (owner feedback 2026-11-20: "too many clicks when the agent asks"): every
 /// "needs you" entry point lands in one click on the place to answer (AgentAttention). The person is somewhere else
 /// first (another app in front, Airc hidden, another Airc Space with the pane closed, a full-screen window of ours);
@@ -24,8 +71,19 @@ extension AgentPane2Check {
     func away(_ a: Away, home: String, other: String, _ done: @escaping (Bool) -> Void) {
         switch a {
         case .otherApp:
-            NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first?.activate(options: [])
-            wait({ !NSApp.isActive }, 4) { done(!NSApp.isActive) }
+            // Keep the real cross-process focus change. Activating Finder can put its windows over
+            // the toast and turn the click into a posted fallback even on an otherwise idle display.
+            if k.real {
+                guard focusPeer.start() else { return done(false) }
+                wait({ self.focusPeer.activate() && !NSApp.isActive }, 4) { [self] in
+                    let away = focusPeer.isFront && !NSApp.isActive
+                    note("agentpane2 \(engine): separate test process in front \(away)")
+                    done(away)
+                }
+            } else {
+                NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first?.activate(options: [])
+                wait({ !NSApp.isActive }, 4) { done(!NSApp.isActive) }
+            }
         case .hidden:
             NSApp.hide(nil)
             wait({ NSApp.isHidden && !NSApp.isActive }, 4) { done(NSApp.isHidden) }
