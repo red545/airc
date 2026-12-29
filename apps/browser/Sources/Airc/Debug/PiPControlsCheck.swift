@@ -8,8 +8,8 @@ import AircCore
 
 /// `--script pipcontrols` (Chromium): Airc's controls in the engine's picture in picture (SB-55, engine/PIP.md "App
 /// overlay"), device-free. A loopback video page with a full Media Session (metadata, position state, play, pause,
-/// seek, skip and track handlers) and a Meet-like call page (a canvas `captureStream()` and silent WebAudio over two
-/// local peer connections; never getUserMedia). Presses are native mouse events sent to the PiP window itself, through
+/// seek, skip and track handlers) and a Meet-like call page (a canvas `captureStream()` and silent WebAudio fed
+/// directly to the tiles, never getUserMedia). Presses are native mouse events sent to the PiP window itself, through
 /// the engine's pointer handling, never to the screen. No screen or window capture.
 /// Document PiP checks exercise the engine pre-show key policy. Native input requires AIRC_REAL_CLICKS=1.
 /// AIRC_PIP_FOREGROUND=1 separately qualifies deliberate foreground editing, only on an idle display.
@@ -1081,10 +1081,10 @@ enum PiPCheckPages {
     <!doctype html><meta charset="utf-8"><title>PiP call (connecting)</title>
     <style>body{margin:0;background:#193349;color:#fff;font:14px system-ui}#tiles{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:6px}
     video{width:100%;border-radius:8px;background:#000}#bar{display:flex;gap:8px;padding:8px}button{font:inherit}</style>
-    <div id="tiles"><video id="v" autoplay playsinline></video><video id="me" autoplay muted playsinline></video>
+    <div id="tiles"><video id="v" autoplay muted playsinline></video><video id="me" autoplay muted playsinline></video>
     <div id="bar"><button id="mute">Mute</button><button id="leave">Leave</button><input id="edit" aria-label="Message" style="width:80px"></div></div><audio id="r" loop></audio>
     <script>
-    var log = [], events = log, stream, a, b, mic = true, cam = true, ended = false, pipWin = null;
+    var log = [], events = log, stream, mic = true, cam = true, ended = false, pipWin = null;
     var documentPiP = new URLSearchParams(location.search).get('pip') === 'document', tiles = document.getElementById('tiles');
     function synthetic(){
       var c = document.createElement('canvas'); c.width = 320; c.height = 180; var x = c.getContext('2d'), n = 0;
@@ -1118,22 +1118,18 @@ enum PiPCheckPages {
     function state(){ var v = remote, me = local;
       return {log: log, events: log.slice(-6), mic: mic, cam: cam, ended: ended, doc: !!pipWin && !pipWin.closed,
       playing: !v.paused && v.readyState > 2 && !me.paused && me.readyState > 2,
-      edit: tiles.querySelector('#edit').value, peers: [a && a.connectionState, b && b.connectionState]}; }
+      edit: tiles.querySelector('#edit').value}; }
     async function start(){
+      // These PiP checks need live tiles and Media Session actions only. Even two peers in the same page
+      // can trigger macOS Local Network permission when ICE announces host candidates over mDNS.
       stream = synthetic();
-      a = new RTCPeerConnection(); b = new RTCPeerConnection();
-      a.onicecandidate = function(e){ e.candidate && b.addIceCandidate(e.candidate); };
-      b.onicecandidate = function(e){ e.candidate && a.addIceCandidate(e.candidate); };
-      b.ontrack = function(e){ document.getElementById('v').srcObject = e.streams[0]; };
-      document.getElementById('me').srcObject = stream;
-      stream.getTracks().forEach(function(t){ a.addTrack(t, stream); });
-      await a.setLocalDescription(await a.createOffer()); await b.setRemoteDescription(a.localDescription);
-      await b.setLocalDescription(await b.createAnswer()); await a.setRemoteDescription(b.localDescription);
+      remote.srcObject = stream;
+      local.srcObject = stream;
       var ms = navigator.mediaSession;
       ms.setActionHandler('togglemicrophone', function(){ mic = !mic; stream.getAudioTracks().forEach(function(t){ t.enabled = mic; }); log.push('mic:' + mic); report(); });
       ms.setActionHandler('togglecamera', function(){ cam = !cam; stream.getVideoTracks().forEach(function(t){ t.enabled = cam; }); log.push('cam:' + cam); report(); });
       ms.setActionHandler('hangup', function(){
-        ended = true; log.push('hangup'); stream.getTracks().forEach(function(t){ t.stop(); }); a.close(); b.close(); document.getElementById('r').pause();
+        ended = true; log.push('hangup'); stream.getTracks().forEach(function(t){ t.stop(); }); document.getElementById('r').pause();
         ['togglemicrophone', 'togglecamera', 'hangup'].forEach(function(k){ try { ms.setActionHandler(k, null); } catch (e) {} });
       });
       if (documentPiP) ms.setActionHandler('enterpictureinpicture', async function(){
