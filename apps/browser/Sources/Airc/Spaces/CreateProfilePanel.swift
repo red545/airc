@@ -511,6 +511,7 @@ extension WindowController {
             do {
                 // Ready at once: the warm spare engine profile is bound to it (SP-11).
                 let p = try self.profiles.createProfile(name: model.trimmedName, emoji: model.emoji, color: RGBA(model.color))
+                self.profiles.replenishSpareAfterCreate()
                 Telemetry.shared.record(.featureUsed(.profileCreate))
                 let chosen = model.oneStep ? [] : model.chosen
                 // ON-3: the journey's Space is the one on screen if it moved, else the first ticked one.

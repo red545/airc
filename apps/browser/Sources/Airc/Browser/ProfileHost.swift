@@ -7,18 +7,20 @@ import AircKit
 /// profiles instant (SP-11): one spare engine profile is prepared ahead and handed out on create.
 ///
 /// The spare (code review H6) has one folder name, persisted in the store and reused on every launch until New Profile
-/// adopts it, so no orphan folders pile up. It loads when a profile might be created (Create Profile, the New Space
-/// card's profile menu), not at launch: an unused profile costs its services' memory, and its renderer would take the
-/// warm spare process from the user's own profile. Every spare folder Airc creates is recorded; `removeOrphanSpares`
+/// adopts it, so no orphan folders pile up. The first card or profile menu loads it. Create replenishes it
+/// at idle, leaving Chromium's spare renderer with the active profile until another card or menu opens.
+/// Every spare folder Airc creates is recorded; `removeOrphanSpares`
 /// deletes recorded ones that no profile uses, and never anything else.
 final class ProfileHost {
     let store: SpacesStore
     let engine: BrowserEngine
     private var loaded: [String: EngineProfile] = [:]      // profile ID → engine profile
     private var waiting: [String: [(EngineProfile?) -> Void]] = [:]
-    /// A pre-created engine folder waiting for the next new profile.
-    private var spare: (directory: String, profile: EngineProfile)?
-    private var preparingSpare = false
+    /// One slot, including while its asynchronous load is in flight.
+    private var spare: (directory: String, profile: EngineProfile?, warmRenderer: Bool)?
+    #if AIRC_TESTING
+    var spareForCheck: EngineProfile? { spare?.profile }
+    #endif
     private static let spareKey = "spareEngineDirectory"
     private static let createdSparesKey = "createdSpareEngineDirectories"
     /// Each engine profile as it loads (the window applies per-profile engine settings, e.g. MEM-3's timeout).
@@ -154,9 +156,23 @@ final class ProfileHost {
         set { store.setLocalValue(Self.createdSparesKey, newValue.isEmpty ? nil : newValue.joined(separator: "\n")) }
     }
 
-    /// Loads the spare engine profile (creating its folder the first time) and warms its renderer.
-    func prepareSpare() {
-        guard spare == nil, !preparingSpare else { return }
+    /// Only a successful Create in the card predicts another one. Sync and other bulk
+    /// callers shouldn't create a spare folder. Keep the work out of Create's frame.
+    func replenishSpareAfterCreate() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, qos: .utility) { [weak self] in
+            self?.prepareSpare(warmRenderer: false)
+        }
+    }
+
+    /// Opening a card during replenishment promotes that load instead of starting another.
+    func prepareSpare(warmRenderer: Bool = true) {
+        if let spare {
+            if warmRenderer && !spare.warmRenderer {
+                self.spare?.warmRenderer = true
+                spare.profile?.warmSpareRenderer()
+            }
+            return
+        }
         let dir: String
         if let d = spareDirectory, !store.storedProfileUses(engineDirectory: d) {
             dir = d
@@ -168,13 +184,20 @@ final class ProfileHost {
             createdSpares = createdSpares.filter { $0 != dir } + [dir]
             spareDirectory = dir
         }
-        preparingSpare = true
+        spare = (dir, nil, warmRenderer)
         engine.loadProfile(directory: dir) { [weak self] e in
-            guard let self else { return }
-            self.preparingSpare = false
-            guard let e, self.spare == nil, self.spareDirectory == dir else { return }
-            e.warmSpareRenderer()
-            self.spare = (dir, e)
+            // A fast Create can already have adopted this folder and started the next spare.
+            guard let self, self.spare?.directory == dir else { return }
+            guard let e, self.spareDirectory == dir else { self.spare = nil; return }
+            let ready = { [weak self] in
+                guard let self, self.spare?.directory == dir else { return }
+                self.spare?.profile = e
+                if self.spare?.warmRenderer == true { e.warmSpareRenderer() }
+            }
+            MainActor.assumeIsolated {
+                if let center = BlockingCenter.shared { center.prepareSpare(e, completion: ready) }
+                else { ready() }
+            }
         }
     }
 
@@ -189,16 +212,18 @@ final class ProfileHost {
             p.engineDirectory = dir
             spareDirectory = nil
             createdSpares = createdSpares.filter { $0 != dir }
-            if let s = spare, s.directory == dir {
+            let prepared = spare
+            spare = nil
+            if let prepared, prepared.directory == dir, let engineProfile = prepared.profile {
                 waiting[p.id] = waiting[p.id] ?? []
-                finishLoading(s.profile, id: p.id)
+                finishLoading(engineProfile, id: p.id)
             } else {
                 load(p) { _ in }
             }
         } else {
+            spare = nil
             load(p) { _ in }
         }
-        spare = nil
         return p
     }
 

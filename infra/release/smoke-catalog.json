@@ -1706,6 +1706,27 @@
    ]
   },
   {
+   "id": "profilespare-fg",
+   "kind": "nf",
+   "script": "profilespare",
+   "mode": "fg",
+   "engines": {
+    "chromium": 10,
+    "webkit": 10
+   },
+   "limit": 285,
+   "seconds": {
+    "chromium": 7,
+    "webkit": 5
+   },
+   "paths": [
+    "S/Browser/ProfileHost.swift",
+    "S/Browser/BlockingCenter.swift",
+    "S/Spaces/CreateProfilePanel.swift"
+   ],
+   "note": "Two successive card Creates. Each engine profile must be ready by that frame’s Core Animation commit."
+  },
+  {
    "id": "themeparity-bg",
    "kind": "nf",
    "script": "themeparity",

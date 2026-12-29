@@ -22,7 +22,8 @@ import AircKit
     private var subscription: AnyCancellable?
     private final class Context {
         weak var profile: EngineProfile?
-        let id: String
+        var id: String
+        var isSpare = false
         let privatePolicy: PrivateBlockingPolicy?
         var filter: BlockingFilter?
         var revision = 0
@@ -154,9 +155,31 @@ import AircKit
     static let updateCheckInterval: TimeInterval = 12 * 3600
     static let afterWakeDelay: TimeInterval = 20
 
+    /// The spare has no store identity or saved settings. Start the normal first-page
+    /// protection gate with the defaults and let Create adopt that same gate.
+    func prepareSpare(_ profile: EngineProfile, completion: @escaping () -> Void) {
+        let key = ObjectIdentifier(profile)
+        guard blocking != nil, contexts[key]?.profile == nil else { return completion() }
+        let context = Context(profile, id: newID(), isPrivate: false)
+        context.isSpare = true
+        contexts[key] = context
+        apply(context, completion: completion)
+    }
+
     func prepare(profile: EngineProfile, id: String, isPrivate: Bool = false, completion: @escaping () -> Void) {
         contexts = contexts.filter { $0.value.profile != nil }
         let key = ObjectIdentifier(profile)
+        if let context = contexts[key], context.isSpare, !isPrivate {
+            let failed = failures[context.id] != nil
+            if failed { failures[context.id] = nil }
+            context.id = id
+            context.isSpare = false
+            // A non-default policy or failed install must go through apply again.
+            if !failed && settings.configuration(id) == BlockingProfileConfiguration() {
+                if context.opened { completion() } else { context.waiters.append(completion) }
+                return
+            }
+        }
         if contexts[key] == nil { contexts[key] = Context(profile, id: id, isPrivate: isPrivate) }
         apply(contexts[key]!, completion: completion)
     }
@@ -303,7 +326,7 @@ import AircKit
         context.revision += 1
         let revision = context.revision
         context.waiters.append(completion)
-        let config = settings.configuration(context.id)
+        let config = context.isSpare ? BlockingProfileConfiguration() : settings.configuration(context.id)
         let policy = EngineBlockingPolicy(enabled: config.enabled,
             exceptions: context.privatePolicy?.exceptions(regular: config) ?? config.exceptions,
             blockThirdPartyCookies: config.blockThirdPartyCookies)

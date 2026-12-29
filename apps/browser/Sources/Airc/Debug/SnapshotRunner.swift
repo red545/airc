@@ -112,6 +112,7 @@ final class SnapshotRunner {
             run { [self] in check(true, "watchdog smoke: subsequent launch runs and finishes") }
         case "profilesignin": profileSignInScenario()
         case "profilejourney": profileJourneyScenario()
+        case "profilespare": profileSpareScenario()
         case "arcbits": arcbitsScenario()
         case "showcase": showcase()
         case "onboarding": onboardingScenario()
