@@ -1,15 +1,19 @@
-# Airc 0.1.101 public beta
+# Airc 0.1.102 public beta
 
 Airc is an Arc-style browser with a native macOS interface on Chromium 160.0.8195.45.
-This update lets you share a tab with Airc Agent and take it back. It includes everything from 0.1.100. The release
-manifest records the exact build, source and checksums.
+This update speeds up creating several profiles in a row. It includes everything from 0.1.101. The release manifest
+records the exact build, source and checksums.
 
 - **Mac:** Apple silicon only, macOS 14 or later. Tested on macOS 26.
 - **Installing:** open the signed, notarized DMG and drag Airc to Applications.
 - **Updates:** Stable checks automatically. Choose Nightly in Settings → General to try newer builds.
   Switching back never downgrades your data.
 
-## New since 0.1.100
+## New since 0.1.101
+
+- **Faster profile creation.** After you create a profile, Airc prepares the next one in the background.
+
+## Included from 0.1.101
 
 - **Release to me.** Take back the tab without reloading it. Airc cancels pending approvals for that page.
 - **Give to Agent.** Right-click a tab to share it with the current or next Airc Agent task in that Space.

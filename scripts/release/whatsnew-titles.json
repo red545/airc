@@ -1324,5 +1324,11 @@
     "detail": "Choose Give to Agent from the tab menu or Command Bar. If there’s no active task in this Space, the tab is ready for your next request.",
     "action": "none",
     "image": null
+  },
+  "Faster profile creation": {
+    "title": "Faster profile creation",
+    "detail": "Adding another profile right away is faster. After you click Create Profile, Airc gets the next one ready in the background.",
+    "action": "none",
+    "image": null
   }
 }

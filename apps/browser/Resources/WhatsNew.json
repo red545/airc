@@ -2,6 +2,17 @@
   "schema": 1,
   "releases": [
     {
+      "version": "0.1.102",
+      "highlights": [
+        {
+          "title": "Faster profile creation",
+          "lead": "Faster profile creation",
+          "detail": "Adding another profile right away is faster. After you click Create Profile, Airc gets the next one ready in the background.",
+          "icon": "person.crop.circle.badge.plus"
+        }
+      ]
+    },
+    {
       "version": "0.1.101",
       "highlights": [
         {
