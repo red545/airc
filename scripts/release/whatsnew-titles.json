@@ -1330,5 +1330,11 @@
     "detail": "Adding another profile right away is faster. After you click Create Profile, Airc gets the next one ready in the background.",
     "action": "none",
     "image": null
+  },
+  "Quitting Airc": {
+    "title": "Quitting Airc",
+    "detail": "Airc could freeze while waiting for clipboard data when you pressed ⌘Q. Copying an image with Capture now puts both PNG and TIFF on the clipboard right away.",
+    "action": "none",
+    "image": null
   }
 }

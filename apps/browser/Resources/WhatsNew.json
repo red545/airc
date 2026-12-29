@@ -2,6 +2,17 @@
   "schema": 1,
   "releases": [
     {
+      "version": "0.1.103",
+      "highlights": [
+        {
+          "title": "Quitting Airc",
+          "lead": "Quitting Airc",
+          "detail": "Airc could freeze while waiting for clipboard data when you pressed ⌘Q. Copying an image with Capture now puts both PNG and TIFF on the clipboard right away.",
+          "icon": "doc.on.clipboard"
+        }
+      ]
+    },
+    {
       "version": "0.1.102",
       "highlights": [
         {
