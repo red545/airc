@@ -138,6 +138,32 @@
    ]
   },
   {
+   "id": "pbquit-bg",
+   "kind": "nf",
+   "script": "pbquit",
+   "mode": "bg",
+   "nf_env": [
+    "AIRC_QUIT_DIAG=1"
+   ],
+   "engines": {
+    "chromium": 4,
+    "webkit": 4
+   },
+   "seconds": {
+    "chromium": 4,
+    "webkit": 3
+   },
+   "paths": [
+    "S/Browser/Capture.swift",
+    "S/App/PasteboardQuitGuard.swift",
+    "S/Debug/QuitDiagnostics.swift",
+    "S/Debug/UICheckAttempt.swift",
+    "S/Browser/MultiWindow.swift",
+    "S/App/AppDelegate.swift"
+   ],
+   "note": "Private pasteboard with a pending representation. The final assertion requires delivery and a normal exit in under two seconds."
+  },
+  {
    "id": "quitcancel-dgate",
    "kind": "nf",
    "script": "quitcancel",

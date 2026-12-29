@@ -54,6 +54,7 @@ struct WindowSessionState {
     var saveScheduled = false
     /// The quit is closing the windows: they stay in the session.
     var quitting = false
+    var pasteboardQuitGuard: PasteboardQuitGuard?
     /// The first browser window has opened (links before it wait; after it, a link with no window opens one).
     var browserReady = false
     /// linklaunch: the app was launched for a link that opened in Little Airc, and the session's windows haven't opened
@@ -394,6 +395,7 @@ extension AppDelegate {
         guard !windowSession.quitting else { return }
         saveSession()
         windowSession.quitting = true
+        windowSession.pasteboardQuitGuard = PasteboardQuitGuard()
         // E12: a quit the person chose ("clean"), unless it is Airc's own restart.
         if let store {
             store.setLocalValue(Self.exitMarkKey, LaunchRestore.markOnQuit(current: PreviousExit(mark: store.localValue(Self.exitMarkKey))).rawValue)
@@ -403,6 +405,7 @@ extension AppDelegate {
     /// The quit was cancelled (a page asked "Leave site?" and the person stayed).
     func quitCancelled() {
         windowSession.quitting = false
+        windowSession.pasteboardQuitGuard = nil
         if windowSession.hooksInstalled, windowSession.profileKeeper == nil {
             DispatchQueue.main.async { [weak self] in self?.keepProfilesLoaded() }
         }

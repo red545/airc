@@ -569,13 +569,16 @@ final class CaptureSession: NSObject, NSSharingServicePickerDelegate, NSSharingS
 
     func copyImage() {
         guard let image = confirmedImage(), let png = Self.png(image, scale: resultScale) else { return }
+        // A promised TIFF keeps the bitmap alive and can make AppKit encode it during quit,
+        // even if nobody pasted. Publish both representations at the same point size now.
+        let rep = NSBitmapImageRep(cgImage: image)
+        let scale = max(1, resultScale)
+        rep.size = NSSize(width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale)
+        let tiff = rep.tiffRepresentation
         let pb = Self.pasteboard()
         pb.clearContents()
-        let item = NSPasteboardItem()
-        item.setData(png, forType: .png)
-        // TIFF too, for older apps; made only if one asks for it.
-        item.setDataProvider(TIFFProvider(image: image, scale: resultScale), forTypes: [.tiff])
-        pb.writeObjects([item])
+        pb.setData(png, forType: .png)
+        if let tiff { pb.setData(tiff, forType: .tiff) }
         used(.copy)
         let toast = host
         finish()
@@ -793,21 +796,6 @@ final class CaptureSession: NSObject, NSSharingServicePickerDelegate, NSSharingS
             }
             if asked != p, self.overlay.commandHeld { self.hoverElement(at: asked) }
         }
-    }
-}
-
-/// Makes the TIFF only when a pasteboard reader asks for it, at the PNG's resolution.
-private final class TIFFProvider: NSObject, NSPasteboardItemDataProvider {
-    let image: CGImage
-    let scale: CGFloat
-    init(image: CGImage, scale: CGFloat) {
-        self.image = image
-        self.scale = max(1, scale)
-    }
-    func pasteboard(_ pasteboard: NSPasteboard?, item: NSPasteboardItem, provideDataForType type: NSPasteboard.PasteboardType) {
-        let rep = NSBitmapImageRep(cgImage: image)
-        rep.size = NSSize(width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale)
-        item.setData(rep.tiffRepresentation ?? Data(), forType: type)
     }
 }
 

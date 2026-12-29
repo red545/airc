@@ -16,7 +16,9 @@ final class UICheckAttempt {
     static func observeWrites() {
         guard !installed else { return }
         installed = true
+        let diagnoseQuit = QuitDiagnostics.enabled
         func recorded(_ pb: NSPasteboard) {
+            if diagnoseQuit { QuitDiagnostics.pasteboardWrite(general: pb.name == .general) }
             if pb.name == .general { ownCounts.insert(pb.changeCount) }
         }
         if let m = class_getInstanceMethod(NSPasteboard.self, #selector(NSPasteboard.clearContents)) {

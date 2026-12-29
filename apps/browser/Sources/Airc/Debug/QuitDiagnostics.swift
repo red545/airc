@@ -15,6 +15,13 @@ enum QuitDiagnostics {
     nonisolated(unsafe) private static var file: URL?
     nonisolated(unsafe) private static var t0: UInt64 = 0
 
+    // Count only this process's observed writer calls. No pasteboard names, types or contents.
+    nonisolated(unsafe) private static var generalWrites = 0, otherWrites = 0
+    static func pasteboardWrite(general: Bool) {
+        lock.lock(); defer { lock.unlock() }
+        if general { generalWrites += 1 } else { otherWrites += 1 }
+    }
+
     private static func elapsed() -> Double { Double(DispatchTime.now().uptimeNanoseconds - t0) / 1e9 }
 
     private static func note(_ s: String) {
@@ -33,7 +40,8 @@ enum QuitDiagnostics {
         lock.lock()
         file = directory.appendingPathComponent("quit-diag-\(pid).txt")
         t0 = DispatchTime.now().uptimeNanoseconds
-        lines = [String(format: "quit requested at %.3f (wall clock), pid %d", Date().timeIntervalSince1970, pid)]
+        lines = [String(format: "quit requested at %.3f (wall clock), pid %d", Date().timeIntervalSince1970, pid),
+                 "observed pasteboard writer calls before quit: general \(generalWrites), other \(otherWrites)"]
         lock.unlock()
         atexit { QuitDiagnostics.mark("exit() handlers") }
         Thread.detachNewThread {
