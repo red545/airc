@@ -2,6 +2,18 @@
   "schema": 1,
   "releases": [
     {
+      "version": "0.1.104",
+      "highlights": [
+        {
+          "title": "Faster Command Bar typing",
+          "lead": "Typing in the Command Bar is faster",
+          "detail": "Press ⌘T to open the Command Bar. It responds faster as you type a search or look for a tab.",
+          "icon": "keyboard",
+          "action": "commandBar"
+        }
+      ]
+    },
+    {
       "version": "0.1.103",
       "highlights": [
         {

@@ -1,15 +1,19 @@
-# Airc 0.1.103 public beta
+# Airc 0.1.104 public beta
 
 Airc is an Arc-style browser with a native macOS interface on Chromium 160.0.8195.45.
-This update fixes a delay when quitting Airc. It includes everything from 0.1.102. The release manifest records the
-exact build, source and checksums.
+This update makes typing in the Command Bar faster. It includes everything from 0.1.103. The release manifest records
+the exact build, source and checksums.
 
 - **Mac:** Apple silicon only, macOS 14 or later. Tested on macOS 26.
 - **Installing:** open the signed, notarized DMG and drag Airc to Applications.
 - **Updates:** Stable checks automatically. Choose Nightly in Settings → General to try newer builds.
   Switching back never downgrades your data.
 
-## New since 0.1.102
+## New since 0.1.103
+
+- **Typing in the Command Bar is faster.**
+
+## Included from 0.1.103
 
 - **Quitting Airc.** Fixed a problem that could leave Airc waiting for clipboard data when you quit.
 
@@ -1401,3 +1405,5 @@ Source: `7eee7b129b9715f6f5feb05eaef6037c4907761b`. Build: `202612281947`. Chann
 Source: `d9a2b97636e4e44393a9dedfb520a147fed6cb59`. Build: `202612291305`. Channel: stable. Engine: release (non-official, AIRC_ENGINE_OUT=release).
 
 Source: `c97171a5c5e9386b6cb547367e595d1f8bab78ec`. Build: `202612292210`. Channel: stable. Engine: release (non-official, AIRC_ENGINE_OUT=release).
+
+Source: `1c953bedbd062732caafb84266235e1017bda149`. Build: `202612300458`. Channel: stable. Engine: release (non-official, AIRC_ENGINE_OUT=release).
