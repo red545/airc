@@ -1348,5 +1348,17 @@
     "detail": "Switching Spaces changes the window colour instantly, like Arc.",
     "action": "none",
     "image": null
+  },
+  "Take over and other Agent bar buttons now respond to your first click": {
+    "title": "Agent bar clicks",
+    "detail": "You can click Take over or another button on the Agent bar as soon as the previous task finishes.",
+    "action": "none",
+    "image": null
+  },
+  "Closing a window while it opens in the background now frees its memory": {
+    "title": "Closed windows",
+    "detail": "When Airc restores several windows, closing one while it’s still opening now frees the memory it was using.",
+    "action": "none",
+    "image": null
   }
 }

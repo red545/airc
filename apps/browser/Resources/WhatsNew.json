@@ -2,6 +2,23 @@
   "schema": 1,
   "releases": [
     {
+      "version": "0.1.106",
+      "highlights": [
+        {
+          "title": "Agent bar clicks",
+          "lead": "Take over and other Agent bar buttons now respond to your first click",
+          "detail": "You can click Take over or another button on the Agent bar as soon as the previous task finishes.",
+          "icon": "cursorarrow.click"
+        },
+        {
+          "title": "Closed windows",
+          "lead": "Closing a window while it opens in the background now frees its memory",
+          "detail": "When Airc restores several windows, closing one while it’s still opening now frees the memory it was using.",
+          "icon": "macwindow"
+        }
+      ]
+    },
+    {
       "version": "0.1.105",
       "highlights": [
         {
