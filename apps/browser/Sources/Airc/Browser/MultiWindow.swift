@@ -169,7 +169,21 @@ extension AppDelegate {
     func present(_ c: WindowController) {
         // Scripted runs never take focus on the owner's Mac (unless a scratch copy acts as the owner's build, for
         // real-input checks in a dedicated session).
-        if options.isAutomated, !LittleArcController.actsAsOwner { c.window.orderFront(nil) } else { c.window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true) }
+        if options.isAutomated, !LittleArcController.actsAsOwner {
+            showWithoutMakingKey(c.window)
+        } else {
+            c.window.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+        }
+    }
+
+    /// A background window can close while AppKit is still animating it in. The interrupted
+    /// transform can retain the closed window and its page. Skip only this order-in animation.
+    private func showWithoutMakingKey(_ window: NSWindow) {
+        let behavior = window.animationBehavior
+        window.animationBehavior = .none
+        defer { window.animationBehavior = behavior }
+        window.orderFront(nil)
     }
 
     /// A browser window became key: commands, links and the panels the app has once (downloads card, media tray's
@@ -328,7 +342,7 @@ extension AppDelegate {
 
     /// The restored windows on screen, the one used last in front (and key, unless this is a scripted run).
     func presentRestored(_ windows: [WindowController]) {
-        for c in windows.dropFirst().reversed() { c.window.orderFront(nil) }
+        for c in windows.dropFirst().reversed() { showWithoutMakingKey(c.window) }
         if let first = windows.first { present(first) }
     }
 
