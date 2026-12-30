@@ -121,9 +121,6 @@ final class AgentMainChromeView: NSView {
         guard m != mode else { return }
         let was = mode
         mode = m
-        // The pill's buttons replace the bar's (and back): the new ones report their frames once drawn. Other mode
-        // changes keep the same buttons, whose frames are reported only when they move, so those keep theirs.
-        if (was == .takenOver) != (m == .takenOver) || (was == .ready) != (m == .ready) { bar.hitRects = [:] }
         bar.mode = m
         isHidden = m == .off
         barHost.isHidden = m == .off
@@ -282,7 +279,8 @@ final class AgentMainChromeView: NSView {
         landed = false
         let p = convert(event.locationInWindow, from: nil)
         #if AIRC_TESTING
-        barTrace = "down \(Int(p.x)),\(Int(p.y)) strip \(barStrip.integral) host \(barHost.frame.integral) key \(barButton(at: p) ?? "none") rects \(bar.hitRects.mapValues { $0.integral }) mode \(mode)"
+        lastBarButton = barButton(at: p)
+        barTrace = "down \(Int(p.x)),\(Int(p.y)) strip \(barStrip.integral) host \(barHost.frame.integral) key \(lastBarButton ?? "none") rects \(bar.hitRects.mapValues { $0.integral }) mode \(mode)"
         #endif
         if !barHost.isHidden, barStrip.contains(p) {
             bar.pressed = barButton(at: p)
@@ -389,6 +387,7 @@ final class AgentMainChromeView: NSView {
     var glowState: (opacity: Float, breathing: Bool) { (glow.opacity, glow.animation(forKey: "breathe") != nil) }
     var barFrame: NSRect { barHost.isHidden ? .zero : barHost.frame }
     /// The last click on the chrome: where, the bar's strip and buttons then.
+    private(set) var lastBarButton: String?
     var barTrace = ""
     #endif
 }
@@ -422,11 +421,11 @@ struct AgentMainBar: View {
                         .testAnchor("agentmain.bar.title")
                     Button("Hand back") { model.onHandBack() }.buttonStyle(.airc(.primary, size: .small)).testAnchor("agentmain.handback")
                         .help("Let \(model.name) go on from here")
-                        .modifier(BarHit(key: "handback", pill: true, model: model))
+                        .modifier(BarHit(key: "handback", model: model))
                     Button { model.onStop() } label: { Image(systemName: "stop.fill").font(.system(size: 9, weight: .bold)) }
                         .buttonStyle(.airc(.secondary, size: .small)).testAnchor("agentmain.stop")
                         .help("Stop the task").accessibilityLabel("Stop the task")
-                        .modifier(BarHit(key: "stop", pill: true, model: model))
+                        .modifier(BarHit(key: "stop", model: model))
                 default:
                     Image(systemName: "sparkle").font(.system(size: 11, weight: .semibold)).foregroundStyle(theme.accent.color)
                         .help(title).accessibilityLabel(title)
@@ -437,17 +436,18 @@ struct AgentMainBar: View {
                     }
                     Button("Take over") { model.onTakeOver() }.buttonStyle(.airc(.secondary, size: .small)).testAnchor("agentmain.takeover")
                         .help("Use this page yourself; the agent waits until you hand it back")
-                        .modifier(BarHit(key: "takeover", pill: false, model: model))
+                        .modifier(BarHit(key: "takeover", model: model))
                     release
                     Button("Stop") { model.onStop() }.buttonStyle(.airc(.secondary, size: .small)).testAnchor("agentmain.stop")
                         .help("Stop the task")
-                        .modifier(BarHit(key: "stop", pill: false, model: model))
+                        .modifier(BarHit(key: "stop", model: model))
                 }
             }
             .padding(.leading, 12).padding(.trailing, 5).frame(height: AgentMainChromeView.barHeight)
             // The buttons' frames are in the capsule's own space (it doesn't change when the host view resizes); the
             // chrome view places the capsule from its size (centred, at the bottom of the host).
             .coordinateSpace(name: AgentMainBar.space)
+            .onPreferenceChange(ButtonFrames.self) { model.hitRects = $0 }
             .onGeometryChange(for: CGSize.self, of: { $0.size }) { model.capsule = $0 }
             .background(Capsule(style: .continuous).fill(.regularMaterial))
             .overlay(Capsule(style: .continuous).strokeBorder(theme.surfaceBorder.color))
@@ -462,25 +462,32 @@ struct AgentMainBar: View {
         Button("Release to me") { model.onRelease() }
             .buttonStyle(.airc(.secondary, size: .small)).testAnchor("agentmain.release")
             .help("Keep this tab and remove it from the task")
-            .modifier(BarHit(key: "release", pill: false, model: model))
+            .modifier(BarHit(key: "release", model: model))
     }
 
     static let space = "agentmain.bar.space"
 
-    /// Each button's frame in the bar's space (the chrome view dispatches the clicks: a SwiftUI host this close to the
-    /// title bar didn't get them), and a pressed look while held.
+    /// SwiftUI can skip the ready bar between tasks. Keep the last layout until the buttons actually
+    /// change, since unchanged frames won't report again. Replace the whole set so buttons shared
+    /// between layouts (Stop and Release) always use the frames of the visible bar.
+    private struct ButtonFrames: PreferenceKey {
+        static let defaultValue: [String: CGRect] = [:]
+        static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
+            value.merge(nextValue()) { _, new in new }
+        }
+    }
+
     struct BarHit: ViewModifier {
         let key: String
-        /// In the taken-over pill (else the working bar).
-        let pill: Bool
         @ObservedObject var model: AgentMainChromeView.BarModel
-        // Stop is in both the working bar and the pill (agentpolish): only the one of the shown mode writes its frame,
-        // and a disappearing one never removes it (`set(_:)` clears the frames when the pill comes or goes).
+
         func body(content: Content) -> some View {
             content
                 .opacity(model.pressed == key ? 0.6 : 1)
-                .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .named(AgentMainBar.space)) }) { r in
-                    if (model.mode == .takenOver) == pill { model.hitRects[key] = r }
+                .background {
+                    GeometryReader { proxy in
+                        Color.clear.preference(key: ButtonFrames.self, value: [key: proxy.frame(in: .named(AgentMainBar.space))])
+                    }
                 }
         }
     }

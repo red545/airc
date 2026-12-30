@@ -277,7 +277,8 @@ extension SnapshotRunner {
                   "\(tag): EZDRM: duration from the native player (\(num("duration")))")
             js(e, "seekTo(window.__a.duration - 3)")
         }
-        step { done in poll(e, 8, until: { ($0["time"] as? NSNumber)?.doubleValue ?? 0 > 30 }, done) }
+        // The page can report the new position one poll before it receives the seeked event.
+        step { done in poll(e, 8, until: { _ in num("time") > 30 && events().contains("seeked") }, done) }
         run { [self] in
             guard !has(state, "fetchError") else { return }
             check(num("time") > 30 && bnum("time") > 30 && events().contains("seeked"), "\(tag): EZDRM: seek (page \(num("time")), native \(bnum("time")))")

@@ -17,6 +17,13 @@ extension SnapshotRunner {
         let k = AgentPaneCheck(runner: self)
         k.extraPages["/followup.html"] = AgentPaneCheck.followUpPage
         step { done in k.setUp(done) }
+        // Repeat the transition from a just-finished task to a new working bar with fresh model history.
+        if ProcessInfo.processInfo.environment["AIRC_AGENTPANE_ONLY"] == "takeover" {
+            step { done in k.caseFollowUp(done) }
+            step { done in k.caseTakeOver(done) }
+            run { k.finish() }
+            return
+        }
         step { done in k.caseConnect(done) }
         step { done in k.caseLayout(done) }
         step { done in k.caseNewTask(done) }
@@ -758,6 +765,10 @@ final class AgentPaneCheck {
             let inBar = point("agentpane.takeover") == nil
             press(inBar ? "agentmain.takeover" : "agentpane.takeover", inBar ? "Take over (bar)" : "Take over", in: inBar ? bar() : nil, fallback: { self.model?.takeOver() }) { [self] how in
                 runner.waitUntil({ self.model?.takenOver != nil && !self.run.state.isActive }, timeout: 8) { [self] in
+                    if real, inBar {
+                        let trace = bar()?.barTrace ?? ""
+                        check(how == "real" && bar()?.lastBarButton == "takeover", "Take over: mouse-down hit the bar button (\(trace))")
+                    }
                     // agentmainview: the agent's page was already this window's tab (the main view); it stays shown.
                     let newTab = c.store.tab(model?.takenOver?.tabID).flatMap { $0.url.hasSuffix("/article.html") ? $0 : nil }
                     check(model?.takenOver != nil && point("agentpane.takenover") != nil, "Take over: the pane says “You have the page” [\(how) click]")
