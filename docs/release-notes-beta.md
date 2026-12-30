@@ -1,15 +1,19 @@
-# Airc 0.1.104 public beta
+# Airc 0.1.105 public beta
 
 Airc is an Arc-style browser with a native macOS interface on Chromium 160.0.8195.45.
-This update makes typing in the Command Bar faster. It includes everything from 0.1.103. The release manifest records
-the exact build, source and checksums.
+This update makes the window colour respond faster when you switch Spaces. It includes everything from 0.1.104. The
+release manifest records the exact build, source and checksums.
 
 - **Mac:** Apple silicon only, macOS 14 or later. Tested on macOS 26.
 - **Installing:** open the signed, notarized DMG and drag Airc to Applications.
 - **Updates:** Stable checks automatically. Choose Nightly in Settings → General to try newer builds.
   Switching back never downgrades your data.
 
-## New since 0.1.103
+## New since 0.1.104
+
+- **Switching Spaces changes the window colour instantly, like Arc.**
+
+## Included from 0.1.104
 
 - **Typing in the Command Bar is faster.**
 

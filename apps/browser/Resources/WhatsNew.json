@@ -2,6 +2,17 @@
   "schema": 1,
   "releases": [
     {
+      "version": "0.1.105",
+      "highlights": [
+        {
+          "title": "Faster Space colours",
+          "lead": "Switching Spaces changes the window colour instantly, like Arc",
+          "detail": "Switching Spaces changes the window colour instantly, like Arc.",
+          "icon": "paintpalette"
+        }
+      ]
+    },
+    {
       "version": "0.1.104",
       "highlights": [
         {

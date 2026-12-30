@@ -1342,5 +1342,11 @@
     "detail": "Press ⌘T to open the Command Bar. It responds faster as you type a search or look for a tab.",
     "action": "commandBar",
     "image": null
+  },
+  "Switching Spaces changes the window colour instantly, like Arc": {
+    "title": "Faster Space colours",
+    "detail": "Switching Spaces changes the window colour instantly, like Arc.",
+    "action": "none",
+    "image": null
   }
 }
