@@ -1844,6 +1844,7 @@ final class WindowController: NSObject, NSWindowDelegate {
     /// Click a footer icon, ⌃1–9, ⌥⌘←/→, Command Bar (SP-20). The page swap is instant: the target Space's page is
     /// already built and shows its last tab, its background is already rendered, and its store writes are quiet.
     func switchToSpace(_ spaceID: String, animated: Bool) {
+        let switchStart = CACurrentMediaTime()
         guard let space = store.space(spaceID) else { return }
         let spaces = windowSpaces
         guard let target = spaces.firstIndex(where: { $0.id == spaceID }) else { return }
@@ -1858,7 +1859,7 @@ final class WindowController: NSObject, NSWindowDelegate {
         // Neighbour: the colour changes at once (τ ≈ 30 ms), ahead of the slide. Longer jumps follow it.
         if animated, fromSpace != nil, abs(from - Double(target)) <= 1.01 {
             colorAnimating = true
-            Perf.time("background") { background.crossfade(to: palette(for: space).resolved) }
+            Perf.time("background") { background.crossfade(to: palette(for: space).resolved, startingAt: switchStart) }
         }
         colorToken += 1
         let token = colorToken

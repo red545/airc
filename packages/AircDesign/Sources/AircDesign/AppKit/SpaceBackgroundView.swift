@@ -115,22 +115,30 @@ public final class SpaceBackgroundView: NSView {
     /// Switches theme using a colour layer rendered ahead of time, off the main thread
     /// (`AircBackgroundCache.colorLayer(for:size:)` or `ResolvedTheme.colorLayerImage(for:)` for this view's aspect
     /// ratio). With nil, the view takes it from `AircBackgroundCache.shared`, rendering only on a miss.
-    public func setTheme(_ newTheme: ResolvedTheme, colorLayer image: CGImage?, animated: Bool) {
+    /// For a neighbouring Space, pass the switch's start in media time to keep both layers on the same clock.
+    public func setTheme(_ newTheme: ResolvedTheme, colorLayer image: CGImage?, animated: Bool,
+                         spaceSwitchStart: CFTimeInterval? = nil) {
         guard newTheme != theme else { return }
         if let image { prerendered = (newTheme, image) }
         let oldUnderlay = theme.underlay
         theme = newTheme
         if animated {
-            let fade = CABasicAnimation(keyPath: "contents")
-            fade.duration = AircCurve.themeCrossfade.duration
-            fade.timingFunction = AircCurve.themeCrossfade.timingFunction
-            colorLayer.add(fade, forKey: "themeCrossfade")
+            let curve = spaceSwitchStart == nil ? AircCurve.themeCrossfade : .spaceCrossfade
+            func fade(_ layer: CALayer, _ keyPath: String, from: CGColor? = nil) {
+                let animation = CABasicAnimation(keyPath: keyPath)
+                animation.fromValue = from
+                animation.duration = curve.duration
+                animation.timingFunction = curve.timingFunction
+                // The page swap and layout can delay the commit by several frames. Let the first
+                // presented frame include the time already spent switching Spaces.
+                if let start = spaceSwitchStart {
+                    animation.beginTime = layer.convertTime(start, from: nil)
+                }
+                layer.add(animation, forKey: "themeCrossfade")
+            }
+            fade(colorLayer, "contents")
             if oldUnderlay != newTheme.underlay {
-                let u = CABasicAnimation(keyPath: "backgroundColor")
-                u.fromValue = oldUnderlay.cgColor
-                u.duration = fade.duration
-                u.timingFunction = fade.timingFunction
-                underlayLayer.add(u, forKey: "themeCrossfade")
+                fade(underlayLayer, "backgroundColor", from: oldUnderlay.cgColor)
             }
         }
         underlayLayer.backgroundColor = newTheme.underlay.cgColor

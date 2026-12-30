@@ -732,6 +732,7 @@ enum KeyMonitor {
         return NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             // cbfocus: keys typed while a page leaves full screen for the Command Bar wait for it (CommandBarView.holdKeys).
             #if AIRC_TESTING
+            testKeyDown?(event)
             CommandBarView.noteKey(event)
             #endif
             if let bar = CommandBarView.holdingKeys { bar.hold(event); return nil }
@@ -794,6 +795,8 @@ enum KeyMonitor {
     static var quit: () -> Void = { NSApp.aircQuit(nil) }
 
     #if AIRC_TESTING
+    /// Timestamp key receipt before the command consumes the event (ThemeCrossfadeCheck.swift).
+    static var testKeyDown: ((NSEvent) -> Void)?
     /// The shortcuts check (ShortcutsCheck.swift): AppKit's dispatch for a key window, after this monitor, for a test
     /// window that can't be key. True: it took the event.
     static var testKeyWindowDispatch: ((NSEvent) -> Bool)?

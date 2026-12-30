@@ -71,11 +71,13 @@ final class ThemeBackgroundView: NSView {
         CATransaction.commit()
     }
 
-    /// Clicks and keys to a neighbouring Space: the whole window changes colour at once (Arc's τ ≈ 30 ms), as the
-    /// view's own 90 ms cross-fade between two cached colour layers.
-    func crossfade(to theme: ResolvedTheme) {
+    /// Clicks and keys to a neighbour run the colour fade from the start of the Space switch.
+    /// Reduce Motion keeps the ordinary theme fade without the slide.
+    func crossfade(to theme: ResolvedTheme, startingAt start: CFTimeInterval) {
         Perf.time("bg.blend") { base.setBlend(nil, fraction: 0) }
-        Perf.time("bg.setTheme") { base.setTheme(theme, animated: true) }
+        Perf.time("bg.setTheme") {
+            base.setTheme(theme, colorLayer: nil, animated: true, spaceSwitchStart: AircMotion.prefersReducedMotion ? nil : start)
+        }
     }
 
     override func layout() {

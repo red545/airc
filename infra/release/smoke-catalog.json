@@ -1753,6 +1753,29 @@
    "note": "Two successive card Creates. Each engine profile must be ready by that frame’s Core Animation commit."
   },
   {
+   "id": "themecrossfade-perf",
+   "kind": "nf",
+   "script": "themecrossfade",
+   "mode": "perf",
+   "engines": {
+    "chromium": 10,
+    "webkit": 10
+   },
+   "limit": 285,
+   "seconds": {
+    "chromium": 8,
+    "webkit": 7
+   },
+   "tier": "timing",
+   "paths": [
+    "S/UI/WindowViews.swift",
+    "S/Browser/WindowController.swift",
+    "packages/AircDesign/Sources/AircDesign/AppKit/SpaceBackgroundView.swift",
+    "packages/AircDesign/Sources/AircDesign/Motion/AircSpring.swift"
+   ],
+   "note": "Presentation colour after posted Next Space (⌥⌘→), sampled near 30, 60 and 90 ms."
+  },
+  {
    "id": "themeparity-bg",
    "kind": "nf",
    "script": "themeparity",

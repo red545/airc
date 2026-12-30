@@ -107,8 +107,10 @@ public struct AircCurve: Hashable, Sendable {
     public static let press = AircCurve(duration: 0.070, 0, 0, 1, 1)
     /// Selected row easing back from hover, 170 ms.
     public static let selectionSettle = AircCurve(duration: 0.170, 0.25, 0.1, 0.25, 1)
-    /// Window colour cross-fade to a neighbouring Space (exponential, τ ≈ 30 ms).
+    /// Ordinary window theme change.
     public static let themeCrossfade = AircCurve(duration: 0.090, 0, 0, 0.2, 1)
+    /// Neighbouring Space. Approximate 1 − exp(−t / 30 ms) over four time constants.
+    public static let spaceCrossfade = AircCurve(duration: 0.120, 0.18, 0.72, 0.4, 0.93)
     /// Folder preview in (90 ms) and tooltip out (270 ms) use ease-out.
     public static let previewIn = AircCurve(duration: 0.090, 0, 0, 0.2, 1)
     public static let tooltipOut = AircCurve(duration: 0.270, 0, 0, 0.2, 1)
