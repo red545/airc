@@ -1336,5 +1336,11 @@
     "detail": "Airc could freeze while waiting for clipboard data when you pressed ⌘Q. Copying an image with Capture now puts both PNG and TIFF on the clipboard right away.",
     "action": "none",
     "image": null
+  },
+  "Typing in the Command Bar is faster": {
+    "title": "Faster Command Bar typing",
+    "detail": "Press ⌘T to open the Command Bar. It responds faster as you type a search or look for a tab.",
+    "action": "commandBar",
+    "image": null
   }
 }
