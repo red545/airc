@@ -373,6 +373,7 @@ final class CommandBarView: NSView, NSTextFieldDelegate {
         // one-time-code AutoFill heuristics on every opening (~1.4 ms, §2.12).
         input.contentType = .URL
         input.isAutomaticTextCompletionEnabled = false
+        placeholderLabel.wantsLayer = true
         placeholderLabel.font = AircFont.commandInput.appFont
         placeholderLabel.lineBreakMode = .byTruncatingTail
         placeholderLabel.setAccessibilityElement(false)   // the field says it (its accessibility placeholder)
@@ -959,6 +960,7 @@ final class CommandBarView: NSView, NSTextFieldDelegate {
     static func makeFieldEditor() -> CommandBarFieldEditor {
         let editor = Self.keyframe ? CommandBarFieldEditor(usingTextLayoutManager: false) : CommandBarFieldEditor(frame: .zero)
         editor.isFieldEditor = true
+        editor.usesFontPanel = false
         editor.isContinuousSpellCheckingEnabled = false
         editor.isGrammarCheckingEnabled = false
         editor.isAutomaticSpellingCorrectionEnabled = false
@@ -1031,7 +1033,7 @@ final class CommandBarView: NSView, NSTextFieldDelegate {
     /// What the empty field shows ("Search YouTube…"); setting the attributed placeholder clears the plain one.
     var placeholderText: String { placeholderLabel.stringValue }
     /// Whether the placeholder is on screen (only while the field is empty).
-    var placeholderShown: Bool { !placeholderLabel.isHidden }
+    var placeholderShown: Bool { placeholderLabel.alphaValue != 0 }
 
     private func applyPalette() {
         panel.layer?.backgroundColor = palette.panelBackground.cgColor
@@ -1064,7 +1066,10 @@ final class CommandBarView: NSView, NSTextFieldDelegate {
         guard let host else { return }
         // Results come from this profile only (SP-24); the chip says which.
         let text = host.commandBarChip ?? ""
-        if chip.stringValue != text { chip.stringValue = text }
+        if chip.stringValue != text {
+            chip.stringValue = text
+            chip.sizeToFit()
+        }
         let hidden = host.commandBarChip == nil
         if chip.isHidden != hidden { chip.isHidden = hidden }
         CATransaction.begin()
@@ -1080,13 +1085,15 @@ final class CommandBarView: NSView, NSTextFieldDelegate {
             input.setAccessibilityPlaceholderValue(text)
         }
         if placeholderLabel.textColor != palette.panelSecondary { placeholderLabel.textColor = palette.panelSecondary }
-        updatePlaceholderVisibility()
+        updatePlaceholderVisibility(editor: input.currentEditor() as? NSTextView)
     }
 
     /// The placeholder shows only while the field is empty (marked text from an input method counts as text).
-    private func updatePlaceholderVisibility() {
-        let empty = ((input.currentEditor() as? NSTextView)?.string ?? input.stringValue).isEmpty
-        if placeholderLabel.isHidden != !empty { placeholderLabel.isHidden = !empty }
+    private func updatePlaceholderVisibility(editor: NSTextView?) {
+        let empty = (editor?.string ?? input.stringValue).isEmpty
+        // This label is behind the field and outside the accessibility tree. Hide it in place
+        // without invalidating the view hierarchy on the first keystroke.
+        if placeholderShown != empty { placeholderLabel.alphaValue = empty ? 1 : 0 }
     }
 
     // MARK: Site Search
@@ -1316,16 +1323,18 @@ final class CommandBarView: NSView, NSTextFieldDelegate {
                                      width: min(size.width, width * 0.45), height: size.height)
             inputX = scopePill.frame.maxX + 8
         }
-        chip.sizeToFit()
         let chipW = chip.isHidden ? 0 : chip.frame.width + 18
-        chip.frame = NSRect(x: width - 16 - chipW + 9, y: (AircMetrics.CommandBar.inputHeight - chip.frame.height) / 2,
-                            width: chipW - 18, height: chip.frame.height)
+        if !chip.isHidden {
+            let origin = NSPoint(x: width - 16 - chipW + 9, y: (AircMetrics.CommandBar.inputHeight - chip.frame.height) / 2)
+            if chip.frame.origin != origin { chip.setFrameOrigin(origin) }
+        }
         if showsToggle {
             let size = modeToggle.intrinsicContentSize
             let f = NSRect(x: width - 16 - chipW - toggleW, y: ((AircMetrics.CommandBar.inputHeight - size.height) / 2).rounded(), width: size.width, height: size.height)
             if modeToggle.frame != f { modeToggle.frame = f }
         }
-        input.frame = NSRect(x: inputX, y: (AircMetrics.CommandBar.inputHeight - 26) / 2, width: width - inputX - 20 - chipW - toggleW, height: 26)
+        let inputFrame = NSRect(x: inputX, y: (AircMetrics.CommandBar.inputHeight - 26) / 2, width: width - inputX - 20 - chipW - toggleW, height: 26)
+        if input.frame != inputFrame { input.frame = inputFrame }
         if let a = askPanel {
             let f = NSRect(x: 0, y: AircMetrics.CommandBar.inputHeight, width: width, height: askHeight)
             if a.frame != f { a.frame = f }
@@ -1337,11 +1346,13 @@ final class CommandBarView: NSView, NSTextFieldDelegate {
         chipBackground.frame = NSRect(x: width - 16 - chipW, y: (AircMetrics.CommandBar.inputHeight - 24) / 2, width: chipW, height: 24)
         separator.isHidden = results.isEmpty && !askMode
         separator.frame = NSRect(x: 0, y: AircMetrics.CommandBar.inputHeight - 0.5, width: width, height: 0.5)
-        let shape = CGPath(roundedRect: shadowView.bounds, cornerWidth: AircMetrics.CommandBar.radius,
-                           cornerHeight: AircMetrics.CommandBar.radius, transform: nil)
-        shadowView.layer?.shadowPath = shape
-        ambientShadow.frame = shadowView.bounds
-        ambientShadow.shadowPath = shape
+        if ambientShadow.frame != shadowView.bounds || shadowView.layer?.shadowPath == nil {
+            let shape = CGPath(roundedRect: shadowView.bounds, cornerWidth: AircMetrics.CommandBar.radius,
+                               cornerHeight: AircMetrics.CommandBar.radius, transform: nil)
+            shadowView.layer?.shadowPath = shape
+            ambientShadow.frame = shadowView.bounds
+            ambientShadow.shadowPath = shape
+        }
         CATransaction.commit()
         for (i, r) in rows.enumerated() {
             r.frame = NSRect(x: 6, y: AircMetrics.CommandBar.inputHeight + 6 + CGFloat(i) * AircMetrics.CommandBar.rowHeight,
@@ -1380,33 +1391,41 @@ final class CommandBarView: NSView, NSTextFieldDelegate {
         #endif
         typingAhead = true
         defer { typingAhead = false }
-        textDidChange(byDeleting: false, text: typed + string)
+        textDidChange(byDeleting: false, text: typed + string, in: editor)
         return true
     }
     private var typingAhead = false
 
-    private func textDidChange(byDeleting deleting: Bool, text typedText: String? = nil) {
+    private func textDidChange(byDeleting deleting: Bool, text typedText: String? = nil, in editingView: NSTextView? = nil) {
         cancelInstant(restore: false)
-        updatePlaceholderVisibility()
         if askMode, !deleting, input.stringValue.hasSuffix("@"), let c = askWindow, let page = AgentAskContext.shownPage(of: c) {
             // "@": the window's page goes into the chips (the + chip lists the Space's other tabs).
             input.stringValue.removeLast()
             if askPanel?.model.attached.contains(page) == false { askPanel?.model.attached.append(page) }
         }
-        let text = typedText ?? input.stringValue
+        // Reading stringValue validates the cell, only to validate it again after inserting the suffix.
+        // Read the live edit, including marked text. update (or updateAsk) also sets the placeholder once.
+        let editor = editingView ?? input.currentEditor() as? NSTextView
+        let text = typedText ?? editor?.string ?? input.stringValue
         let before = typed
         typed = text
         // "Space or Tab" (a profile's choice): a space typed right after a whole shortcut ("yt ") starts its search.
-        if !deleting, scope == nil, text == before + " ", Self.siteSearchEnabled, !isComposing, let sites = host?.commandBarSiteSearches,
+        if !deleting, scope == nil, text == before + " ", Self.siteSearchEnabled, editor?.hasMarkedText() != true, let sites = host?.commandBarSiteSearches,
            sites.spaceTriggers, let s = sites.index.spaceMatch(text),
-           (input.currentEditor() as? NSTextView)?.selectedRange() ?? NSRange(location: 0, length: 0) == NSRange(location: (text as NSString).length, length: 0) {
+           editor?.selectedRange() ?? NSRange(location: 0, length: 0) == NSRange(location: (text as NSString).length, length: 0) {
             return enterScope(.site(s), origin: before)
         }
         // Marked text is the input method's: nothing completes over it (a pinyin "bai" must stay "bai", not baidu.com).
-        Perf.time("cb.update") { update(allowCompletion: !deleting && !isComposing) }
+        Perf.time("cb.update") { update(allowCompletion: !deleting, editor: editor) }
     }
 
     func update(allowCompletion: Bool = true) {
+        update(allowCompletion: allowCompletion, editor: input.currentEditor() as? NSTextView)
+    }
+
+    // currentEditor() asks the window and its delegate for the field editor. Resolve it once
+    // per edit, for the marked-text check, suffix, selection and placeholder together.
+    private func update(allowCompletion: Bool, editor: NSTextView?) {
         guard let c = host else { return }
         // Ask mode searches nothing: what's typed is the agent's task.
         if askMode { return updateAsk() }
@@ -1422,7 +1441,7 @@ final class CommandBarView: NSView, NSTextFieldDelegate {
         }
         // A chat site turned off (or another profile's Space, with another choice) ends its question, keeping the words.
         if case .ask(let p)? = scope, c.commandBarAskAI != p { return leaveScope(restoring: false) }
-        let composing = isComposing
+        let composing = editor?.hasMarkedText() == true
         // "!yt cats": the profile's own shortcuts first, then the built-in bangs. A byte scan when there's no "!".
         let bangWord = Self.bangsEnabled && !isActionsMode && scope == nil && !composing && SiteSearchBang.hasBangWord(q)
         bang = Perf.time("cb.bang") { bangWord ? SiteSearchBang.match(q, own: sites?.index) : nil }
@@ -1430,10 +1449,12 @@ final class CommandBarView: NSView, NSTextFieldDelegate {
         // history queue. The full index still refines later through identity-preserving replacement.
         if Self.localHistoryEnabled, !isActionsMode, !q.trimmingCharacters(in: .whitespaces).isEmpty,
            let source = c.commandBarHistory {
-            let hot = Perf.time("cb.local") {
-                source.store.localMatches(q, profileID: source.profileID).filter { !removedHistory.contains($0.entry.url) }
+            // A full set of surviving rows leaves no slots for a local search to fill.
+            historyHits = carriedHistory(q) {
+                Perf.time("cb.local") {
+                    source.store.localMatches(q, profileID: source.profileID).filter { !removedHistory.contains($0.entry.url) }
+                }
             }
-            historyHits = carriedHistory(q, hot: hot) ?? hot
         } else {
             historyHits = historyHits.filter { h in
                 CommandSearch.score(q, in: h.entry.title) != nil || CommandSearch.score(q, in: URLRules.displayURL(h.entry.url)) != nil
@@ -1453,7 +1474,7 @@ final class CommandBarView: NSView, NSTextFieldDelegate {
         }
         inlineSite = site
         Perf.time("cb.editor") {
-            if let editor = input.currentEditor() as? NSTextView, !composing {
+            if let editor, !composing {
                 // The completion goes after the caret, selected so typing on replaces it (Chrome, Arc), drawn in the
                 // theme's completion ink on its highlight, never the system selection colour (design §7, review #8).
                 let r = palette.resolved
@@ -1463,6 +1484,11 @@ final class CommandBarView: NSView, NSTextFieldDelegate {
                 if let m = inline {
                     let start = (q as NSString).length
                     let text = m.text as NSString, shown = editor.string as NSString
+                    if typingAhead, shown.isEqual(to: m.text) {
+                        // The selection already advanced over this character. Both the text and the
+                        // cell are current, so there is no prefix or suffix to extract and compare.
+                        return
+                    }
                     if shown.length >= start, text.length >= start, shown.substring(to: start) == text.substring(to: start) {
                         // What's typed is already there: only the completion after it changes. Setting the field's whole
                         // value instead ends and restarts the field editor's text (cbfirstkey: ~1 ms of every completing
@@ -1470,8 +1496,8 @@ final class CommandBarView: NSView, NSTextFieldDelegate {
                         let rest = NSRange(location: start, length: shown.length - start)
                         if shown.substring(with: rest) != text.substring(from: start) {
                             editor.replaceCharacters(in: rest, with: text.substring(from: start))
+                            input.validateEditing()
                         }
-                        input.validateEditing()
                     } else {
                         input.stringValue = m.text
                     }
@@ -1503,7 +1529,8 @@ final class CommandBarView: NSView, NSTextFieldDelegate {
         // hid their rows until the answer came (30 ms debounce + the network), then showed them again: rows flickered
         // on each keystroke (owner bug, 0.1.18). They go at once only where no answer will come (an address, one letter,
         // a site search, actions, suggestions off).
-        if suggestionQuery != q, !(Self.keepsSuggestions && wantsSuggestions(q)) { suggestions = [] }
+        let source = suggestionSource(for: q)
+        if suggestionQuery != q, !(Self.keepsSuggestions && source != nil) { suggestions = [] }
         results = Perf.time("cb.results") { composedResults(q, history: historyHits, suggestions: suggestions) }
         // Owner (2026-11-24): Tab always switches Search ↔ Ask; "Tab to switch" shows wherever it does, which is
         // everywhere but on a site's or chat's shortcut (Arc's Site Search keeps Tab there).
@@ -1513,9 +1540,9 @@ final class CommandBarView: NSView, NSTextFieldDelegate {
         #if AIRC_TESTING
         if Self.localHistoryEnabled, !historyHits.isEmpty { onHistoryApplied?(historyHits.count) }
         #endif
-        updatePlaceholderVisibility()
+        updatePlaceholderVisibility(editor: editor)
         requestHistory(for: q)
-        requestSuggestions(for: q)
+        if let source { requestSuggestions(for: q, source: source) }
     }
 
     /// Test builds can leave Site Search out (`AIRC_SITE_SEARCH=0`), to time typing with and without it in one binary,
@@ -1550,16 +1577,17 @@ final class CommandBarView: NSView, NSTextFieldDelegate {
     /// then the full answer's 30–60 ms later; a key that doesn't change what matches (a space after a word) went full →
     /// hot → full again: the rows flashed. Typing on (the text extends the last fully searched text), the full answer's
     /// rows that still match stay, in their order, and the hot tier only fills the free places; the next full answer
-    /// replaces them in place. nil: use the hot tier as before (deleting, or nothing searched yet).
+    /// replaces them in place. Deleting, or nothing searched yet: use the hot tier as before.
     /// `AIRC_CB_HISTORY_CARRY=0` (test builds): the hot tier alone, as before.
-    private func carriedHistory(_ q: String, hot: [HistoryMatch]) -> [HistoryMatch]? {
+    private func carriedHistory(_ q: String, hot: () -> [HistoryMatch]) -> [HistoryMatch] {
         guard Self.historyCarry, let last = lastFullHistory, !last.hits.isEmpty,
-              q.lowercased().hasPrefix(last.q.lowercased()) else { return nil }
+              q.lowercased().hasPrefix(last.q.lowercased()) else { return hot() }
         var kept = last.hits.filter { h in
             !removedHistory.contains(h.entry.url)
-                && (CommandSearch.score(q, in: h.entry.title) != nil || CommandSearch.score(q, in: URLRules.displayURL(h.entry.url)) != nil)
+                && (CommandSearch.score(q, in: h.entry.title) != nil || CommandSearch.score(q, in: WindowController.DisplayURLMemo.displayURL(h.entry.url)) != nil)
         }
-        for h in hot where kept.count < 8 && !kept.contains(where: { $0.entry.url == h.entry.url }) { kept.append(h) }
+        guard kept.count < 8 else { return kept }
+        for h in hot() where kept.count < 8 && !kept.contains(where: { $0.entry.url == h.entry.url }) { kept.append(h) }
         return kept
     }
 
@@ -1590,9 +1618,6 @@ final class CommandBarView: NSView, NSTextFieldDelegate {
             }
         }
     }
-
-    /// Whether `q` gets suggestions (`suggestionSource`).
-    private func wantsSuggestions(_ q: String) -> Bool { suggestionSource(for: q) != nil }
 
     /// Where `q`'s suggestions come from: the profile's default (C08: an imported default site with its own endpoint too),
     /// or, in a site search, that site's endpoint; nil for an address outside a site search, one letter, a bang, actions,
@@ -1629,9 +1654,7 @@ final class CommandBarView: NSView, NSTextFieldDelegate {
         #endif
     }()
 
-    private func requestSuggestions(for q: String) {
-        // A site search's query never goes to the profile's engine (only to the site's own endpoint), nor does a bang's.
-        guard let source = suggestionSource(for: q) else { return }
+    private func requestSuggestions(for q: String, source: (source: SearchSuggestions.Source, profileID: String)) {
         let asked = scope
         SuggestionService.shared.fetch(q, source: source.source, profileID: source.profileID) { [weak self] list in
             guard let self, self.typed == q, self.scope == asked else { return }
@@ -1804,16 +1827,28 @@ final class CommandBarView: NSView, NSTextFieldDelegate {
         restingPointer = NSEvent.mouseLocation
         while rows.count < results.count { rows.append(makeRow()) }
         let icons = host?.commandBarShowsSiteIcons == true
-        CommandRowView.engineFavicons = icons ? host?.commandBarFaviconDatabase : nil
+        let database = icons ? host?.commandBarFaviconDatabase : nil
         // Each row restyles only what differs from what it shows (CommandRowView.changes, cbrows): from key to key most
         // rows keep their icon, seal, subtitle and kind; a row showing exactly its result is left as it is. Rows stay
         // in their places (the subviews' order is VoiceOver's, and a row under the pointer keeps its hover).
-        Perf.time("cb.configure") { for (r, res) in zip(rows, results) { r.configure(res) } }
-        // Rows beyond the results stay, hidden, for the next keystroke or opening.
-        for (i, r) in rows.enumerated() where r.isHidden != (i >= results.count) { r.isHidden = i >= results.count }
+        Perf.time("cb.configure") { for (r, res) in zip(rows, results) { r.configure(res, database: database) } }
+        if displayedRowCount != results.count { needsLayout = true }
         selectedHistoryURL = nil
         Perf.time("cb.select") { select(0) }
         Perf.time("cb.layout") { if let sv = superview { layoutIn(sv.bounds, sidebarFrame: sidebarFrame, contentFrame: contentFrame) } }
+    }
+
+    // Hiding a row walks its entire subview tree. Reconcile visibility once per layout pass
+    // along with the row styles, even when several keys or a refinement change the count.
+    // The panel bounds, hit targets and selected result already reflect the latest edit.
+    private var displayedRowCount = 0
+
+    override func layout() {
+        super.layout()
+        displayedRowCount = results.count
+        for (i, row) in rows.enumerated() where row.isHidden != (i >= displayedRowCount) {
+            row.isHidden = i >= displayedRowCount
+        }
     }
 
     private func select(_ i: Int, userMoved: Bool = false) {
@@ -1900,7 +1935,7 @@ final class CommandBarView: NSView, NSTextFieldDelegate {
         reloadRows()
         select(min(index, max(0, results.count - 1)))
         if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-            for row in rows.dropFirst(index) where !row.isHidden {
+            for row in rows.prefix(results.count).dropFirst(index) {
                 let slide = CASpringAnimation(keyPath: "transform.translation.y")
                 slide.fromValue = 8; slide.toValue = 0
                 slide.mass = 1; slide.stiffness = 900; slide.damping = 54; slide.duration = 0.18
@@ -2076,7 +2111,7 @@ final class CommandBarView: NSView, NSTextFieldDelegate {
     /// Ask mode's "update": no rows, the panel's height for this Space.
     private func updateAsk() {
         if !results.isEmpty { results = []; reloadRows() }
-        updatePlaceholderVisibility()
+        updatePlaceholderVisibility(editor: input.currentEditor() as? NSTextView)
         if let sv = superview { layoutIn(sv.bounds, sidebarFrame: sidebarFrame, contentFrame: contentFrame) }
     }
 
@@ -2127,8 +2162,8 @@ final class CommandBarView: NSView, NSTextFieldDelegate {
             rows.insert(row, at: min(1, rows.count))
         }
         let text = q.trimmingCharacters(in: .whitespacesAndNewlines)
-        if bang == nil, Self.isInstantQuery(text), c.commandBarInstantLinks != nil,
-           let i = rows.firstIndex(where: { $0.badge == "Search" && $0.title == text }) {
+        if bang == nil, let i = rows.firstIndex(where: { $0.badge == "Search" && $0.title == text }),
+           c.commandBarInstantLinks != nil, Self.isInstantQuery(text) {
             let n = InstantLinks.count(in: text)
             var row = CommandResult(title: n == 1 ? "Open the Top Result" : "Open the Top \(n) Results", subtitle: "Instant Links",
                                     badge: "Open", icon: .symbol("sparkles"), matches: [], action: .run {}, shortcut: ["⇧", "↩"])
@@ -2404,11 +2439,32 @@ final class CommandBarScopePill: NSView {
 final class CommandBarFieldEditor: NSTextView {
     weak var bar: CommandBarView?
 
+    // AppKit sets the caret after the edit, then the delegate can replace a suffix and select it.
+    // Laying out the intermediate caret and starting its blink timer is wasted work in that case.
+    // Keep the native edit, undo and notifications intact, but refresh the caret once on the final
+    // selection, still in this event. An input method owns its own caret during composition.
+    private var inserting = false
+    private var pendingCaretRestart: Bool?
+
+    override func updateInsertionPointStateAndRestartTimer(_ restartFlag: Bool) {
+        guard inserting else { return super.updateInsertionPointStateAndRestartTimer(restartFlag) }
+        pendingCaretRestart = restartFlag || pendingCaretRestart == true
+    }
+
     override func insertText(_ string: Any, replacementRange: NSRange) {
         if let text = string as? String, let bar, bar.typeAheadIntoCompletion(text, replacementRange: replacementRange, in: self) {
             return
         }
-        Perf.time("cb.insert") { super.insertText(string, replacementRange: replacementRange) }
+        Perf.time("cb.insert") {
+            guard !inserting, !hasMarkedText() else { return super.insertText(string, replacementRange: replacementRange) }
+            inserting = true
+            super.insertText(string, replacementRange: replacementRange)
+            inserting = false
+            if let restart = pendingCaretRestart {
+                pendingCaretRestart = nil
+                super.updateInsertionPointStateAndRestartTimer(restart)
+            }
+        }
     }
 
     /// cbfocus: the open bar keeps the keyboard (CommandBarView.mayGiveUpKeyboard).
@@ -2550,8 +2606,8 @@ enum LetterTile {
 }
 
 final class CommandRowView: NSView {
-    var palette: Palette? { didSet { restyle() } }
-    var isSelected = false { didSet { if isSelected != oldValue { restyle() } } }
+    var palette: Palette? { didSet { invalidateStyle(.all) } }
+    var isSelected = false { didSet { if isSelected != oldValue { invalidateStyle(.all) } } }
     var onClick: (() -> Void)?
     /// The pointer entered or moved over the row; true: a check's stand-in for a real move (setHoveredForTesting).
     var onHover: ((Bool) -> Void)?
@@ -2569,7 +2625,7 @@ final class CommandRowView: NSView {
     private var tileImage: NSImage?
     /// The engine profile's favicon database the rows read icons from (SiteIcons), set by the bar for its window before it
     /// configures them; nil in private windows and on WebKit.
-    static var engineFavicons: URL?
+    private var engineFavicons: URL?
     /// The verified mark after the title of a row on Airc's list of official sites (OfficialSites).
     private let seal = CALayer()
     private var sealImage: NSImage?
@@ -2637,12 +2693,13 @@ final class CommandRowView: NSView {
         _ = img.cgImage(forProposedRect: &rect, context: nil, hints: [.ctm: AffineTransform(scale: scale)])
     }
 
-    func configure(_ r: CommandResult) {
+    func configure(_ r: CommandResult, database: URL?) {
+        engineFavicons = database
         let parts = changes(to: r)
         let old = result
         result = r
         if parts.contains(.page) || old == nil { trust = r.trust }
-        if !parts.isEmpty { restyle(parts) }
+        if !parts.isEmpty { invalidateStyle(parts) }
         if old?.historyURL != r.historyURL { updateRemoveButton() }
     }
 
@@ -2696,7 +2753,17 @@ final class CommandRowView: NSView {
     private var subtitleIsLTR = true
     private var shownTheme: ResolvedTheme?
 
-    private func restyle(_ parts: Parts = .all) {
+    // A key, a selection change and a refined result can all arrive before the same display
+    // pass. Keep the result and hit targets current, but apply only the final labels, keycaps
+    // and icons, just before measuring them. Use this row's window's icon store at that point.
+    private var pendingStyle: Parts = []
+
+    private func invalidateStyle(_ parts: Parts) {
+        pendingStyle.formUnion(parts)
+        needsLayout = true
+    }
+
+    private func restyle(_ parts: Parts) {
         guard let p = palette, let r = result else { return }
         let theme = p.resolved
         if parts == .all {
@@ -2705,18 +2772,26 @@ final class CommandRowView: NSView {
             layer?.backgroundColor = isSelected ? p.panelSelection.cgColor : NSColor.clear.cgColor
             CATransaction.commit()
         }
-        var changed = false
         if parts.contains(.title) {
             let titleText = TextLimits.clip(r.title)
             let t = NSMutableAttributedString(string: titleText, attributes: theme.commandRowTitleAttributes)
             let ns = titleText as NSString
-            for m in r.matches where m < ns.length {
-                t.addAttribute(.font, value: AircFont.row.weight(.semibold).appFont, range: NSRange(location: m, length: 1))
+            if !r.matches.isEmpty {
+                let font = AircFont.row.weight(.semibold).appFont
+                var start = 0
+                while start < r.matches.count {
+                    var end = start + 1
+                    while end < r.matches.count, r.matches[end] == r.matches[end - 1] + 1 { end += 1 }
+                    let offset = r.matches[start]
+                    if offset < ns.length {
+                        t.addAttribute(.font, value: font, range: NSRange(location: offset, length: min(end - start, ns.length - offset)))
+                    }
+                    start = end
+                }
             }
             if shownTitle.map({ !$0.isEqual(to: t) }) ?? true {
                 shownTitle = t
                 title.attributedStringValue = t
-                changed = true
             }
         }
         if parts.contains(.subtitle) {
@@ -2725,11 +2800,10 @@ final class CommandRowView: NSView {
                 shownSubtitle = sub
                 subtitle.attributedStringValue = sub
                 subtitleIsLTR = !sub.string.unicodeScalars.contains { $0.value >= 0x0590 }
-                changed = true
             }
         }
         // keyframe2: the action shows only on the selected row; setting its title on the others redrew hidden views.
-        if action.title != r.badge, isSelected || !CommandBarView.keyframe2 { action.title = r.badge; changed = true }
+        if action.title != r.badge, isSelected || !CommandBarView.keyframe2 { action.title = r.badge }
         // The kind shows where the action doesn't: on rows that aren't selected and aren't showing their ✕.
         if parts.contains(.kind) || parts.contains(.badge) {
             let kindText = isSelected && !r.badge.isEmpty ? "" : r.kind
@@ -2738,7 +2812,6 @@ final class CommandRowView: NSView {
                 shownKind = kind
                 kindLabel.attributedStringValue = kind
                 kindLabel.isHidden = kindText.isEmpty
-                changed = true
             }
         }
         if parts.contains(.page) {
@@ -2748,7 +2821,6 @@ final class CommandRowView: NSView {
                 CATransaction.setDisableActions(true)
                 seal.isHidden = !sealShown
                 CATransaction.commit()
-                changed = true
             }
             if sealShown, let img = LayerImage.symbol("checkmark.seal.fill", size: 12, weight: .semibold, color: theme.accent.nsColor),
                img !== sealImage {
@@ -2760,7 +2832,7 @@ final class CommandRowView: NSView {
         shownTheme = theme
         if themeChanged { action.theme = theme }
         let actionSelected = isSelected && !r.badge.isEmpty
-        if action.isSelected != actionSelected { action.isSelected = actionSelected; changed = true }
+        if action.isSelected != actionSelected { action.isSelected = actionSelected }
         if parts.contains(.shortcut) || themeChanged {
             while keycaps.count < r.shortcut.count {
                 let k = AircKeycapView("", theme: theme)
@@ -2769,15 +2841,12 @@ final class CommandRowView: NSView {
             }
             for (i, k) in keycaps.enumerated() {
                 let hidden = i >= r.shortcut.count
-                if k.isHidden != hidden { k.isHidden = hidden; changed = true }
-                if i < r.shortcut.count, k.text != r.shortcut[i] { k.text = r.shortcut[i]; changed = true }
+                if k.isHidden != hidden { k.isHidden = hidden }
+                if i < r.shortcut.count, k.text != r.shortcut[i] { k.text = r.shortcut[i] }
                 if themeChanged { k.theme = theme }
             }
         }
-        guard parts.contains(.icon) else {
-            if changed || themeChanged { needsLayout = true }
-            return
-        }
+        guard parts.contains(.icon) else { return }
         // No row asks the network for an icon while you type, so the sites shown never learn what you might open: an
         // icon in memory, in the disk caches or in the engine profile's favicon database (SiteIcons), and the site's
         // letter tile until then; the network only once the row is chosen (`fetchIcon`). Never a blank square.
@@ -2792,7 +2861,7 @@ final class CommandRowView: NSView {
                 icon.set(image: img, url: nil, fallbackPage: nil, palette: p)
             } else if let page, let name = SiteMonogram.name(forPage: page) {
                 tiled = true
-                showSiteIcon(page: page, name: name, key: key, lookups: true, palette: p)
+                showSiteIcon(page: page, name: name, key: key, lookups: true, checkedMemory: true, palette: p)
             } else {
                 icon.isHidden = false
                 icon.set(image: nil, url: nil, fallbackPage: nil, palette: p, symbol: "globe")
@@ -2817,7 +2886,6 @@ final class CommandRowView: NSView {
             showTile(nil)
             if !siteIcon.isHidden { siteIcon.isHidden = true }
         }
-        if changed || themeChanged { needsLayout = true }
     }
 
     /// A trusted row's subtitle: the real host (or, when the title is the host, the site's name) and the list's label,
@@ -2830,14 +2898,14 @@ final class CommandRowView: NSView {
 
     /// A site's icon in `siteIcon`: the caches' copy if it's in memory, else its letter tile at once and the icon when
     /// a disk cache or the engine's database has it (`lookups`; a private window's rows keep the tile).
-    private func showSiteIcon(page: String, name: String, key: String?, lookups: Bool, palette p: Palette) {
+    private func showSiteIcon(page: String, name: String, key: String?, lookups: Bool, checkedMemory: Bool = false, palette p: Palette) {
         icon.isHidden = true
         siteIcon.isHidden = false
         emoji.isHidden = true
         // The row asks the caches itself and hands the favicon view only finished images: the view's own request isn't
         // cleared by a cache hit, so a slower icon asked for by the row's previous site could land on this one ("sp"
         // shows Spiegel, "spot" Spotify). The letter tile shows until the icon is there.
-        if lookups, let img = FaviconCache.shared.cached(key) ?? SiteIcons.shared.cached(page: page) {
+        if lookups, !checkedMemory, let img = FaviconCache.shared.cached(key) ?? SiteIcons.shared.cached(page: page) {
             siteIcon.set(image: img, url: nil, fallbackPage: nil, palette: p)
             showTile(nil)
             return
@@ -2847,7 +2915,7 @@ final class CommandRowView: NSView {
         let token = (key ?? "") + "|" + page
         guard lookups, tileKey != token else { return }
         tileKey = token
-        let database = Self.engineFavicons
+        let database = engineFavicons
         let land: (NSImage?) -> Bool = { [weak self] img in
             guard let self, self.tileKey == token else { return true }
             guard let img, let palette = self.palette else { return false }
@@ -2906,6 +2974,11 @@ final class CommandRowView: NSView {
     }
 
     override func layout() {
+        if !pendingStyle.isEmpty {
+            let parts = pendingStyle
+            pendingStyle = []
+            restyle(parts)
+        }
         super.layout()
         let h = bounds.height
         let m = AircMetrics.CommandBar.self
@@ -3528,8 +3601,8 @@ extension WindowController: CommandBarHost {
             personal.removeAll { $0.candidate.id == askID }
         }
         var sites: [CommonSites.Match] = []
+        let typedURL = URLRules.normalizeInput(q)
         if let index = Self.commonSites {
-            let typedURL = URLRules.normalizeInput(q)
             sites = Perf.time("cb.sites") {
                 index.search(q, region: Self.siteRegion, limit: CommandSearch.maxSitesForName + 1).filter { m in
                     m.site != inlineSite && !(typedURL.map { m.site.covers(url: $0) } ?? false)
@@ -3573,7 +3646,7 @@ extension WindowController: CommandBarHost {
                                      icon: .favicon(image: nil, url: nil, page: m.url), matches: Array(0..<m.typedCount), action: .open(url),
                                      historyURL: !urls.contains(m.url) && history.contains(where: { $0.entry.url == m.url }) ? m.url : nil))
             out.append(search(q, AircCommandText.searchSubtitle(engine: web.name)))
-        } else if let u = URLRules.normalizeInput(q), let url = URL(string: u) {
+        } else if let u = typedURL, let url = URL(string: u) {
             out.append(CommandResult(title: q, subtitle: "", badge: "Open", icon: .favicon(image: nil, url: nil, page: u),
                                      matches: [], action: .open(url)))
         } else {
