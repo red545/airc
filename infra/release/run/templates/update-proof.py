@@ -224,8 +224,10 @@ try:
         print(('PASS' if any('probe exit 1' in l for l in warm) else 'WARN')+' updatewarm in @@PREV_VERSION@@: '+(' | '.join(warm) or 'no warm-up line'),flush=True)
         (root/'updates-before-quit.log').write_text(text)
         (root/'retry-summary.json').write_text(json.dumps({'retries':text.count('retrying once'),'downloads':text.count('downloading '+expected),'stalls':[l for l in text.splitlines() if 'download stalled' in l or 'failed:' in l or 'aborted:' in l]},indent=2)+'\n')
-        assert text.count('retrying once')<=1,'more than one quiet retry'
-        assert text.count('downloading '+expected)==1+text.count('retrying once'),'Delta fell back to the full ZIP in the successful cycle; this proof requires delta use'
+        from update_delivery import check_delta
+        with (root/'sparkle-verbose-stream.json').open(errors='replace') as events:
+            check_delta(text, expected, pid, events, int(sys.argv[4]), int(sys.argv[5]))
+        print('PASS verified delta GET from scratch process:',sys.argv[4],'bytes',flush=True)
         verify_data()
         print('PASS original @@PREV_VERSION@@ downloaded and verified public build '+expected,flush=True)
         time.sleep(max(0,15-(time.time()-cookie_set_at)))

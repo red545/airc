@@ -1,15 +1,20 @@
-# Airc 0.1.105 public beta
+# Airc 0.1.106 public beta
 
 Airc is an Arc-style browser with a native macOS interface on Chromium 160.0.8195.45.
-This update makes the window colour respond faster when you switch Spaces. It includes everything from 0.1.104. The
-release manifest records the exact build, source and checksums.
+This update fixes missed clicks on the Agent bar and frees memory when you close a window. It includes everything
+from 0.1.105. The release manifest records the exact build, source and checksums.
 
 - **Mac:** Apple silicon only, macOS 14 or later. Tested on macOS 26.
 - **Installing:** open the signed, notarized DMG and drag Airc to Applications.
 - **Updates:** Stable checks automatically. Choose Nightly in Settings → General to try newer builds.
   Switching back never downgrades your data.
 
-## New since 0.1.104
+## New since 0.1.105
+
+- **Take over and other Agent bar buttons now respond to your first click.**
+- **Closing a window while it opens in the background now frees its memory.**
+
+## Included from 0.1.105
 
 - **Switching Spaces changes the window colour instantly, like Arc.**
 
@@ -1413,3 +1418,5 @@ Source: `c97171a5c5e9386b6cb547367e595d1f8bab78ec`. Build: `202612292210`. Chann
 Source: `1c953bedbd062732caafb84266235e1017bda149`. Build: `202612300458`. Channel: stable. Engine: release (non-official, AIRC_ENGINE_OUT=release).
 
 Source: `ccbc35a94981cfe02ea311b68ce15f1c0fc9f161`. Build: `202612300936`. Channel: stable. Engine: release (non-official, AIRC_ENGINE_OUT=release).
+
+Source: `520ad6baa72433d6ac7f3dcd612d65c758b10578`. Build: `202612301911`. Channel: stable. Engine: release (non-official, AIRC_ENGINE_OUT=release).

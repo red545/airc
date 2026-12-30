@@ -190,6 +190,20 @@ pass; plan.txt prints each and plan.json keeps them (`new_scripts_ruled`). A rea
   no site path since the identity, and `verify-site.py` accepts exactly that. Still: revert an exemption only after
   site-vercel is READY.
 
+## Checking live downloads
+
+`verify-relproxy.py` records timing and bytes for both full GETs in each file log. A partial HTTP 200 that
+times out gets at most two fresh connections. Check the `RETRY` lines and the `timeouts` field even on a pass.
+The digest, range bytes, exact Content-Range and full response after the range must still match.
+
+`run-update-proof.py` passes the verified previous-build delta and ZIP sizes to the scratch proof.
+`retry-summary.json` counts all starts. In `Updates.log`, count starts **after** the last `retry: checking again`. The first
+cycle can time out on both the delta and the ZIP before the quiet retry downloads a valid delta.
+`update_delivery.py` requires one start in the successful cycle and one completed delta of the expected
+decoded length for the launched PID. CFNetwork's task response byte count can include compression.
+A ZIP, missing transfer evidence, or a staged update without the install and relaunch checks cannot pass.
+Keep the original attempts for diagnosis and report any stalls.
+
 ## Dry run
 
 `kit.py init … --dry-run --out <dir> [--tree <worktree>] [--notes-tree <worktree>]` renders a folder whose queue posts

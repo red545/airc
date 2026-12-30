@@ -1,13 +1,16 @@
 from pathlib import Path
 import json,os,subprocess,time
+from update_delivery import archive_sizes
 out=Path('@@OUT@@');status=Path('@@STATUS@@')
 proof=json.loads((out/'public-proof/result.json').read_text())
 build=proof['build'];assert proof['version']=='@@VERSION@@' and build.isdigit() and len(build)==12
+sizes=archive_sizes(proof,'@@PREV_BUILD@@')
 cut='BUILDREV_TBD'
 blocked=lambda:any((status/x).exists() for x in ['quiet-pending','relink-pending'])
 assert not blocked(),'Coordination held'
 subprocess.run(['scp',str(out/'update-proof.py'),'buildmac:arcfork/work/@@AGENT@@-tools/actual-update-proof.py'],check=True)
-cmd='cd ~/arcfork/work/@@AGENT@@-tools && { test ! -e /tmp/owner-ui-hold.state || test "$(cat /tmp/owner-ui-hold.state)" = released; } && export AIRC_UI_COORDINATOR=1 AIRC_UI_DEDICATED_SESSION=1 AIRC_UI_LOCK_STRICT=1 && caffeinate -d -i python3 scripts/ui-check-lock.py python3 infra/release/update-proof.py --domain com.aircbrowser.Airc --evidence build/update-defaults -- python3 actual-update-proof.py '+build+' . '+cut
+subprocess.run(['scp',str(out/'update_delivery.py'),'buildmac:arcfork/work/@@AGENT@@-tools/'],check=True)
+cmd='cd ~/arcfork/work/@@AGENT@@-tools && { test ! -e /tmp/owner-ui-hold.state || test "$(cat /tmp/owner-ui-hold.state)" = released; } && export AIRC_UI_COORDINATOR=1 AIRC_UI_DEDICATED_SESSION=1 AIRC_UI_LOCK_STRICT=1 && caffeinate -d -i python3 scripts/ui-check-lock.py python3 infra/release/update-proof.py --domain com.aircbrowser.Airc --evidence build/update-defaults -- python3 actual-update-proof.py '+build+' . '+cut+' '+' '.join(map(str,sizes))
 timing=status/'timing-run';declared=False
 import atexit,signal
 def _drop():

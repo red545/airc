@@ -14,15 +14,36 @@ names = [n for n in m['files'] if n.endswith('.delta') and '-@@PREV_BUILD@@.' in
 assert len(names) == 3, names
 BLOB_REGION = '3.64.223.116'
 script = r'''
-set -u
+set -eu
 url=$1; f=$2
-curl -sS --http1.1 -o "$f" -w '%{http_code} %{remote_ip} %{size_download} %{time_total}\n' --max-time 600 --speed-limit 1024 --speed-time 30 "$url"
+trap 'rm -f "$f" "$f.range" "$f.range.h"' EXIT
+# Both full GETs have the same low-speed cutoff. Start over on a fresh
+# connection only for a timed-out 200 with a partial body. A cached 206,
+# a bad hash, or another error must remain visible as a proof failure.
+full_get() {
+    local phase=$1 dest=$2 attempt metrics rc code peer bytes seconds first
+    for attempt in 1 2 3; do
+        rc=0
+        metrics=$(curl -q -sS --http1.1 -o "$dest" --max-time 600 --speed-limit 1024 --speed-time 30 \
+            -w '%{http_code} %{remote_ip} %{size_download} %{time_total} %{time_starttransfer}' "$url") || rc=$?
+        read -r code peer bytes seconds first <<< "$metrics"
+        echo "$phase attempt=$attempt rc=$rc status=$code bytes=$bytes ttfb=$first seconds=$seconds" >&2
+        if [[ $rc == 0 ]]; then
+            if [[ $phase == full ]]; then echo "$code $peer $bytes $seconds"
+            else echo "$code $peer $bytes"; fi
+            return 0
+        fi
+        if [[ $rc != 28 || $code != 200 || $bytes -le 0 || $attempt == 3 ]]; then return "$rc"; fi
+        sleep "$attempt"
+    done
+}
+full_get full "$f"
 shasum -a 256 "$f" 2>/dev/null || sha256sum "$f"
-curl -sS --http1.1 -r 1000-2023 -o "$f.range" -D "$f.range.h" -w '%{http_code} %{remote_ip} %{size_download}\n' --max-time 60 "$url"
-grep -i '^content-range' "$f.range.h"; grep -i '^x-vercel-cache' "$f.range.h"
-dd if="$f" bs=1 skip=1000 count=1024 2>/dev/null | cmp - "$f.range" && echo RANGE-BYTES-OK
-curl -sS --http1.1 -o /dev/null -w '%{http_code} %{remote_ip} %{size_download}\n' --max-time 600 "$url"
-rm -f "$f" "$f.range" "$f.range.h"
+curl -q -sS --http1.1 -r 1000-2023 -o "$f.range" -D "$f.range.h" -w '%{http_code} %{remote_ip} %{size_download}\n' --max-time 60 "$url"
+grep -i '^content-range' "$f.range.h"; grep -i '^x-vercel-cache' "$f.range.h" || true
+dd if="$f" bs=1 skip=1000 count=1024 2>/dev/null | cmp - "$f.range"
+echo RANGE-BYTES-OK
+full_get after-range /dev/null
 '''
 results = {}
 for where in ['linux', 'buildmac']:
@@ -35,6 +56,10 @@ for where in ['linux', 'buildmac']:
                                input=script, capture_output=True, text=True)
         lines = r.stdout.split('\n')
         (proof/f'{where}-{name}.log').write_text(r.stdout + r.stderr)
+        r.check_returncode()
+        timeouts = [line for line in r.stderr.splitlines() if ' rc=28 ' in line]
+        for timeout in timeouts:
+            print(f'RETRY {where} {name}: {timeout}', flush=True)
         code, ip, size, secs = lines[0].split()
         digest = lines[1].split()[0]
         rcode, rip, rsize = lines[2].split()
@@ -43,10 +68,10 @@ for where in ['linux', 'buildmac']:
         rec = m['files'][name]
         res = dict(url=url, status=code, peer=ip, bytes=int(size), seconds=float(secs), sha256=digest,
                    shaMatches=digest == rec['sha256'] and int(size) == rec['size'], range=dict(status=rcode, peer=rip, bytes=int(rsize), contentRange=crange.strip(), bytesMatch='RANGE-BYTES-OK' in r.stdout),
-                   plainAfterRange=plain)
+                   plainAfterRange=plain, timeouts=timeouts)
         assert code == '200' and res['shaMatches'], (where, name, res)
-        assert ip != BLOB_REGION and rip != BLOB_REGION, (where, name, 'served from the Blob region address')
-        assert rcode == '206' and int(rsize) == 1024 and crange.lower().startswith('content-range: bytes 1000-2023/' + str(rec['size'])) and res['range']['bytesMatch'], (where, name, res)
+        assert BLOB_REGION not in (ip, rip, plain.split()[1]), (where, name, 'served from the Blob region address')
+        assert rcode == '206' and int(rsize) == 1024 and crange.lower() == 'content-range: bytes 1000-2023/' + str(rec['size']) and res['range']['bytesMatch'], (where, name, res)
         assert plain.split()[0] == '200' and int(plain.split()[2]) == rec['size'], (where, name, 'plain GET after Range not full 200')
         results[f'{where}:{name}'] = res
         print(f'PASS {where} {name}: {size} B sha256 ok from {ip} in {secs} s; Range 206 {crange.strip()}', flush=True)
