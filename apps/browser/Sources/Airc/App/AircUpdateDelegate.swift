@@ -17,7 +17,8 @@ import Sparkle
 /// "Automatically update my Arc" turned on (off by default), being away 30 minutes with nothing to interrupt (E13,
 /// UpdateCenter). What happened is appended to `Updates.log` in the data folder.
 ///
-/// Automatic downloads that stall or lose their connection get up to three quiet checks (UpdateDownloadRetry).
+/// Automatic downloads get one in-cycle delta retry before full fallback and up to three quiet checks
+/// if the cycle itself fails with a transport error (UpdateDownloadRetry).
 final class AircUpdateDelegate: NSObject, SPUUpdaterDelegate {
     static let readyMessage = "A new version of Airc is ready. Restart to update"
 
@@ -100,7 +101,17 @@ final class AircUpdateDelegate: NSObject, SPUUpdaterDelegate {
         UpdateDownloadRetry.configure(request, isDelta: item.isDeltaUpdate, contentLength: item.contentLength,
                                       automatic: automaticUpdates(updater))
         let service = request.networkServiceType == .background ? "background" : "default"
-        log("downloading \(item.versionString) (idle timeout \(Int(request.timeoutInterval)) s, \(service))")
+        let kind = item.isDeltaUpdate ? "delta" : "full"
+        log("downloading \(item.versionString) \(kind) (idle timeout \(Int(request.timeoutInterval)) s, \(service))")
+    }
+
+    // The pinned Sparkle hook offers this once per automatic driver, before switching to the full archive.
+    func updater(_ updater: SPUUpdater, shouldRetryDeltaDownload item: SUAppcastItem, error: Error) -> Bool {
+        guard UpdateDownloadRetry.shouldRetryDelta(error, isDelta: item.isDeltaUpdate, background: backgroundDownload,
+                                                   automatic: automaticUpdates(updater)) else { return false }
+        let cause = UpdateDownloadRetry.rootCause(error)
+        log("retrying delta \(item.versionString) after \(cause.domain) \(cause.code)")
+        return true
     }
 
     func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: (any Error)?) {

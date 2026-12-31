@@ -47,6 +47,25 @@ class UpdateDelivery(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     check_delta(previous + log, BUILD, 42, [get(size)], 400, 24000)
 
+    def test_only_explicit_same_delta_retry_can_add_a_start(self):
+        delta = START.replace(' (', ' delta (')
+        full = START.replace(' (', ' full (')
+        retry = f'retrying delta {BUILD} after NSURLErrorDomain -1001\n'
+        ready = READY.replace(START, delta)
+        recovered = delta + retry + ready
+        failed = ''.join(r.replace(START * 2, delta + retry + delta + full) for r in RETRIES)
+        for log in [ready, recovered, failed + ready, failed + recovered]:
+            check_delta(log, BUILD, 42, [get(400)], 400, 24000)
+        for bad in [retry + ready, delta + ready, delta + retry * 2 + ready, delta + retry + recovered,
+                    delta + retry + READY, delta + retry + full + ready, full + retry + ready,
+                    delta + retry + READY.replace(START, full), recovered.replace(retry, retry.replace(BUILD, PREVIOUS)),
+                    failed.replace(retry, '') + ready, failed.replace(full, delta) + ready, ready + retry]:
+            with self.subTest(log=bad), self.assertRaises(ValueError):
+                check_delta(bad, BUILD, 42, [get(400)], 400, 24000)
+        for sizes in [[24000], [400, 24000], [400, 400], []]:
+            with self.assertRaises(ValueError):
+                check_delta(recovered, BUILD, 42, list(map(get, sizes)), 400, 24000)
+
     def test_excess_missing_or_out_of_order_retries_fail(self):
         for bad in [RETRIES[1], RETRIES[0] * 2, ''.join(RETRIES) + RETRIES[0], FAIL + RETRIES[1],
                     RETRIES[0].replace('5 s', '30 s'), RETRIES[0].replace('aborted:', '')]:

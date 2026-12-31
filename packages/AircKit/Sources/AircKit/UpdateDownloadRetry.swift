@@ -1,8 +1,7 @@
 // Copyright 2026 The Airc Authors; SPDX-License-Identifier: Apache-2.0
 import Foundation
 
-/// Quiet background checks after a failed automatic archive download. Sparkle handles the delta-to-ZIP
-/// fallback inside each cycle and reports a download error only if that cycle fails.
+/// An immediate retry within an automatic delta download and separate quiet checks after failed cycles.
 public enum UpdateDownloadRetry {
     public static let idleTimeout: TimeInterval = 20
     private static let delays: [TimeInterval] = [5, 30, 120]
@@ -13,6 +12,11 @@ public enum UpdateDownloadRetry {
         guard automatic, request.networkServiceType == .background, isDelta,
               request.url?.pathExtension.lowercased() == "delta", (1...8 * 1024 * 1024).contains(contentLength) else { return }
         request.networkServiceType = .default
+    }
+
+    /// The driver owns the one-retry limit. Never consume a quiet check or retry a user-approved download.
+    public static func shouldRetryDelta(_ error: Error, isDelta: Bool, background: Bool, automatic: Bool) -> Bool {
+        isDelta && background && automatic && isRetriable(error)
     }
 
     /// Sparkle's SUSparkleErrorDomain and SUDownloadError (SUErrors.h), spelled out so AircKit needs no Sparkle.

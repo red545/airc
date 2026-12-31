@@ -37,6 +37,34 @@ final class UpdateDownloadRetryTests: XCTestCase {
         XCTAssertFalse(UpdateDownloadRetry.isRetriable(sparkle(2001, wrapped)))
     }
 
+    func testDeltaRetryOnlyForAutomaticBackgroundTransportFailures() {
+        func retry(_ error: Error, delta: Bool = true, background: Bool = true, automatic: Bool = true) -> Bool {
+            UpdateDownloadRetry.shouldRetryDelta(error, isDelta: delta, background: background, automatic: automatic)
+        }
+        let timeout = sparkle(2001, url(NSURLErrorTimedOut))
+        XCTAssertTrue(retry(timeout))
+        XCTAssertTrue(retry(sparkle(2001, url(NSURLErrorNetworkConnectionLost))))
+        XCTAssertTrue(retry(sparkle(2001, NSError(domain: NSPOSIXErrorDomain, code: Int(ECONNRESET)))))
+        XCTAssertFalse(retry(timeout, delta: false))
+        XCTAssertFalse(retry(timeout, background: false))
+        XCTAssertFalse(retry(timeout, automatic: false))
+        for failure in [sparkle(3001, timeout), sparkle(3000, timeout), sparkle(2001, url(NSURLErrorCancelled)),
+                        sparkle(2001, url(NSURLErrorBadServerResponse)), sparkle(2001, url(NSURLErrorCannotWriteToFile))] {
+            XCTAssertFalse(retry(failure))
+        }
+    }
+
+    func testNewChainHasAnIndependentBudgetAfterManualCheckDuringBackoff() {
+        var gate = UpdateDownloadRetry.Gate()
+        let timeout = sparkle(2001, url(NSURLErrorTimedOut))
+        XCTAssertEqual(gate.cycleEnded(error: timeout, background: true, automatic: true), 5)
+        XCTAssertTrue(gate.retryFiring(automatic: true, available: true))
+        XCTAssertEqual(gate.cycleEnded(error: timeout, background: true, automatic: true), 30)
+        XCTAssertNil(gate.cycleEnded(error: nil, background: false, automatic: true))
+        XCTAssertFalse(gate.retryFiring(automatic: true, available: true))
+        XCTAssertEqual(gate.cycleEnded(error: timeout, background: true, automatic: true), 5)
+    }
+
     func testRootCause() {
         XCTAssertEqual(UpdateDownloadRetry.rootCause(sparkle(2001, sparkle(2001, url(-1001)))).code, -1001)
         XCTAssertEqual(UpdateDownloadRetry.rootCause(sparkle(2001)).code, 2001)

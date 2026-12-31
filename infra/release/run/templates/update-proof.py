@@ -191,7 +191,7 @@ try:
     else:
         log=data/'Updates.log'
         from update_delivery import check_delta, RETRY_START, abort_without_retry
-        # A failed check can stall on both delta and ZIP. Allow for all three backoffs and
+        # A failed check can stall twice on the delta and once on the ZIP. Allow for all three backoffs and
         # four checks, but stop promptly on an abort with no matching reschedule.
         aborted_seen=None
         for _ in range(480):
@@ -220,7 +220,7 @@ try:
         (root/'warmup.json').write_text(json.dumps({'lines':warm,'waitedS':round(time.time()-ready_at,1),'load':os.getloadavg()},indent=2)+'\n')
         print(('PASS' if any('probe exit 1' in l for l in warm) else 'WARN')+' updatewarm in @@PREV_VERSION@@: '+(' | '.join(warm) or 'no warm-up line'),flush=True)
         (root/'updates-before-quit.log').write_text(text)
-        (root/'retry-summary.json').write_text(json.dumps({'retries':text.count(RETRY_START),'downloads':text.count('downloading '+expected),'stalls':[l for l in text.splitlines() if 'download stalled' in l or 'failed:' in l or 'aborted:' in l]},indent=2)+'\n')
+        (root/'retry-summary.json').write_text(json.dumps({'retries':text.count(RETRY_START),'deltaRetries':text.count('retrying delta '),'downloads':text.count('downloading '+expected),'stalls':[l for l in text.splitlines() if 'download stalled' in l or 'failed:' in l or 'aborted:' in l]},indent=2)+'\n')
         with (root/'sparkle-verbose-stream.json').open(errors='replace') as events:
             check_delta(text, expected, pid, events, int(sys.argv[4]), int(sys.argv[5]))
         print('PASS verified delta GET from scratch process:',sys.argv[4],'bytes',flush=True)

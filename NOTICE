@@ -5,6 +5,9 @@ Licensed under the Apache License, Version 2.0 (see LICENSE).
 
 Airc builds on and includes third-party software under its own licences:
 
+- Sparkle 2.10.1 (MIT), https://github.com/sparkle-project/Sparkle
+  Copyright © 2016 Sparkle Project. Airc adds an optional background delta retry hook.
+  See Sparkle-LICENSE in the app for the full licence and component notices.
 - Chromium (BSD-3-Clause and others), https://www.chromium.org
 - ArdiaCore, part of Ardia (https://github.com/mantrakp04/ardia), Copyright 2026 Mantra Patel, Apache-2.0.
   engine/core is a port of ArdiaCore's own files (engine/ardiacore/src/ardia/core). Ported files keep their

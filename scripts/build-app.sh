@@ -13,8 +13,8 @@
 #                                        scenarios run on it too, into DIR/chromium, plus its dialog checks.
 #   scripts/build-app.sh --engine webkit only the WebKit dev engine, even if the Chromium framework exists
 #   scripts/build-app.sh --snapshot-engines webkit|chromium|webkit,chromium   which engines the snapshots run on
-#   SPARKLE_ROOT=<dir> scripts/build-app.sh   release wiring: link and embed <dir>/Sparkle.framework (the pinned
-#                                        official distribution, scripts/release/setup-sparkle.sh), add "Check for
+#   SPARKLE_ROOT=<dir> scripts/build-app.sh   release wiring: embed Sparkle with the background delta retry hook
+#                                        (pinned tools from scripts/release/setup-sparkle.sh), add "Check for
 #                                        Updates…", the feed (AIRC_UPDATE_FEED) and the public key, sign with
 #                                        scripts/release/sign.py. Automatic checks stay off until the feed is live.
 #   AIRC_DEV_CHANNEL=1 AIRC_UPDATE_FEED=https://… scripts/build-app.sh   the private dev channel (docs/release.md):
@@ -178,6 +178,8 @@ dsym() {   # dsym BINARY NAME: BINARY's dSYM as build/dSYMs/NAME
 # Sparkle (docs/release.md): only when SPARKLE_ROOT names the pinned official distribution.
 SPARKLE_FLAGS=()
 if [[ -n "${SPARKLE_ROOT:-}" ]]; then
+  "$ROOT/scripts/release/build-sparkle.sh"
+  export SPARKLE_ROOT="$ROOT/build/airc-sparkle"
   SPARKLE_FLAGS=(-Xswiftc -F -Xswiftc "$SPARKLE_ROOT" -Xlinker "-F$SPARKLE_ROOT"
     -Xlinker -framework -Xlinker Sparkle -Xlinker -rpath -Xlinker @executable_path/../Frameworks)
 fi

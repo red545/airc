@@ -65,6 +65,20 @@ Run `scripts/release/setup-sparkle.sh` to download official Sparkle 2.10.1 into
 require intentional review and repinning. No Homebrew, sudo or global install.
 Keep Sparkle's bundled licence and framework notices when redistributing.
 
+With `SPARKLE_ROOT` set, `scripts/build-app.sh` runs `scripts/release/build-sparkle.sh` once for both engines.
+It verifies the official archive left by setup and the 2.10.1 source tarball pinned by commit and SHA-256.
+For offline builds set `AIRC_SPARKLE_SOURCE_ARCHIVE` to a local copy of that tarball. Otherwise the first
+build downloads it into `build/`. A failed digest, patch or compile stops the build.
+
+Upstream calls the download-failure delegate only after full fallback. The two-file
+[`sparkle-delta-retry.patch`](../scripts/release/sparkle-delta-retry.patch) adds an optional decision before
+fallback in `SPUCoreBasedUpdateDriver`. A foreground download, a missing method or a NO answer takes the
+upstream path. The installer and verification paths are unchanged. The local `build/airc-sparkle` copy
+uses the rebuilt library and header, its matching dSYM and a `-airc.1` short-version suffix. Helpers,
+resources and XPC services come from the verified release archive. The shared installation and command-line
+tools are unchanged. On a Sparkle upgrade review both pins, the hook and cleanup order, compare the bundle
+layout and exports, and repeat the loopback, signing and notarization checks.
+
 Normally run `~/arcfork/tools/sparkle/bin/generate_keys` in an interactive Mac
 session. It stores the private seed in the login keychain. Only the public key
 belongs in `infra/release/sparkle-public-key.txt`.
@@ -618,8 +632,11 @@ Verified 2026-11-05:
 
 ### Stalled downloads
 
-Sparkle 2.10.1 falls back to the full archive as soon as a delta fails. Airc receives the download error
-only if the whole cycle fails. A successful ZIP can still install, but cannot pass a release's delta proof.
+On an automatic background delta timeout or lost connection, Airc requests one immediate retry in the
+same cycle. Sparkle cleans up the failed downloader and issues a new GET from byte zero with a new driver
+and URLSession. No partial data is reused. Sparkle still verifies the signed archive. A second failure,
+a bad signature or a failed patch falls back to the ZIP. A successful ZIP can install but cannot pass
+a release's delta proof. Manual checks go directly to fallback.
 
 - `AircUpdateDelegate` sets a 20 s idle timeout on archive requests. For automatic downloads, a background
   `.delta` marked as a delta with a declared length of 1 byte through 8 MiB uses default network service.
@@ -629,13 +646,16 @@ only if the whole cycle fails. A successful ZIP can still install, but cannot pa
   when upgrading Sparkle. Each check can select the delta again.
 - Both automatic checks and downloads must remain enabled. A busy updater or a ready update cancels the retry.
   Manual checks, signature, validation, disk, HTTP and offline errors never schedule retries.
-  The downloading client's version determines which policy applies. Clients through 0.1.106 allow one retry.
+  The downloading client's version determines which policy applies. Clients through 0.1.106 allow one quiet
+  check. The in-cycle delta retry first applies to downloads initiated by a build containing the hook.
 
 On the build Mac, `infra/updates/retry-proof.py` tests the real updater with a loopback appcast and signed
 archives. `infra/updates/staller.py` stalls the first GET mid-body. For a delta, pass `--delta` and
-`--delta-signature` alongside the signed ZIP. Each failed cycle stalls two GETs, so `--stall 6` exercises
-all three backoffs. Choose `--after` smaller than the delta. The proof checks fresh connections, the
-completed archive, installation on quit, code signature and relaunch.
+`--delta-signature` alongside the signed ZIP and choose `--after` smaller than the delta. Use
+`--delta-retry` to require two delta GETs and zero ZIP GETs, add `--stall 2` to require exhaustion and
+ZIP fallback, or add `--stall 9` to exercise three failed cycles and all three backoffs. Use
+`--corrupt-delta` alone to require immediate ZIP fallback after changing a signed byte in a scratch copy.
+The proof checks fresh connections, no Range request, installation on quit, code signature and relaunch.
 Run under the strict UI lock inside `infra/release/update-proof.py --domain <scratch bundle ID>`: cfprefsd keeps `SULastCheckTime`
 outside `CFFIXED_USER_HOME`, and without the wrapper the next proof's check is skipped for an hour.
 
@@ -753,8 +773,8 @@ may show it twice), and re-grant the Bluetooth, microphone and camera permission
 - The stable Apple signing identity lets the TCC approvals survive updates. Tests never access media devices or
   change the owner's grants.
 
-**What a dev build does** (`AIRC_DEV_CHANNEL=1 AIRC_UPDATE_FEED=… scripts/build-app.sh`): Sparkle is embedded from
-`~/arcfork/tools/sparkle` and the bundles are signed by `scripts/release/sign.py`. `Airc-Chromium.app` gets
+**What a dev build does** (`AIRC_DEV_CHANNEL=1 AIRC_UPDATE_FEED=… scripts/build-app.sh`): Sparkle is built as
+above and the bundles are signed by `scripts/release/sign.py`. `Airc-Chromium.app` gets
 `AircDevChannel`, channel `dev`, `SUFeedURL` from the environment, automatic checks, `SUAutomaticallyUpdate` and a
 3600 s interval. It checks at launch, every ten minutes, and after wake, and downloads by itself. Once Sparkle has downloaded the update and
 checked its EdDSA signature against `SUPublicEDKey`, a toast and an app-menu item under "Check for Updates…" read

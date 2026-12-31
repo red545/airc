@@ -83,7 +83,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                     self.wfile.flush()
                     sent = len(chunk)
                     s.record({'path': self.path, 'archiveGet': n, 'stalled': True, 'phase': 'stalling', 'bytesSent': sent,
-                              'time': time.time(), 'client': self.client_address[1]})
+                              'time': time.time(), 'client': self.client_address[1], 'range': self.headers.get('Range')})
                     # The far end has dropped the flow: nothing more, and no FIN, until the client gives up.
                     s.release.wait(s.hold)
                     self.close_connection = True
@@ -94,7 +94,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError):
             pass
         s.record({'path': self.path, 'archiveGet': n, 'stalled': stall, 'phase': 'done', 'bytesSent': sent,
-                  'seconds': round(time.time() - started, 3), 'time': started, 'client': self.client_address[1]})
+                  'seconds': round(time.time() - started, 3), 'time': started, 'client': self.client_address[1], 'range': self.headers.get('Range')})
 
 
 def serve(directory, port=0, stall=1, after=256 * 1024, hold=120, log=None):

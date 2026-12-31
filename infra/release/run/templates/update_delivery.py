@@ -27,6 +27,26 @@ def abort_without_retry(text):
     return 'aborted:' in current and 'download stalled' not in current
 
 
+def check_attempts(cycle, build, *, failed):
+    """Only a labelled, in-order delta retry can add a second start to a successful cycle."""
+    start = 'downloading ' + build
+    events = []
+    for line in cycle.splitlines():
+        if 'retrying delta ' in line:
+            if f'retrying delta {build} after ' not in line:
+                raise ValueError('Mismatched delta retry')
+            events.append('retry')
+        elif start in line:
+            # Older clients omit the archive kind. Preserve their original limits.
+            suffix = line.split(start, 1)[1]
+            events.append('legacy' if suffix.startswith(' (') else suffix.strip().split(' ')[0])
+    delta = ['delta', 'retry', 'delta']
+    allowed = ([['legacy'], ['legacy', 'legacy'], ['full'], ['delta', 'full'], delta + ['full']]
+               if failed else [['legacy'], ['delta'], delta])
+    if events not in allowed:
+        raise ValueError('Unexpected archive sequence or ZIP fallback: ' + str(events))
+
+
 def check_delta(text, build, pid, stream, delta_size, zip_size):
     """Verify each failed cycle separately, including the single retry of older clients."""
     *failed, final = text.split(RETRY_START)
@@ -41,15 +61,17 @@ def check_delta(text, build, pid, stream, delta_size, zip_size):
             expected = 'retrying once in 5 s'
         abort = previous.find('aborted:')
         stall = previous.find('download stalled')
-        if (not 1 <= previous.count(start) <= 2 or previous.count('aborted:') != 1
+        check_attempts(previous, build, failed=True)
+        if (previous.count('aborted:') != 1
                 or previous.count('download stalled') != 1 or not previous.rfind(start) < abort < stall
                 or expected not in previous[stall:].splitlines()[0]):
             raise ValueError('Missing failed download or invalid quiet retry sequence')
     if ('aborted:' in final or 'verified and extracted ' + build not in final
             or 'ready ' + build + ': installs on quit' not in final):
         raise ValueError('Final cycle did not verify and stage the expected update')
-    if final.count(start) != 1:
-        raise ValueError('Delta fell back to the full ZIP in the successful cycle; this proof requires delta use')
+    check_attempts(final, build, failed=False)
+    if not final.rfind(start) < final.rfind('verified and extracted ' + build) < final.rfind('ready ' + build):
+        raise ValueError('Delta download, extraction and staging out of order')
 
     # CFNetwork redacts URL paths. Its task response_bytes includes wire encoding.
     # "Did Finish" records the decoded GET length. Never count a partial response,

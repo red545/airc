@@ -1,0 +1,32 @@
+diff --git a/Sparkle/SPUCoreBasedUpdateDriver.m b/Sparkle/SPUCoreBasedUpdateDriver.m
+index 563a136..a153e85 100644
+--- a/Sparkle/SPUCoreBasedUpdateDriver.m
++++ b/Sparkle/SPUCoreBasedUpdateDriver.m
+@@ -50,2 +50,3 @@
+     BOOL _silentInstall;
++    BOOL _retriedDeltaDownload;
+ }
+@@ -258,2 +259,12 @@
+     if ([_updateItem isDeltaUpdate]) {
++        id updater = _updater;
++        id<SPUUpdaterDelegate> updaterDelegate = _updaterDelegate;
++        if (_downloadDriver.inBackground && !_retriedDeltaDownload && updater != nil &&
++            [updaterDelegate respondsToSelector:@selector(updater:shouldRetryDeltaDownload:error:)] &&
++            [updaterDelegate updater:updater shouldRetryDeltaDownload:_updateItem error:error]) {
++            _retriedDeltaDownload = YES;
++            [_downloadDriver cleanup:^{}];
++            [self downloadUpdateFromAppcastItem:_updateItem secondaryAppcastItem:_secondaryUpdateItem inBackground:YES];
++            return;
++        }
+         SULog(SULogLevelError, @"Failed to download delta update. Falling back to regular update...");
+diff --git a/Sparkle/SPUUpdaterDelegate.h b/Sparkle/SPUUpdaterDelegate.h
+index eb5b5e3..0f4fb55 100644
+--- a/Sparkle/SPUUpdaterDelegate.h
++++ b/Sparkle/SPUUpdaterDelegate.h
+@@ -301,2 +301,6 @@ NS_SWIFT_UI_ACTOR @protocol SPUUpdaterDelegate <NSObject>
+
++/// Airc: opt in to one fresh download after a background delta transfer fails.
++/// Receives the full SUDownloadError. Returning NO preserves normal full-update fallback.
++- (BOOL)updater:(SPUUpdater *)updater shouldRetryDeltaDownload:(SUAppcastItem *)item error:(NSError *)error;
++
+ /**

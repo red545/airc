@@ -200,8 +200,11 @@ The digest, range bytes, exact Content-Range and full response after the range m
 `retry-summary.json` counts all starts. In `Updates.log`, count starts **after** the last `retry: checking again`. Each failed
 cycle can time out on both the delta and the ZIP. Clients through 0.1.106 allow one retry after 5 s.
 Newer clients allow up to three, after 5, 30 and 120 s. The proof checks their order and allows 480 s for staging.
-`update_delivery.py` requires one start in the successful cycle and one completed delta of the expected
-decoded length for the launched PID. CFNetwork's task response byte count can include compression.
+Clients with the background delta retry hook can start the same delta twice per cycle. The second start
+requires an intervening `retrying delta` for the same build. `retry-summary.json` counts these separately.
+`update_delivery.py` rejects a full archive in the successful cycle and still requires exactly one completed
+delta of the expected decoded length for the launched PID. Older clients without archive labels still
+require one start in the successful cycle. CFNetwork's task response byte count can include compression.
 A ZIP, missing transfer evidence, or a staged update without the install and relaunch checks cannot pass.
 Keep the original attempts for diagnosis and report any stalls.
 
