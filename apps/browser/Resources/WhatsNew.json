@@ -2,6 +2,23 @@
   "schema": 1,
   "releases": [
     {
+      "version": "0.1.107",
+      "highlights": [
+        {
+          "title": "Faster Space creation",
+          "lead": "New Spaces appear right away when you press Return",
+          "detail": "Name a new Space in the sidebar and press Return. Your Space appears right away, ready for a new tab.",
+          "icon": "square.stack"
+        },
+        {
+          "title": "Automatic update retries",
+          "lead": "Airc tries again if an automatic update stalls",
+          "detail": "If an update stops downloading in the background, Airc quietly tries again on its own.",
+          "icon": "arrow.clockwise"
+        }
+      ]
+    },
+    {
       "version": "0.1.106",
       "highlights": [
         {

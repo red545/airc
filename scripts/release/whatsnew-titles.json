@@ -1360,5 +1360,17 @@
     "detail": "When Airc restores several windows, closing one while it’s still opening now frees the memory it was using.",
     "action": "none",
     "image": null
+  },
+  "New Spaces appear right away when you press Return": {
+    "title": "Faster Space creation",
+    "detail": "Name a new Space in the sidebar and press Return. Your Space appears right away, ready for a new tab.",
+    "action": "none",
+    "image": null
+  },
+  "Airc tries again if an automatic update stalls": {
+    "title": "Automatic update retries",
+    "detail": "If an update stops downloading in the background, Airc quietly tries again on its own.",
+    "action": "none",
+    "image": null
   }
 }
