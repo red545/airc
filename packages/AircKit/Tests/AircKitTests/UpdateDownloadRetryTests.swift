@@ -42,57 +42,81 @@ final class UpdateDownloadRetryTests: XCTestCase {
         XCTAssertEqual(UpdateDownloadRetry.rootCause(sparkle(2001)).code, 2001)
     }
 
-    func testOneRetryNeverARetryOfARetry() {
+    func testOnlySmallAutomaticBackgroundDeltasChangeService() {
+        let limit: UInt64 = 8 * 1024 * 1024
+        func configured(_ bytes: UInt64, service: NSURLRequest.NetworkServiceType = .background,
+                        delta: Bool = true, automatic: Bool = true, file: String = "app.delta") -> NSURLRequest.NetworkServiceType {
+            let request = NSMutableURLRequest(url: URL(string: "https://example.com/\(file)")!)
+            request.networkServiceType = service
+            UpdateDownloadRetry.configure(request, isDelta: delta, contentLength: bytes, automatic: automatic)
+            XCTAssertEqual(request.timeoutInterval, 20)
+            return request.networkServiceType
+        }
+        XCTAssertEqual(configured(1), .default)
+        XCTAssertEqual(configured(limit), .default)
+        XCTAssertEqual(configured(0), .background)
+        XCTAssertEqual(configured(limit + 1), .background)
+        XCTAssertEqual(configured(.max), .background)
+        XCTAssertEqual(configured(1, delta: false), .background)
+        XCTAssertEqual(configured(1, automatic: false), .background)
+        XCTAssertEqual(configured(1, service: .default), .default)
+        XCTAssertEqual(configured(1, service: .responsiveData), .responsiveData)
+        for file in ["app.zip", "app.dmg", "appcast.xml"] {
+            XCTAssertEqual(configured(1, file: file), .background)
+        }
+    }
+
+    func testThreeRetriesWithBackoffAndFreshBudgetOnNextCheck() {
+        var gate = UpdateDownloadRetry.Gate()
         let stall = sparkle(2001, url(NSURLErrorTimedOut))
-        var gate = UpdateDownloadRetry.Gate()
-        XCTAssertTrue(gate.cycleEnded(error: stall, allowed: true))
-        XCTAssertEqual(gate.state, .scheduled)
-        XCTAssertTrue(gate.retryFiring(allowed: true))
-        XCTAssertEqual(gate.state, .running)
-        // The retry stalls too: no second retry; the error stands.
-        XCTAssertFalse(gate.cycleEnded(error: stall, allowed: true))
-        XCTAssertEqual(gate.state, .idle)
-        // A later, independent failure (the next scheduled check) gets its own single retry.
-        XCTAssertTrue(gate.cycleEnded(error: stall, allowed: true))
-        XCTAssertTrue(gate.retryFiring(allowed: true))
-        XCTAssertFalse(gate.cycleEnded(error: nil, allowed: true))
-        XCTAssertEqual(gate.state, .idle)
+        let lost = sparkle(2001, NSError(domain: NSPOSIXErrorDomain, code: Int(ECONNRESET)))
+        for (index, delay) in [5.0, 30, 120].enumerated() {
+            XCTAssertEqual(gate.cycleEnded(error: index == 1 ? lost : stall, background: true, automatic: true), delay)
+            XCTAssertEqual(gate.attempt, index + 1)
+            XCTAssertEqual(gate.state, .scheduled)
+            XCTAssertNil(gate.cycleEnded(error: stall, background: true, automatic: true))
+            XCTAssertTrue(gate.retryFiring(automatic: true, available: true))
+            XCTAssertEqual(gate.state, .running)
+            XCTAssertFalse(gate.retryFiring(automatic: true, available: true))
+        }
+        XCTAssertNil(gate.cycleEnded(error: stall, background: true, automatic: true))
+        XCTAssertEqual(gate, .init())
+        XCTAssertFalse(gate.retryFiring(automatic: true, available: true))
+        XCTAssertEqual(gate.cycleEnded(error: stall, background: true, automatic: true), 5)
     }
 
-    func testCyclesWhileScheduledDontAddRetries() {
-        let stall = sparkle(2001, url(NSURLErrorNetworkConnectionLost))
-        var gate = UpdateDownloadRetry.Gate()
-        XCTAssertTrue(gate.cycleEnded(error: stall, allowed: true))
-        XCTAssertFalse(gate.cycleEnded(error: stall, allowed: true))
-        XCTAssertTrue(gate.retryFiring(allowed: true))
-        XCTAssertFalse(gate.retryFiring(allowed: true))
-        XCTAssertFalse(gate.cycleEnded(error: stall, allowed: true))
-    }
-
-    func testAutomaticUpdatesOffMeansNoRetry() {
+    func testManualChecksAndDisabledAutomaticUpdatesNeverRetry() {
         let stall = sparkle(2001, url(NSURLErrorTimedOut))
-        var gate = UpdateDownloadRetry.Gate()
-        XCTAssertFalse(gate.cycleEnded(error: stall, allowed: false))
-        XCTAssertEqual(gate.state, .idle)
-        // Turned off during the delay: the retry doesn't start.
-        XCTAssertTrue(gate.cycleEnded(error: stall, allowed: true))
-        XCTAssertFalse(gate.retryFiring(allowed: false))
-        XCTAssertEqual(gate.state, .idle)
+        for (background, automatic) in [(false, true), (true, false), (false, false)] {
+            var gate = UpdateDownloadRetry.Gate()
+            XCTAssertNil(gate.cycleEnded(error: stall, background: background, automatic: automatic))
+            XCTAssertEqual(gate.cycleEnded(error: stall, background: true, automatic: true), 5)
+            XCTAssertNil(gate.cycleEnded(error: stall, background: background, automatic: automatic))
+            XCTAssertFalse(gate.retryFiring(automatic: true, available: true))
+            XCTAssertEqual(gate, .init())
+        }
     }
 
-    func testRetryThatCannotStartResets() {
-        var gate = UpdateDownloadRetry.Gate()
-        XCTAssertTrue(gate.cycleEnded(error: sparkle(2001, url(NSURLErrorTimedOut)), allowed: true))
-        XCTAssertTrue(gate.retryFiring(allowed: true))
-        gate.retryNotStarted()
-        XCTAssertEqual(gate.state, .idle)
-        XCTAssertFalse(gate.cycleEnded(error: nil, allowed: true))
+    func testDisabledOrBusyDuringBackoffCancelsTheChain() {
+        let stall = sparkle(2001, url(NSURLErrorTimedOut))
+        for (automatic, available) in [(false, true), (true, false)] {
+            var gate = UpdateDownloadRetry.Gate()
+            XCTAssertEqual(gate.cycleEnded(error: stall, background: true, automatic: true), 5)
+            XCTAssertTrue(gate.retryFiring(automatic: true, available: true))
+            XCTAssertEqual(gate.cycleEnded(error: stall, background: true, automatic: true), 30)
+            XCTAssertFalse(gate.retryFiring(automatic: automatic, available: available))
+            XCTAssertEqual(gate, .init())
+        }
     }
 
-    func testSuccessAndNoErrorNeverRetry() {
-        var gate = UpdateDownloadRetry.Gate()
-        XCTAssertFalse(gate.cycleEnded(error: nil, allowed: true))
-        XCTAssertFalse(gate.cycleEnded(error: sparkle(1001), allowed: true))
-        XCTAssertEqual(gate.state, .idle)
+    func testSuccessOrNonTransportFailureEndsTheChain() {
+        let lost = sparkle(2001, url(NSURLErrorNetworkConnectionLost))
+        for error in [nil, sparkle(1001), sparkle(3001), sparkle(2001, url(NSURLErrorCancelled))] {
+            var gate = UpdateDownloadRetry.Gate()
+            XCTAssertEqual(gate.cycleEnded(error: lost, background: true, automatic: true), 5)
+            XCTAssertTrue(gate.retryFiring(automatic: true, available: true))
+            XCTAssertNil(gate.cycleEnded(error: error, background: true, automatic: true))
+            XCTAssertEqual(gate, .init())
+        }
     }
 }

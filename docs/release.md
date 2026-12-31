@@ -616,24 +616,27 @@ Verified 2026-11-05:
 - Developer ID signing, passkeys, Gatekeeper acceptance and production hosting
   remain unqualified pending owner setup. Nothing was published.
 
-### Stalled downloads: one retry
+### Stalled downloads
 
-On some routes an update download stops mid-body: the far end drops the flow, and nothing arrives until the request
-times out. Sparkle never retries; a failed delta falls back to the full archive once, then the update aborts.
-`AircUpdateDelegate` adds two things (decision logic in AircKit `UpdateDownloadRetry`, unit-tested):
+Sparkle 2.10.1 falls back to the full archive as soon as a delta fails. Airc receives the download error
+only if the whole cycle fails. A successful ZIP can still install, but cannot pass a release's delta proof.
 
-- Update downloads give up after 20 s without bytes (`URLRequest.timeoutInterval`, set in `willDownloadUpdate`)
-  instead of 60 s.
-- One background check 5 s after a cycle that ended in a download error caused by a timeout or a lost connection.
-  Signature, validation, disk, HTTP and offline errors never retry, the retry's own failure never retries, and nothing
-  retries while Sparkle's automatic checks or downloads are off. `Updates.log` gets one `download stalled (…):
-  retrying once in 5 s` line per retry. A check the person started still shows Sparkle's error first; a successful
-  retry then offers the update as usual.
+- `AircUpdateDelegate` sets a 20 s idle timeout on archive requests. For automatic downloads, a background
+  `.delta` marked as a delta with a declared length of 1 byte through 8 MiB uses default network service.
+  ZIPs, feeds, manual downloads and unknown or larger sizes keep Sparkle's choice.
+- `UpdateDownloadRetry` allows three quiet checks after 5, 30 and 120 s when a scheduled download times out
+  or loses its connection. Sparkle creates a new downloader, URLSession and task per archive. Recheck this
+  when upgrading Sparkle. Each check can select the delta again.
+- Both automatic checks and downloads must remain enabled. A busy updater or a ready update cancels the retry.
+  Manual checks, signature, validation, disk, HTTP and offline errors never schedule retries.
+  The downloading client's version determines which policy applies. Clients through 0.1.106 allow one retry.
 
-Real updater proof (on the build Mac, under the UI lock): `infra/updates/retry-proof.py` updates a copy of a build
-with the retry to a published archive, with its published signature, from a loopback appcast. `infra/updates/staller.py`
-serves the archive and stalls the first GET mid-body. Its test is `infra/updates/test_staller.py`.
-Run it inside `infra/release/update-proof.py --domain com.aircbrowser.Airc`: cfprefsd keeps `SULastCheckTime`
+On the build Mac, `infra/updates/retry-proof.py` tests the real updater with a loopback appcast and signed
+archives. `infra/updates/staller.py` stalls the first GET mid-body. For a delta, pass `--delta` and
+`--delta-signature` alongside the signed ZIP. Each failed cycle stalls two GETs, so `--stall 6` exercises
+all three backoffs. Choose `--after` smaller than the delta. The proof checks fresh connections, the
+completed archive, installation on quit, code signature and relaunch.
+Run under the strict UI lock inside `infra/release/update-proof.py --domain <scratch bundle ID>`: cfprefsd keeps `SULastCheckTime`
 outside `CFFIXED_USER_HOME`, and without the wrapper the next proof's check is skipped for an hour.
 
 Verified 2026-11-15 on the build Mac: a Developer ID signed public build of this change, stamped 0.1.0 (202611010000),

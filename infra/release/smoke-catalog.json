@@ -1753,6 +1753,31 @@
    "note": "Two successive card Creates. Each engine profile must be ready by that frame’s Core Animation commit."
   },
   {
+   "id": "newspaceenter-perf",
+   "kind": "nf",
+   "script": "newspaceenter",
+   "mode": "perf",
+   "engines": {
+    "chromium": 5,
+    "webkit": 5
+   },
+   "limit": 285,
+   "seconds": {
+    "chromium": 11,
+    "webkit": 10
+   },
+   "tier": "timing",
+   "paths": [
+    "S/App/Commands.swift",
+    "S/Spaces/NewSpacePanel.swift",
+    "S/UI/WindowViews.swift",
+    "S/Browser/WindowController.swift",
+    "S/Sidebar/SidebarChrome.swift",
+    "S/Sidebar/SpacePage.swift"
+   ],
+   "note": "First New Space Return to sidebar and background presentation. Ceiling 60 ms per launch. Score ten launches per engine with infra/perf/newspaceenter.py (median ≤25 ms, report p90)."
+  },
+  {
    "id": "themecrossfade-perf",
    "kind": "nf",
    "script": "themecrossfade",

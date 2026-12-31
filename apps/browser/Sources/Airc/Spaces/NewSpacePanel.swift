@@ -315,6 +315,29 @@ private extension NSView {
 }
 
 extension WindowController {
+    /// Only take a plain Return in this card's name editor. Leave composition, an edit the
+    /// binding hasn't received yet and any other first responder to AppKit. SwiftUI's default
+    /// action otherwise ends field editing and lays out the form before calling Create.
+    func submitNewSpaceName() -> Bool {
+        guard let panel = newSpacePanel, createProfilePanel == nil, window.isKeyWindow,
+              let editor = window.firstResponder as? NSTextView, editor.isDescendant(of: panel),
+              !editor.hasMarkedText(), editor.string == panel.model.name, panel.model.canCreate,
+              let create = panel.model.onCreate else { return false }
+        // The pager and the theme each commit a nested transaction. Keep them together.
+        CATransaction.begin()
+        create()
+        CATransaction.commit()
+        guard newSpacePanel == nil else { return true }  // a store error keeps the field focused
+        // Submit the prepared layers before the field editor, title and departing form update.
+        CATransaction.flush()
+        afterCreateFrame { [weak editor] in
+            guard let editor, let window = editor.window, window.firstResponder === editor,
+                  editor.isDescendant(of: panel) else { return }
+            window.makeFirstResponder(nil)
+        }
+        return true
+    }
+
     /// "+" → New Space…, ⌘⇧N-style commands, the Command Bar's "/" action and Settings → Spaces.
     func openNewSpacePanel() {
         if newSpacePanel != nil { return }
@@ -337,13 +360,13 @@ extension WindowController {
             self.refreshChrome()
             self.queueNewSpacePrerender()
         }
-        model.onCancel = { [weak self] in
-            guard let self else { return }
+        model.onCancel = { [weak self, weak model] in
+            guard let self, let model, self.newSpacePanel?.model === model else { return }
             self.background.show(Palette(theme: originalTheme, systemDark: self.systemDark).resolved)
             self.closeNewSpacePanel(created: false)
         }
         model.onCreate = { [weak self, weak model] in
-            guard let self, let model else { return }
+            guard let self, let model, self.newSpacePanel?.model === model else { return }
             self.commitNewSpace(model)
         }
         model.onIconChange = { [weak self] in self?.refreshChrome(); self?.queueNewSpacePrerender() }
@@ -381,7 +404,10 @@ extension WindowController {
         guard let p = newSpacePanel else { return }
         newSpacePanel = nil
         newSpaceObserver = nil
-        if !created { hideSparePage() }
+        if !created {
+            hideSparePage()
+            card.cancelEmptySpacePreparation()
+        }
         themePopover?.close()
         if previewTheme != nil {
             previewTheme = nil

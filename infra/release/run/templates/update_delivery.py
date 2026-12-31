@@ -17,15 +17,34 @@ def archive_sizes(proof, previous):
     return sizes
 
 
+RETRY_START = 'retry: checking again'
+RETRY_DELAYS = (5, 30, 120)
+
+
+def abort_without_retry(text):
+    """The delegate can log a retry shortly after Sparkle reports an abort."""
+    current = text.rsplit(RETRY_START, 1)[-1]
+    return 'aborted:' in current and 'download stalled' not in current
+
+
 def check_delta(text, build, pid, stream, delta_size, zip_size):
-    """A failed cycle can try both delta and ZIP before Airc starts its one quiet retry."""
-    previous, marker, final = text.rpartition('retry: checking again')
-    if text.count('retrying once') != int(bool(marker)) or 'retry: checking again' in previous:
-        raise ValueError('Unmatched or repeated quiet retry')
+    """Verify each failed cycle separately, including the single retry of older clients."""
+    *failed, final = text.split(RETRY_START)
     start = 'downloading ' + build
-    if marker and not (1 <= previous.count(start) <= 2 and 'aborted:' in previous
-                       and 'download stalled' in previous and 'retrying once' in previous):
-        raise ValueError('Missing failed download before quiet retry')
+    if (len(failed) > len(RETRY_DELAYS) or 'download stalled' in final or 'retry skipped' in text
+            or len(re.findall(r'retrying once|retry [0-9]+ in ', text)) != len(failed)):
+        raise ValueError('Unmatched or excess quiet retry')
+    for index, previous in enumerate(failed):
+        expected = f'retry {index + 1} in {RETRY_DELAYS[index]} s'
+        # Up to and including 0.1.106 the client only reschedules once.
+        if len(failed) == 1 and 'retrying once in 5 s' in previous:
+            expected = 'retrying once in 5 s'
+        abort = previous.find('aborted:')
+        stall = previous.find('download stalled')
+        if (not 1 <= previous.count(start) <= 2 or previous.count('aborted:') != 1
+                or previous.count('download stalled') != 1 or not previous.rfind(start) < abort < stall
+                or expected not in previous[stall:].splitlines()[0]):
+            raise ValueError('Missing failed download or invalid quiet retry sequence')
     if ('aborted:' in final or 'verified and extracted ' + build not in final
             or 'ready ' + build + ': installs on quit' not in final):
         raise ValueError('Final cycle did not verify and stage the expected update')

@@ -640,6 +640,8 @@ enum KeyMonitor {
             // P19a: an Easel's canvas or text with the keyboard keeps its own keys (⌘Z ⌘D ⌘G ⌘A ⌘±; Easels/EaselCanvas.swift).
             if let owner = c.window.firstResponder as? EaselKeyOwner, owner.claims(event) { return event }
             if let bar = c.commandBar, bar.handleSuggestionKey(event) { return nil }
+            if (event.keyCode == 36 || event.keyCode == 76), mods.isEmpty, c.newSpacePanel != nil,
+               c.submitNewSpaceName() { return nil }
             // Full screen (Arc): Esc goes to the page; a second press, or holding it, leaves full screen.
             // Peek: Esc closes it. So does Site Controls (first: it's above the page).
             // "Updated!" goes on Esc; the key still goes on (it isn't Esc's only user).

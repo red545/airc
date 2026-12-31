@@ -178,6 +178,7 @@ final class SnapshotRunner {
         case "boosts2": boostsTwoScenario()
         case "boosts3": boostsThreeScenario()
         case "themeparity": themeParityScenario()
+        case "newspaceenter": newSpaceEnterScenario()
         case "themecrossfade": themeCrossfadeScenario()
         case "autodark": autoDarkScenario()   // pages follow their Space's light/dark live, both engines (AutoDarkCheck.swift)
         case "darkfix": darkFixScenario()   // Settings › Appearance sets the whole app, live; Spaces follow it (DarkFixCheck.swift)

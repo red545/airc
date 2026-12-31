@@ -1003,23 +1003,43 @@ final class SpacePageView: NSView {
     func prerender(_ space: Space) {
         render(space, animated: false)
         prerendered = (space.profileID, space.theme)
+        prerenderHeader(space)
     }
+
+    private struct PreparedHeader: Equatable {
+        let name: String
+        let icon: SpaceIcon?
+        let profile: Profile
+        let multiple: Bool
+        let palette: Palette
+    }
+    private var preparedHeader: PreparedHeader?
 
     /// The New Space card's name or icon changed: the prerendered header follows (the rest stays as drawn).
     func prerenderHeader(_ space: Space) {
         guard let c = controller else { return }
         var profilesInUse = Set(c.store.state.spaces.values.map(\.profileID))
         profilesInUse.insert(space.profileID)
-        header.configure(space: space, profile: c.store.profile(space.profileID) ?? c.store.defaultProfile,
-                         showsProfile: profilesInUse.count > 1, palette: palette)
+        let profile = c.store.profile(space.profileID) ?? c.store.defaultProfile
+        preparedHeader = PreparedHeader(name: space.name, icon: space.icon, profile: profile,
+                                        multiple: profilesInUse.count > 1, palette: palette)
+        header.configure(space: space, profile: profile, showsProfile: profilesInUse.count > 1, palette: palette)
     }
 
     /// After `claim`: the header is the only part that differs from what `prerender` drew.
     func refreshHeader() {
         guard let c = controller, let space = c.store.space(spaceID) else { return }
         prerendered = nil
-        header.configure(space: space, profile: c.store.profile(ofSpace: spaceID),
-                         showsProfile: Set(c.store.state.spaces.values.map(\.profileID)).count > 1, palette: palette)
+        let profile = c.store.profile(ofSpace: spaceID)
+        let multiple = Set(c.store.state.spaces.values.map(\.profileID)).count > 1
+        defer { preparedHeader = nil }
+        // The name can still change after prerender. Reuse its backing store only on an exact match.
+        if !space.pinnedCollapsed, preparedHeader == PreparedHeader(name: space.name, icon: space.icon, profile: profile,
+                                                                   multiple: multiple, palette: palette) {
+            header.spaceID = spaceID
+        } else {
+            header.configure(space: space, profile: profile, showsProfile: multiple, palette: palette)
+        }
     }
 
     private func render(_ space: Space, animated: Bool, viewportOnly: Bool = false) {

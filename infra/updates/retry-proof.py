@@ -3,46 +3,65 @@
 """Real updater proof of the stalled-download retry (updretry), on a Mac, in a throwaway folder.
 
 A copy of OLD_APP (an Airc build with the retry, older than the target) updates itself with its own Sparkle from a
-loopback appcast. The appcast's only enclosure is a published archive with its published EdDSA signature, served by
-staller.py, whose first archive GET stalls mid-body. Passes when the first download times out, the app logs one retry,
-the second download is verified, and quitting installs the target, which then launches.
+loopback appcast. With --delta and --delta-signature, stall both the delta and the ZIP in each failed cycle.
+The first successful archive must be the signed delta on a new connection. Without a delta, stall the ZIP alone.
+Check that quitting installs the verified target and that the updated app launches.
 Never touches a published feed: the feed is loopback and the archive a local copy.
 
     retry-proof.py --app OLD_APP --zip ARCHIVE --version BUILD --short X.Y.Z --signature EDSIG --work DIR --helper SMOKE_WINDOW
 Run it under the UI lock (scripts/ui-check-lock.py) and inside infra/release/update-proof.py --domain <the app's bundle ID>
 (cfprefsd keeps SULastCheckTime outside CFFIXED_USER_HOME; the wrapper clears and restores it), with a smoke-window
 helper compiled beforehand (scripts/release/smoke-window.swift). DIR must not exist; the result is DIR/result.json.
-`--stall 3` is the negative case: the retry stalls too, and the update must abort after exactly one retry.
+For three retries use --stall 3 (ZIP only) or --stall 6 (delta and ZIP).
 """
-import argparse, json, os, plistlib, shutil, signal, subprocess, sys, time
+import argparse, json, os, plistlib, re, shutil, signal, subprocess, sys, time
 from datetime import datetime, timezone
 from pathlib import Path
 
 a = argparse.ArgumentParser()
 for name in ('app', 'zip', 'version', 'short', 'signature', 'work', 'helper'):
     a.add_argument('--' + name, required=True)
-a.add_argument('--stall', type=int, default=1, help='archive GETs that stall (1: the retry must succeed)')
+a.add_argument('--delta', help='signed delta from the supplied app to the target')
+a.add_argument('--delta-signature')
+a.add_argument('--stall', type=int, help='number of archive GETs to stall (default: one failed cycle)')
 a.add_argument('--after', type=int, default=1 << 20, help='bytes sent before the stall')
-a.add_argument('--wait', type=float, default=300, help='seconds to wait for the update to be ready')
+a.add_argument('--wait', type=float, default=480, help='seconds to wait for the update to be ready')
 o = a.parse_args()
+if bool(o.delta) != bool(o.delta_signature):
+    a.error('--delta and --delta-signature must be provided together')
+per_cycle = 2 if o.delta else 1
+if o.stall is None:
+    o.stall = per_cycle
+if o.stall < 1 or o.stall % per_cycle:
+    a.error('stall one or more complete cycles')
+cycles = o.stall // per_cycle
 
 root = Path(o.work).resolve()
 root.mkdir(parents=True, exist_ok=False)
 here = Path(__file__).resolve().parent
 app = root/'installed/Airc.app'
 home, data, feed = root/'home', root/'home/Airc', root/'feed'
-for d in (home/'Library', data, feed):
+for d in (home/'Library', home/'tmp', data, feed):
     d.mkdir(parents=True)
 subprocess.run(['ditto', o.app, str(app)], check=True)
 info = lambda: plistlib.loads((app/'Contents/Info.plist').read_bytes())
 before = info()
 assert int(before['CFBundleVersion']) < int(o.version), 'the old app must be older than the target'
-archive = feed/Path(o.zip).name
-try:
-    os.link(o.zip, archive)
-except OSError:
-    shutil.copyfile(o.zip, archive)
-length = archive.stat().st_size
+
+def stage(source):
+    archive = feed/Path(source).name
+    if not 0 < o.after < Path(source).stat().st_size:
+        a.error('--after must be inside every archive')
+    try:
+        os.link(source, archive)
+    except OSError:
+        shutil.copyfile(source, archive)
+    return archive
+
+archive = stage(o.zip)
+delta = stage(o.delta) if o.delta else None
+target = delta or archive
+length = target.stat().st_size
 exe = str(app/'Contents/MacOS'/before['CFBundleExecutable'])
 helper = str(Path(o.helper).resolve())
 
@@ -50,6 +69,10 @@ def own_pids():
     rows = subprocess.check_output(['ps', '-axo', 'pid=,comm='], text=True).splitlines()
     return [int(f[0]) for r in rows if len(f := r.strip().split(None, 1)) == 2 and f[1] == exe]
 
+def interrupted(*_):
+    raise KeyboardInterrupt
+
+signal.signal(signal.SIGTERM, interrupted)
 assert not own_pids()
 port_file = root/'port'
 staller = subprocess.Popen([sys.executable, str(here/'staller.py'), str(feed), '--stall', str(o.stall), '--after', str(o.after),
@@ -62,20 +85,27 @@ for _ in range(50):
 port = int(port_file.read_text())
 url = f'http://127.0.0.1:{port}'
 date = datetime.now(timezone.utc).strftime('%a, %d %b %Y %H:%M:%S +0000')
+deltas = ''
+if delta:
+    deltas = (f'<sparkle:deltas><enclosure url="{url}/{delta.name}" length="{length}" '
+              f'type="application/octet-stream" sparkle:deltaFrom="{before["CFBundleVersion"]}" '
+              f'sparkle:edSignature="{o.delta_signature}"/></sparkle:deltas>')
 (feed/'appcast.xml').write_text(f'''<?xml version="1.0" encoding="utf-8"?>
 <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
 <channel><title>updretry proof</title>
 <item><title>{o.short}</title><pubDate>{date}</pubDate>
 <sparkle:version>{o.version}</sparkle:version><sparkle:shortVersionString>{o.short}</sparkle:shortVersionString>
 <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-<enclosure url="{url}/{archive.name}" length="{length}" type="application/octet-stream" sparkle:edSignature="{o.signature}"/>
+<enclosure url="{url}/{archive.name}" length="{archive.stat().st_size}" type="application/octet-stream" sparkle:edSignature="{o.signature}"/>
+{deltas}
 </item></channel></rss>
 ''')
 
 def launch(*extra):
     subprocess.run(['open', '-g', '-n', '--stderr', str(root/'stderr.log'), '--env', 'CFFIXED_USER_HOME=' + str(home),
-                    '--env', 'AIRC_TELEMETRY_ENABLED=0', str(app), '--args', '--data-dir', str(data), '--use-mock-keychain',
-                    '--deny-permission-prompts', *extra], check=True)
+                    '--env', 'HOME=' + str(home), '--env', 'TMPDIR=' + str(home/'tmp') + '/',
+                    '--env', 'AIRC_UPDATE_WARMUP=0', '--env', 'AIRC_TELEMETRY_ENABLED=0', str(app), '--args', '--data-dir', str(data), '--use-mock-keychain',
+                    '--deny-permission-prompts', '--skip-onboarding', '--automated', *extra], check=True)
     for _ in range(120):
         if pids := own_pids():
             return pids[0]
@@ -86,7 +116,7 @@ def requests():
     p = root/'requests.jsonl'
     return [json.loads(l) for l in p.read_text().splitlines()] if p.exists() else []
 
-result = {'passed': False, 'from': before['CFBundleVersion'], 'to': o.version, 'archive': archive.name, 'bytes': length,
+result = {'passed': False, 'from': before['CFBundleVersion'], 'to': o.version, 'archive': target.name, 'bytes': length,
           'stalledGets': o.stall}
 pid = None
 log = data/'Updates.log'
@@ -99,6 +129,8 @@ try:
         text = log.read_text() if log.exists() else ''
         if f'ready {o.version}: installs on quit' in text:
             break
+        if 'retry skipped' in text or text.count('aborted:') > cycles:
+            raise RuntimeError('unexpected abort or skipped retry')
         if not own_pids():
             raise RuntimeError('old app exited before the update was ready')
         time.sleep(1)
@@ -111,22 +143,31 @@ try:
     # One row per archive GET: a stalled one is logged when it starts (its 'done' row comes when it closes).
     gets = sorted({r['archiveGet']: r for r in reversed(result['requests']) if r.get('archiveGet')}.values(),
                   key=lambda r: r['archiveGet'])
-    assert [r['stalled'] for r in gets[:o.stall]] == [True] * o.stall, 'the first archive GET did not stall'
+    expected_paths = ([delta, archive] if delta else [archive]) * cycles + [target]
+    assert [r['path'] for r in gets] == ['/' + p.name for p in expected_paths], 'unexpected fallback or missing attempt'
+    assert all(r['stalled'] and r['bytesSent'] == o.after for r in gets[:-1]), 'missing mid-body stall'
+    assert len({r['client'] for r in gets}) == len(gets), 'archive connection reused'
     assert len(gets) == o.stall + 1 and gets[-1]['bytesSent'] == length, 'not exactly one full download after the stall'
-    assert text.count('retrying once') == 1, 'expected exactly one retry line'
-    assert text.count(f'downloading {o.version}') == 2, 'expected two download attempts'
+    retries = re.findall(r'download stalled .*?: (retrying once|retry [123]) in (\d+) s', text)
+    expected = [(f'retry {i}', str(delay)) for i, delay in enumerate((5, 30, 120)[:cycles], 1)]
+    assert retries == expected or (cycles == 1 and retries == [('retrying once', '5')]), 'unexpected retries'
+    assert text.count(f'downloading {o.version}') == o.stall + 1, 'unexpected download attempts'
     lines = result['updatesLog']
     first_fail = next(i for i, l in enumerate(lines) if l.startswith(f'download of {o.version} failed'))
-    assert first_fail < next(i for i, l in enumerate(lines) if 'retrying once' in l)
-    # Seconds from the stalled GET to the app's failure line: the 20 s idle timeout, not 60.
+    assert first_fail < next(i for i, l in enumerate(lines) if 'download stalled' in l)
+    # Sparkle reports a failure only for the ZIP. A delta timeout starts the ZIP immediately.
     fail_line = next(l for l in text.splitlines() if f'download of {o.version} failed' in l)
     fail_at = datetime.fromisoformat(fail_line.split(' ')[0].replace('Z', '+00:00')).timestamp()
-    result['stallToFailureSeconds'] = round(fail_at - gets[0]['time'], 1)
-    assert result['stallToFailureSeconds'] < 40, 'stall took longer than the 20 s idle timeout'
-    print('PASS first download stalled, failed after %.0f s, one retry, update ready after %.0f s' %
-          (result['stallToFailureSeconds'], result['readySeconds']), flush=True)
+    result['stallToFailureSeconds'] = round(fail_at - gets[per_cycle - 1]['time'], 1)
+    assert 18 <= result['stallToFailureSeconds'] < 40, 'stall took longer than the 20 s idle timeout'
+    if delta:
+        result['deltaTimeouts'] = [round(gets[i + 1]['time'] - gets[i]['time'], 1) for i in range(0, o.stall, 2)]
+        assert all(18 <= t < 40 for t in result['deltaTimeouts']), 'expected the 20 s idle timeout on each delta'
+    print('PASS stalled archive failed after %.0f s, %d retries, update ready after %.0f s' %
+          (result['stallToFailureSeconds'], len(retries), result['readySeconds']), flush=True)
     r = subprocess.run([helper, 'quit', str(pid), '60'], capture_output=True, text=True)
     result['quit'] = r.stdout.strip() or r.stderr.strip()
+    assert r.returncode == 0, 'old app did not quit'
     pid = None
     for _ in range(180):
         try:
@@ -163,5 +204,7 @@ finally:
     subprocess.run(['/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister',
                     '-u', str(app)], capture_output=True)
     archive.unlink(missing_ok=True)
+    if delta:
+        delta.unlink(missing_ok=True)
     (root/'result.json').write_text(json.dumps(result, indent=2) + '\n')
 sys.exit(0 if result['passed'] else 1)

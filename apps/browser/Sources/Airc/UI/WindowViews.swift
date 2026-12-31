@@ -106,6 +106,29 @@ final class HiddenSafeHostingView<Content: View>: NSHostingView<Content> {
     override func hitTest(_ point: NSPoint) -> NSView? { isHidden ? nil : super.hitTest(point) }
 }
 
+/// AppKit postpones drawing a hidden SwiftUI host until it is revealed. As with the
+/// sidebar's spare, let it draw at its final size and move only the layers out of the clip.
+private final class EmptySpaceContainer: NSView {
+    var parked = false {
+        didSet {
+            guard parked != oldValue else { return }
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            layer?.sublayerTransform = parked ? CATransform3DMakeTranslation(10000, 0, 0) : CATransform3DIdentity
+            CATransaction.commit()
+        }
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard !isHidden, !parked else { return nil }
+        return super.hitTest(point)
+    }
+
+    override func accessibilityChildren() -> [Any]? {
+        isHidden || parked ? [] : super.accessibilityChildren()
+    }
+}
+
 /// The page sits in a rounded card inset 10 pt (WIN-1). The engine's host view goes inside.
 final class PageCardView: NSView {
     /// What an empty Space shows (design.md §7 "Empty Space").
@@ -120,6 +143,7 @@ final class PageCardView: NSView {
     private let edge = AircPageCardView(theme: DesignTheme.default.resolved(systemIsDark: false))
     private let content = NSView()
     private var emptyView: HiddenSafeHostingView<AnyView>?
+    private var emptyContainer: EmptySpaceContainer?
     private(set) var hostView: NSView?
     /// W07: the top of the page drags the window (Browser/PageDrag.swift).
     private(set) var dragStrip: PageTopDragStrip!
@@ -171,7 +195,8 @@ final class PageCardView: NSView {
         didSet {
             guard showsEmptyState != oldValue else { return }
             if showsEmptyState, emptyViewStale || emptyView == nil { updateEmptyView() }
-            emptyView?.isHidden = !showsEmptyState
+            emptyContainer?.isHidden = !showsEmptyState
+            emptyContainer?.parked = false
         }
     }
 
@@ -182,15 +207,21 @@ final class PageCardView: NSView {
         if e != emptySpace || emptyViewStale || emptyView == nil {
             emptySpace = e
             updateEmptyView()
-            emptyView?.isHidden = true
         }
+        emptyContainer?.parked = true
+        emptyContainer?.isHidden = false
+    }
+
+    func cancelEmptySpacePreparation() {
+        guard emptyContainer?.parked == true else { return }
+        emptyContainer?.isHidden = true
+        emptyContainer?.parked = false
     }
 
     /// Builds the empty-Space view ahead, hidden, so the first empty Space doesn't pay for a SwiftUI host.
     func prewarmEmptyView() {
         guard emptyView == nil else { return }
         updateEmptyView()
-        emptyView?.isHidden = !showsEmptyState
     }
 
     private func updateEmptyView() {
@@ -203,11 +234,16 @@ final class PageCardView: NSView {
         if let emptyView {
             emptyView.rootView = root
         } else {
+            let container = EmptySpaceContainer(frame: content.bounds)
+            container.wantsLayer = true
+            container.autoresizingMask = [.width, .height]
+            container.isHidden = !showsEmptyState
+            content.addSubview(container)
             let v = HiddenSafeHostingView(rootView: root)
-            v.frame = content.bounds
+            v.frame = container.bounds
             v.autoresizingMask = [.width, .height]
-            v.isHidden = !showsEmptyState
-            content.addSubview(v)
+            container.addSubview(v)
+            emptyContainer = container
             emptyView = v
         }
     }

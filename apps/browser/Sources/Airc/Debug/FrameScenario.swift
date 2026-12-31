@@ -643,7 +643,7 @@ extension SnapshotRunner {
 
     /// 3 profiles, 6 Spaces in different themes, pinned rows and a folder, Favorites, 30 Today tabs; 8 pages loaded.
     /// Pages are local `data:` documents, so nothing touches the network.
-    private func seedFramesWorkload() {
+    func seedFramesWorkload() {
         run { [self] in
             let store = c.store
             do {

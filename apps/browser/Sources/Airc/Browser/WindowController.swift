@@ -819,7 +819,7 @@ final class WindowController: NSObject, NSWindowDelegate {
 
     /// A new Space's page, built and drawn now, without reloading the other pages.
     func addPage(for spaceID: String) {
-        Perf.time("new.addPage.build") { rebuildPages() }
+        Perf.time("new.addPage.build") { rebuildPages(switchingTo: spaceID) }
         // rebuildPages already renders new pages (or refreshes the pre-rendered spare's header).
         // Re-rendering here invalidates the rows we drew before Enter.
         #if AIRC_TESTING
@@ -878,7 +878,7 @@ final class WindowController: NSObject, NSWindowDelegate {
     /// The New Space card closed without creating: the spare page leaves the window again.
     func hideSparePage() { sparePage?.removeFromSuperview() }
 
-    private func rebuildPages() {
+    private func rebuildPages(switchingTo spaceID: String? = nil) {
         let spaces = windowSpaces
         var ordered: [SpacePageView] = []
         for s in spaces {
@@ -890,7 +890,13 @@ final class WindowController: NSObject, NSWindowDelegate {
         if ordered.map(\.spaceID) != sidebar.pager.pages.map(\.spaceID) {
             let before = Set(sidebar.pager.pages.map(ObjectIdentifier.init))
             sidebar.pager.setPages(ordered)
-            sidebar.pager.layoutSubtreeIfNeeded()
+            // The card's spare is already sized and drawn in this strip. Laying out now
+            // would apply the outgoing position and theme, then immediately undo both in
+            // switchToSpace. Let the normal pass lay out the strip at its destination.
+            let prepared = spaceID.flatMap { pageViews[$0] }.map {
+                $0.superview === sidebar.pager.strip && prerenderedClaims.contains(ObjectIdentifier($0))
+            } ?? false
+            if !prepared { sidebar.pager.layoutSubtreeIfNeeded() }
             // Pages that were already there keep their rows; only new ones are drawn (a new Space mustn't redraw
             // every Space's sidebar).
             for p in ordered where !before.contains(ObjectIdentifier(p)) {

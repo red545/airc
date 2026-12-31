@@ -190,28 +190,25 @@ try:
         print('PASS manual install of published '+expected+' over the @@PREV_VERSION@@ data (no Sparkle)',flush=True)
     else:
         log=data/'Updates.log'
-        # release088: 0.1.75 has updretry. One Sparkle cycle INCLUDING its one quiet retry (5 s after a stalled
-        # download) is one attempt: an 'aborted:' line only ends the attempt when no retry follows it within 15 s, or
-        # when it comes after the retry's own check.
+        from update_delivery import check_delta, RETRY_START, abort_without_retry
+        # A failed check can stall on both delta and ZIP. Allow for all three backoffs and
+        # four checks, but stop promptly on an abort with no matching reschedule.
         aborted_seen=None
-        for _ in range(300):
+        for _ in range(480):
             text=log.read_text() if log.exists() else ''
             if 'ready '+expected+': installs on quit' in text:break
-            retries=text.count('retrying once')
             if 'retry skipped' in text:
                 dns_snapshot('retry-skipped');raise RuntimeError('quiet retry skipped; retain verbose logs')
-            after_retry=text.split('retry: checking again',1)[1] if 'retry: checking again' in text else ''
-            if 'aborted:' in after_retry or 'download of '+expected+' failed' in after_retry and 'aborted:' in after_retry:
-                dns_snapshot('aborted-after-retry')
-                raise RuntimeError('updater attempt (with its quiet retry) aborted; retain verbose logs')
-            if 'aborted:' in text and not retries:
+            if abort_without_retry(text):
                 aborted_seen=aborted_seen or time.time()
                 if time.time()-aborted_seen>15:
                     dns_snapshot('aborted')
                     raise RuntimeError('updater attempt aborted and no quiet retry followed; retain verbose logs')
+            else:
+                aborted_seen=None
             if not own_pids():raise RuntimeError('old application exited before update was ready')
             time.sleep(1)
-        else:raise RuntimeError('public updater did not verify/download expected build in 300 seconds')
+        else:raise RuntimeError('public updater did not verify/download expected build in 480 seconds')
         # release088: 0.1.75 has updatewarm (2d20745e): willInstallUpdateOnQuit checks the staged 0.1.76 and runs its
         # probe; Updates.log gets "warm-up: signature checked in X s, probe exit 1 in Y s". Wait for it (as warm-proof.py:
         # the line, then 5 s) and record it; its absence is reported, not a stop.
@@ -223,8 +220,7 @@ try:
         (root/'warmup.json').write_text(json.dumps({'lines':warm,'waitedS':round(time.time()-ready_at,1),'load':os.getloadavg()},indent=2)+'\n')
         print(('PASS' if any('probe exit 1' in l for l in warm) else 'WARN')+' updatewarm in @@PREV_VERSION@@: '+(' | '.join(warm) or 'no warm-up line'),flush=True)
         (root/'updates-before-quit.log').write_text(text)
-        (root/'retry-summary.json').write_text(json.dumps({'retries':text.count('retrying once'),'downloads':text.count('downloading '+expected),'stalls':[l for l in text.splitlines() if 'download stalled' in l or 'failed:' in l or 'aborted:' in l]},indent=2)+'\n')
-        from update_delivery import check_delta
+        (root/'retry-summary.json').write_text(json.dumps({'retries':text.count(RETRY_START),'downloads':text.count('downloading '+expected),'stalls':[l for l in text.splitlines() if 'download stalled' in l or 'failed:' in l or 'aborted:' in l]},indent=2)+'\n')
         with (root/'sparkle-verbose-stream.json').open(errors='replace') as events:
             check_delta(text, expected, pid, events, int(sys.argv[4]), int(sys.argv[5]))
         print('PASS verified delta GET from scratch process:',sys.argv[4],'bytes',flush=True)

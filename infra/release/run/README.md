@@ -197,8 +197,9 @@ times out gets at most two fresh connections. Check the `RETRY` lines and the `t
 The digest, range bytes, exact Content-Range and full response after the range must still match.
 
 `run-update-proof.py` passes the verified previous-build delta and ZIP sizes to the scratch proof.
-`retry-summary.json` counts all starts. In `Updates.log`, count starts **after** the last `retry: checking again`. The first
-cycle can time out on both the delta and the ZIP before the quiet retry downloads a valid delta.
+`retry-summary.json` counts all starts. In `Updates.log`, count starts **after** the last `retry: checking again`. Each failed
+cycle can time out on both the delta and the ZIP. Clients through 0.1.106 allow one retry after 5 s.
+Newer clients allow up to three, after 5, 30 and 120 s. The proof checks their order and allows 480 s for staging.
 `update_delivery.py` requires one start in the successful cycle and one completed delta of the expected
 decoded length for the launched PID. CFNetwork's task response byte count can include compression.
 A ZIP, missing transfer evidence, or a staged update without the install and relaunch checks cannot pass.

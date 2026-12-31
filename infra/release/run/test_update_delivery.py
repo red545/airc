@@ -5,13 +5,15 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from templates.update_delivery import archive_sizes, check_delta  # noqa: E402
+from templates.update_delivery import archive_sizes, check_delta, abort_without_retry  # noqa: E402
 
 BUILD = '209901021230'
 PREVIOUS = '209901011230'
 START = f'downloading {BUILD} (idle timeout 20 s)\n'
 FAIL = (START * 2 + 'aborted: download failed\ndownload stalled (-1001): retrying once in 5 s\n'
         'retry: checking again\n')
+RETRIES = [FAIL.replace('retrying once in 5 s', f'retry {n} in {delay} s')
+           for n, delay in enumerate((5, 30, 120), 1)]
 READY = START + f'downloaded {BUILD}\nverified and extracted {BUILD}\nready {BUILD}: installs on quit\n'
 
 
@@ -36,6 +38,26 @@ class UpdateDelivery(unittest.TestCase):
         for log in (READY, FAIL + READY):
             with self.subTest(log=log):
                 check_delta(log, BUILD, 42, [get(7200), get(24000, pid=43), get(400)], 400, 24000)
+
+    def test_each_retry_can_recover_but_cannot_complete_a_zip(self):
+        for count in range(1, 4):
+            previous = ''.join(RETRIES[:count])
+            check_delta(previous + READY, BUILD, 42, [get(400)], 400, 24000)
+            for log, size in [(START + READY, 400), (READY, 24000)]:
+                with self.assertRaises(ValueError):
+                    check_delta(previous + log, BUILD, 42, [get(size)], 400, 24000)
+
+    def test_excess_missing_or_out_of_order_retries_fail(self):
+        for bad in [RETRIES[1], RETRIES[0] * 2, ''.join(RETRIES) + RETRIES[0], FAIL + RETRIES[1],
+                    RETRIES[0].replace('5 s', '30 s'), RETRIES[0].replace('aborted:', '')]:
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                check_delta(bad + READY, BUILD, 42, [get(400)], 400, 24000)
+
+    def test_abort_grace_period_only_applies_to_latest_cycle(self):
+        for previous in ['', FAIL, RETRIES[0], ''.join(RETRIES)]:
+            self.assertFalse(abort_without_retry(previous))
+            self.assertTrue(abort_without_retry(previous + START + 'aborted: failure'))
+            self.assertFalse(abort_without_retry(previous + START + 'aborted: failure\ndownload stalled (-1001): retry 2 in 30 s'))
 
     def test_zip_fallback_or_no_retry_does_not_pass(self):
         for log in (START + READY, FAIL + START + READY, FAIL, FAIL + FAIL + READY,

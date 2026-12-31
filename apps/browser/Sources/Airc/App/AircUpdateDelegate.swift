@@ -17,10 +17,7 @@ import Sparkle
 /// "Automatically update my Arc" turned on (off by default), being away 30 minutes with nothing to interrupt (E13,
 /// UpdateCenter). What happened is appended to `Updates.log` in the data folder.
 ///
-/// A download that stalls or loses its connection (updstall: a route that drops the flow mid-body) fails after 20 s
-/// without bytes instead of 60, and gets one quiet background retry a few seconds later while automatic checks and
-/// downloads are on (UpdateDownloadRetry). Sparkle itself never retries; if the retry fails too, nothing more happens
-/// until the next scheduled check.
+/// Automatic downloads that stall or lose their connection get up to three quiet checks (UpdateDownloadRetry).
 final class AircUpdateDelegate: NSObject, SPUUpdaterDelegate {
     static let readyMessage = "A new version of Airc is ready. Restart to update"
 
@@ -34,6 +31,8 @@ final class AircUpdateDelegate: NSObject, SPUUpdaterDelegate {
     private var observers: [NSObjectProtocol] = []
     private var wokeSinceActive = false
     private var retryGate = UpdateDownloadRetry.Gate()
+    private var pendingRetry: DispatchWorkItem?
+    private var backgroundDownload = false
 
     /// Sparkle's "install now and relaunch", given once the update is downloaded and verified. Sparkle 2.3+ lets it run
     /// again when the quit it starts is cancelled (a page's "Leave site?" → Stay).
@@ -91,32 +90,42 @@ final class AircUpdateDelegate: NSObject, SPUUpdaterDelegate {
 
     func updater(_ updater: SPUUpdater, didDownloadUpdate item: SUAppcastItem) { log("downloaded \(item.versionString)") }
 
-    func updater(_ updater: SPUUpdater, willDownloadUpdate item: SUAppcastItem, with request: NSMutableURLRequest) {
-        // updretry: a stalled transfer fails after this many seconds without bytes (URLSession's idle timeout, 60 s by
-        // default), so the retry below comes quickly. Sparkle passes this request to SPUDownloader unchanged.
-        request.timeoutInterval = UpdateDownloadRetry.idleTimeout
-        log("downloading \(item.versionString) (idle timeout \(Int(request.timeoutInterval)) s)")
+    private func automaticUpdates(_ updater: SPUUpdater) -> Bool {
+        updater.automaticallyChecksForUpdates && updater.automaticallyDownloadsUpdates
     }
 
-    /// updretry: one background check after a cycle that ended in a timed-out or lost download, never after the retry's
-    /// own cycle, and only while Sparkle checks and downloads by itself, so the retry shows nothing. Sparkle has
-    /// already shown its error for a check the person started; a successful retry then offers the update as usual.
+    func updater(_ updater: SPUUpdater, willDownloadUpdate item: SUAppcastItem, with request: NSMutableURLRequest) {
+        // Remember Sparkle's original service. A scheduled check can also lead to a user-approved UI download.
+        backgroundDownload = request.networkServiceType == .background
+        UpdateDownloadRetry.configure(request, isDelta: item.isDeltaUpdate, contentLength: item.contentLength,
+                                      automatic: automaticUpdates(updater))
+        let service = request.networkServiceType == .background ? "background" : "default"
+        log("downloading \(item.versionString) (idle timeout \(Int(request.timeoutInterval)) s, \(service))")
+    }
+
     func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: (any Error)?) {
-        let automatic = updater.automaticallyChecksForUpdates && updater.automaticallyDownloadsUpdates
-        guard retryGate.cycleEnded(error: error, allowed: automatic), let error else { return }
+        let background = updateCheck == .updatesInBackground && backgroundDownload
+        backgroundDownload = false
+        guard let delay = retryGate.cycleEnded(error: error, background: background, automatic: automaticUpdates(updater)),
+              let error else { return }
         let cause = UpdateDownloadRetry.rootCause(error)
-        log("download stalled (\(cause.domain) \(cause.code)): retrying once in \(Int(UpdateDownloadRetry.delay)) s")
-        DispatchQueue.main.asyncAfter(deadline: .now() + UpdateDownloadRetry.delay) { [weak self, weak updater] in
+        log("download stalled (\(cause.domain) \(cause.code)): retry \(retryGate.attempt) in \(Int(delay)) s")
+        // A manual check can end a chain during backoff. Its old timer must never fire a newer chain early.
+        pendingRetry?.cancel()
+        let retry = DispatchWorkItem { [weak self, weak updater] in
             guard let self, let updater else { return }
-            let allowed = updater.automaticallyChecksForUpdates && updater.automaticallyDownloadsUpdates
-            guard self.retryGate.retryFiring(allowed: allowed) else { return self.log("retry skipped: automatic updates off") }
-            guard UpdateCenter.shared.ready == nil, !updater.sessionInProgress, updater.canCheckForUpdates else {
-                self.retryGate.retryNotStarted()
-                return self.log("retry skipped: updater busy or an update is ready")
+            self.pendingRetry = nil
+            let available = UpdateCenter.shared.ready == nil && !updater.sessionInProgress && updater.canCheckForUpdates
+            guard self.retryGate.retryFiring(automatic: self.automaticUpdates(updater), available: available) else {
+                return self.log("retry skipped: automatic updates off, updater busy or an update is ready")
             }
+            // Sparkle 2.10.1 builds a new SPUDownloadDriver and SPUDownloader per archive. Each creates its
+            // own URLSession and download task, including when a fresh check selects the same delta again.
             self.log("retry: checking again")
             updater.checkForUpdatesInBackground()
         }
+        pendingRetry = retry
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: retry)
     }
 
     func updater(_ updater: SPUUpdater, failedToDownloadUpdate item: SUAppcastItem, error: Error) {

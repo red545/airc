@@ -1,20 +1,19 @@
 // Copyright 2026 The Airc Authors; SPDX-License-Identifier: Apache-2.0
 import Foundation
 
-/// One automatic retry for an update download that stalled or lost its connection (updretry).
-///
-/// On some routes a download from the update host stops mid-body: the far end has dropped the flow and nothing more
-/// arrives until the request times out. Sparkle 2 never retries (a failed delta falls back to the full archive once,
-/// then the update aborts), so the app (AircUpdateDelegate) gives each such failure one quiet background check:
-/// - `idleTimeout` replaces the default 60 s idle timeout of update downloads, so a stall fails in about 20 s;
-/// - `Gate` allows one retry per failure and never a retry of a retry;
-/// - only a download error whose cause is a timeout or a lost connection qualifies, never a signature, validation,
-///   disk or HTTP error, and only while automatic checks and downloads are on, so the retry stays silent.
+/// Quiet background checks after a failed automatic archive download. Sparkle handles the delta-to-ZIP
+/// fallback inside each cycle and reports a download error only if that cycle fails.
 public enum UpdateDownloadRetry {
-    /// Seconds without bytes before an update download gives up (URLRequest.timeoutInterval).
     public static let idleTimeout: TimeInterval = 20
-    /// Seconds between the failed cycle's end and the retry's background check.
-    public static let delay: TimeInterval = 5
+    private static let delays: [TimeInterval] = [5, 30, 120]
+
+    /// Called only for archives. Keep Sparkle's choice of service except for small scheduled deltas.
+    public static func configure(_ request: NSMutableURLRequest, isDelta: Bool, contentLength: UInt64, automatic: Bool) {
+        request.timeoutInterval = idleTimeout
+        guard automatic, request.networkServiceType == .background, isDelta,
+              request.url?.pathExtension.lowercased() == "delta", (1...8 * 1024 * 1024).contains(contentLength) else { return }
+        request.networkServiceType = .default
+    }
 
     /// Sparkle's SUSparkleErrorDomain and SUDownloadError (SUErrors.h), spelled out so AircKit needs no Sparkle.
     static let sparkleDomain = "SUSparkleErrorDomain"
@@ -44,40 +43,38 @@ public enum UpdateDownloadRetry {
         return e
     }
 
-    /// At most one retry per failure: idle → scheduled (waiting `delay`) → running (its own check) → idle.
     public struct Gate: Equatable, Sendable {
         public enum State: Equatable, Sendable { case idle, scheduled, running }
         public private(set) var state: State = .idle
+        public private(set) var attempt = 0
         public init() {}
 
-        /// An update cycle ended. True when the caller should schedule the retry.
-        /// `allowed`: automatic checks and automatic downloads are both on.
-        public mutating func cycleEnded(error: Error?, allowed: Bool) -> Bool {
-            switch state {
-            case .running:
-                // The retry's own cycle: whatever happened, never again (no loops).
-                state = .idle
-                return false
-            case .scheduled:
-                // Another check ended while the retry waits; the retry still goes once.
-                return false
-            case .idle:
-                guard allowed, let error, Self.retriable(error) else { return false }
-                state = .scheduled
-                return true
+        /// Return the delay for the next check. A manual check, success or unrelated error ends the chain.
+        public mutating func cycleEnded(error: Error?, background: Bool, automatic: Bool) -> TimeInterval? {
+            guard background, automatic, let error, UpdateDownloadRetry.isRetriable(error) else {
+                self = Gate()
+                return nil
             }
+            guard state != .scheduled else { return nil }
+            guard attempt < delays.count else {
+                self = Gate()
+                return nil
+            }
+            let delay = delays[attempt]
+            attempt += 1
+            state = .scheduled
+            return delay
         }
 
-        /// The delay is over. True when the retry should start its check now.
-        public mutating func retryFiring(allowed: Bool) -> Bool {
+        /// Recheck both preferences and updater availability after the wait.
+        public mutating func retryFiring(automatic: Bool, available: Bool) -> Bool {
             guard state == .scheduled else { return false }
-            state = allowed ? .running : .idle
-            return allowed
+            guard automatic, available else {
+                self = Gate()
+                return false
+            }
+            state = .running
+            return true
         }
-
-        /// The retry could not start (a session was running, an update is ready).
-        public mutating func retryNotStarted() { if state != .idle { state = .idle } }
-
-        static func retriable(_ error: Error) -> Bool { UpdateDownloadRetry.isRetriable(error) }
     }
 }
