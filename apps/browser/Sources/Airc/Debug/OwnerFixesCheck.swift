@@ -2,6 +2,7 @@
 #if AIRC_TESTING // test builds only: public builds compile nothing in Debug/ (App/TestingGate.swift)
 import AppKit
 import AircKit
+import CryptoKit
 
 /// Two items from the owner's own use (2026-11-13), proved with real input from the build Mac's stable UI driver
 /// (keys PID-targeted at Airc in front, clicks and drags through the window server). Needs a dedicated UI session
@@ -9,7 +10,7 @@ import AircKit
 /// activates Airc or makes a new window key). Without them every case is FAIL-ENV.
 ///
 /// `--script ownerfs` (Browser/FullScreen.swift, NewWindowFullScreen): with the window in native full screen (a real
-/// ⌃⌘F), a real ⌘N, ⌘⇧N and a tab's Move to New Window (a real ⌃-click on its row, real ↓ and Return in the menu) each
+/// ⌃⌘F), a real ⌘N, ⌘⇧N and a tab's Move to New Window (a real ⌃-click on its row, arrow keys and Return in the menu) each
 /// open a window that is in native full screen, on a Space of its own (the source window isn't on the active Space),
 /// key, at the normal level, whose windowed frame is a normal window's; out of full screen a real ⌘N opens an ordinary
 /// window on the same Space, as before.
@@ -18,7 +19,7 @@ import AircKit
 /// them: "Share a link directly to this text instead?" shows, and a real click on its Copy Link copies the page's link
 /// to that text (`#:~:text=`); that link, opened in a tab, scrolls to the text and highlights it (`::target-text`
 /// pixels in the page's own snapshot). Then a real ⌃-click on the selected text opens the engine's page menu: its
-/// "Copy Link to Highlight" (Chrome) / "Copy Link with Highlight" (WebKit) item, picked with real ↓ and Return, copies
+/// "Copy Link to Highlight" (Chrome) / "Copy Link with Highlight" (WebKit) item, picked with real arrows and Return, copies
 /// a link to the text.
 extension SnapshotRunner {
     // MARK: Shared
@@ -74,7 +75,7 @@ extension SnapshotRunner {
         return sem.wait(timeout: .now() + 2) == .success ? value : nil
     }
 
-    /// A real ⌃-click at `point` (window points of `w`), then, in the root menu it opens, real ↓ until an item whose
+    /// A real ⌃-click at `point` (window points of `w`), then, in the root menu it opens, real arrow keys until an item whose
     /// title `matches` is highlighted, and Return. `done(picked title or nil, the menu's titles, trace)` on main. The menu
     /// is always closed (Esc) when nothing was picked; the whole step is bounded (watchdog 20 s).
     func ownerMenuPick(at point: NSPoint, in w: NSWindow, posted: Bool = false, matching matches: @escaping (String) -> Bool,
@@ -100,21 +101,35 @@ extension SnapshotRunner {
                 Thread.sleep(forTimeInterval: 0.5)
                 let all: [String] = (Self.onMain { m.items.filter { !$0.isSeparatorItem && !$0.isHidden }.map(\.title) } ?? nil) ?? []
                 titles = all
-                let target: String? = (Self.onMain { m.items.first { !$0.isHidden && matches($0.title) }?.title } ?? nil) ?? nil
                 trace.append("menu[\(all.joined(separator: "|"))]")
-                guard let target else {
+                guard let target = all.first(where: matches) else {
                     _ = Self.syncKey("esc"); _ = Self.syncKey("esc")
                     return finish(nil)
                 }
-                for _ in 0..<40 {
-                    guard Self.syncKey("down") else { trace.append("down failed"); break }
-                    let h: String? = (Self.onMain { m.highlightedItem?.title } ?? nil) ?? nil
-                    trace.append("↓" + (h ?? "-"))
-                    if h == target {
+                // The pointer can already be on or below the target, even inside a submenu.
+                // AppKit appends Services at the bottom, sometimes outside m.items (index -1).
+                var closedSubmenu: String?
+                for moves in 0...40 {
+                    guard let (title, submenu, up) = Self.onMain({ () -> (String?, Bool, Bool) in
+                        guard let item = m.highlightedItem else { return (nil, false, false) }
+                        let index = m.index(of: item)
+                        return (item.title, item.hasSubmenu, index < 0 || index > m.indexOfItem(withTitle: target))
+                    }) else { break }
+                    trace.append(title ?? "-")
+                    if title == target {
                         let ok = Self.syncKey("return")
                         trace.append(ok ? "⏎" : "⏎ failed")
                         return finish(ok ? target : nil)
                     }
+                    guard moves < 40 else { break }
+                    if submenu, title != closedSubmenu {
+                        closedSubmenu = title
+                        trace.append("←")
+                        guard Self.syncKey("left") else { trace.append("failed"); break }
+                        continue
+                    }
+                    trace.append(up ? "↑" : "↓")
+                    guard Self.syncKey(up ? "up" : "down") else { trace.append("failed"); break }
                 }
                 _ = Self.syncKey("esc"); _ = Self.syncKey("esc")
                 finish(nil)
@@ -321,7 +336,7 @@ extension SnapshotRunner {
             }
         }
 
-        // Move to New Window: a real ⌃-click on the tab's row, real ↓ and Return.
+        // Move to New Window: a real ⌃-click on the tab's row, arrow keys and Return.
         step { [self] done in
             ownerFront(source.window, tag) { ok in
                 guard ok else { return done() }
@@ -333,7 +348,7 @@ extension SnapshotRunner {
                 let before = controllers()
                 self.ownerMenuPick(at: p, in: source.window, matching: { $0 == "Move to New Window" }) { picked, titles, trace in
                     self.note(label("row menu: \(trace)"))
-                    self.check(picked != nil, label("in full screen, a real ⌃-click on a tab's row opens its menu, and real ↓ Return pick Move to New Window"))
+                    self.check(picked != nil, label("in full screen, a real ⌃-click on a tab's row opens its menu, and real arrow keys and Return pick Move to New Window"))
                     func made() -> WindowController? { controllers().first { c in !before.contains { $0 === c } } }
                     self.waitUntil({ made().map { $0.window.styleMask.contains(.fullScreen) && $0.window.isOnActiveSpace && $0.window.isKeyWindow } == true },
                                    timeout: 10) {
@@ -400,7 +415,6 @@ extension SnapshotRunner {
         let board = NSPasteboard(name: NSPasteboard.Name("airc.ownerquote.\(getpid())"))
         let oldLinkBoard = WindowController.linkPasteboard
         let general = NSPasteboard.general
-        let generalBefore = general.string(forType: .string)
         let real = ownerFixesReal
         let sentence = "Quiet harbours keep their lanterns lit long after the ferries stop"
         func page() -> EngineTab? { c.engineTab(for: tab) }
@@ -486,6 +500,38 @@ extension SnapshotRunner {
             wait(0.8)   // past the double-click interval
         }
 
+        func cleanup() {
+            WindowController.linkPasteboard = oldLinkBoard
+            board.releaseGlobally()
+            server?.stop()
+        }
+
+        // Never save or restore the original clipboard. Compare only after a new write, and keep
+        // just the verdict and a receipt from the same generation. An offer can arrive before we
+        // see the copy, or an outside write can replace it before the offer appears.
+        func waitForCopy(after before: Int, timeout: Double, ready: @escaping () -> Bool = { true },
+                         matches: @escaping (String) -> Bool, then: @escaping (Bool, String) -> Void) {
+            self.waitUntil({
+                general.changeCount > before && ready() && matches(general.string(forType: .string) ?? "")
+            }, timeout: timeout) {
+                let count = general.changeCount
+                guard count > before else { return then(false, "changeCount \(before)") }
+                let value = general.string(forType: .string) ?? ""
+                let after = general.changeCount
+                let matched = after == count && matches(value)
+                let digest = SHA256.hash(data: Data(value.utf8)).prefix(6).map { String(format: "%02x", $0) }.joined()
+                let receipt = after == count ? "length \(value.count), sha256 \(digest), changeCount \(before) → \(count)"
+                                             : "changeCount \(before) → \(count) → \(after)"
+                if !matched && !UICheckAttempt.ownsCurrentContents {
+                    // The offer depends on that same copy. Don't blame it or issue another copy.
+                    self.note("FAIL-ENV " + label("pasteboard overwritten by outside writer (\(receipt))"))
+                    cleanup()
+                    return self.finish()
+                }
+                then(matched, receipt)
+            }
+        }
+
         // 1. Real ⌘C → the offer → a real click on Copy Link.
         locate()
         dragSelect()
@@ -494,10 +540,10 @@ extension SnapshotRunner {
             let before = general.changeCount
             ownerKey("cmd+c") { ok, out in
                 if !ok { self.note("FAIL-ENV \(label("driver ⌘C: \(out)"))") }
-                self.waitUntil({ self.c.quoteLinkOffer?.isHidden == false }, timeout: 4) {
-                    let copied = general.changeCount != before ? general.string(forType: .string) ?? "" : ""
-                    self.check(!copied.isEmpty && copied.trimmingCharacters(in: .whitespacesAndNewlines) == selection.trimmingCharacters(in: .whitespacesAndNewlines),
-                               label("a real ⌘C copies the page's selection (\"\(copied)\")"))
+                let expected = selection.trimmingCharacters(in: .whitespacesAndNewlines)
+                waitForCopy(after: before, timeout: 4, ready: { self.c.quoteLinkOffer?.isHidden == false },
+                            matches: { !expected.isEmpty && $0.trimmingCharacters(in: .whitespacesAndNewlines) == expected }) { copied, receipt in
+                    self.check(copied, label("a real ⌘C copies the page's selection (\(receipt))"))
                     let offer = self.c.quoteLinkOffer
                     // The selection ends inside a word ("…ferries sto"): the link takes whole words (a text fragment only
                     // matches at word boundaries).
@@ -524,9 +570,10 @@ extension SnapshotRunner {
                     // A plain click: the driver refuses an empty --mods.
                     UIDriverClient.run(["--click", String(Double(s.x)), String(Double(primary.frame.maxY - s.y))]) { ok, out in
                         if !ok { self.note("FAIL-ENV \(label("driver click on Copy Link: \(out)"))") }
-                        self.waitUntil({ board.changeCount != linkBefore }, timeout: 3) {
-                            self.check(board.string(forType: .string) == want && self.c.toast.shownText == QuoteLink.copiedToast && self.c.toast.shownDetail == QuoteLink.withQuote,
-                                       label("a real click on Copy Link copies the link (\(board.string(forType: .string) ?? "-")) and says so"))
+                        func copiedLink() -> Bool { board.changeCount > linkBefore && board.string(forType: .string) == want }
+                        self.waitUntil(copiedLink, timeout: 3) {
+                            self.check(copiedLink() && self.c.toast.shownText == QuoteLink.copiedToast && self.c.toast.shownDetail == QuoteLink.withQuote,
+                                       label("a real click on Copy Link copies the link and says so"))
                             done()
                         }
                     }
@@ -575,7 +622,7 @@ extension SnapshotRunner {
                 }
             }
         }
-        // 3. The page menu's Copy Link to Highlight, by a real ⌃-click on the selection and real ↓ Return.
+        // 3. The page menu's Copy Link to Highlight, by a real ⌃-click on the selection, arrow keys and Return.
         run { [self] in
             if !opened.isEmpty { _ = try? c.store.closeTab(opened) }
             c.show(tab, focus: true)
@@ -590,26 +637,20 @@ extension SnapshotRunner {
                 self.ownerMenuPick(at: middle, in: self.c.window, matching: { $0.range(of: "Link to Highlight", options: .caseInsensitive) != nil
                     || $0.range(of: "Link with Highlight", options: .caseInsensitive) != nil }) { picked, titles, trace in
                     self.note(label("page menu: \(trace)"))
-                    self.check(picked != nil, label("a real ⌃-click on selected text opens the page menu with a Copy Link to Highlight item, picked by real ↓ Return "
+                    self.check(picked != nil, label("a real ⌃-click on selected text opens the page menu with a Copy Link to Highlight item, picked by real arrow keys and Return "
                                                     + "(\(picked ?? "none of " + titles.joined(separator: " | ")))"))
                     guard picked != nil else { return done() }
-                    self.waitUntil({ general.changeCount != before && (general.string(forType: .string) ?? "").contains("#:~:text=") }, timeout: 5) {
-                        let link = general.string(forType: .string) ?? ""
-                        let words = selection.split(separator: " ").prefix(2).joined(separator: "%20")
-                        self.check(link.hasPrefix(base + "/quote#:~:text=") && link.contains(words),
-                                   label("it copies a link to the selected text (\(link))"))
+                    let words = selection.split(separator: " ").prefix(2).joined(separator: "%20")
+                    waitForCopy(after: before, timeout: 5, matches: {
+                        $0.hasPrefix(base + "/quote#:~:text=") && $0.contains(words)
+                    }) { copied, receipt in
+                        self.check(copied, label("it copies a link to the selected text (\(receipt))"))
                         done()
                     }
                 }
             }
         }
-        run { [self] in
-            WindowController.linkPasteboard = oldLinkBoard
-            general.clearContents()
-            if let generalBefore { general.setString(generalBefore, forType: .string) }
-            board.releaseGlobally()
-            server?.stop()
-        }
+        run(cleanup)
     }
 }
 #endif

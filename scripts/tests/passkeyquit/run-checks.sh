@@ -14,6 +14,19 @@ exec </dev/null
 engine=$1 mode=${2:-posted} run=${3:-1}
 cd "$(dirname "$0")/../../.." || exit 1
 root=$PWD
+if [[ ${4:-} != --admitted ]]; then
+  echo "== passkeyquit $engine $mode run $run (quit ${QUIT:-hold}${GUARD:+, guard $GUARD}${REAL:+, real appleid}): start $(date -u +%H:%M:%S)"
+  lockvar=""; [[ $mode == real ]] && lockvar="AIRC_UI_DEDICATED_SESSION=1"
+  # Let the lock wrapper adjust open's foreground flags, then start the watchdog inside
+  # the admitted child. A refusal must return immediately without starting a PID search.
+  exec env $lockvar AIRC_UI_LOCK_STRICT=1 python3 scripts/ui-check-lock.py \
+    /bin/bash scripts/tests/passkeyquit/run-checks.sh "$engine" "$mode" "$run" --admitted open -g -n -W
+fi
+case "$(cat "$HOME/arcfork/.ui-check.lock")" in
+  "pid=$PPID "*) ;;
+  *) echo "NOLOCK: lock not ours, not launching"; exit 75;;
+esac
+shift 4
 app="$root/build/Airc.app"; [[ $engine == chromium ]] && app="$root/build/Airc-Chromium.app"
 base="$root/build/runs/passkeyquit-$engine-$mode-$run"
 rm -rf "$base"; mkdir -p "$base/home/Library" "$base/out" "$base/home/Data/Chromium"
@@ -31,8 +44,9 @@ watch_exit() {
   python3 - "$base/out" "$base/exit.txt" "${LIMIT:-300}" <<'PY'
 import os, subprocess, sys, time
 out, dest, limit = sys.argv[1], sys.argv[2], float(sys.argv[3])
-start = time.time(); pid = None
-while time.time() - start < limit and pid is None:
+deadline = time.monotonic() + limit
+pid = None
+while time.monotonic() < deadline and pid is None:
     ps = subprocess.run(['ps', '-axo', 'pid=,command='], capture_output=True, text=True).stdout
     for line in ps.splitlines():
         if ('--snapshot ' + out) in line and 'Contents/MacOS/Airc' in line:
@@ -42,7 +56,7 @@ if pid is None: sys.exit(0)
 # A quit still running 3.2 s after QUIT-SENT (past the 3 s budget, so the verdict is already FAIL) gets one 2 s stack
 # sample into out/quit-sample.txt: a slow quit then has evidence (0.1.70 tail: 6.35 s with nothing to read).
 sampled, logf = False, os.path.join(out, 'log.txt')
-while time.time() - start < limit:
+while time.monotonic() < deadline:
     try: os.kill(pid, 0)
     except ProcessLookupError:
         open(dest, 'w').write('%.3f %d\n' % (time.time(), pid)); sys.exit(0)
@@ -66,16 +80,11 @@ except ProcessLookupError: pass
 PY
 }
 
-guard='case "$(cat "$HOME/arcfork/.ui-check.lock")" in "pid=$PPID "*) ;; *) echo "NOLOCK: lock not ours, not launching"; exit 75;; esac; exec "$@"'
-echo "== passkeyquit $engine $mode run $run (quit ${QUIT:-hold}${GUARD:+, guard $GUARD}${REAL:+, real appleid}): start $(date -u +%H:%M:%S)"
 watch_exit & wd=$!
-lockvar=""; [[ $mode == real ]] && lockvar="AIRC_UI_DEDICATED_SESSION=1"
-env $lockvar python3 scripts/ui-check-lock.py /bin/sh -c "$guard" sh \
-  open -g -n -W $openenv "$app" --args --script passkeyquit --engine="$engine" --snapshot "$base/out" \
+"$@" $openenv "$app" --args --script passkeyquit --engine="$engine" --snapshot "$base/out" \
   --ephemeral --data-dir "$base/home/Data" --disable-features=HttpsUpgrades
 rc=$?
 wait "$wd" 2>/dev/null
-[[ $rc -eq 75 ]] && { echo "lock refused"; exit 75; }
 
 # The quit assertion: from the QUIT-SENT line the app wrote to the moment its PID was gone.
 python3 - "$log" "$base/exit.txt" "$engine" <<'PY'

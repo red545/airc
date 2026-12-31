@@ -415,11 +415,16 @@ extension SnapshotRunner {
                 self.check(menu.isEmpty || (menu.contains(w1.window.title) && menu.contains(w2.window.title)),
                            "windows titles: the Window menu lists them apart (\(menu.filter { $0.contains("Page") }))")
                 w2.switchToSpace(s.home, animated: false)
-                let onHome = w2.window.title
-                w2.switchToSpace(s.work, animated: false)
-                self.check(onHome.hasPrefix("Home") && w2.window.title == "Work — Page C",
-                           "windows titles: a Space switch retitles the window (“\(onHome)” → “\(w2.window.title)”)")
-                done()
+                // Even a nonanimated switch can defer its title until retitleAfterMotion.
+                self.waitUntil({ w2.window.title.hasPrefix("Home") }, timeout: 4) {
+                    let onHome = w2.window.title
+                    w2.switchToSpace(s.work, animated: false)
+                    self.waitUntil({ w2.window.title == "Work — Page C" }, timeout: 4) {
+                        self.check(onHome.hasPrefix("Home") && w2.window.title == "Work — Page C",
+                                   "windows titles: a Space switch retitles the window (“\(onHome)” → “\(w2.window.title)”)")
+                        done()
+                    }
+                }
             }
         }
     }
