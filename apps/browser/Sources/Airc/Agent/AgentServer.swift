@@ -1,6 +1,7 @@
 // Copyright 2026 The Airc Authors; SPDX-License-Identifier: Apache-2.0
 import Foundation
 import Darwin
+import AircKit
 import Security
 
 /// Where the agent socket lives: `Agent.sock` in Airc's data folder, or (a data folder whose path is too long for a socket
@@ -58,6 +59,10 @@ final class AgentSession {
     var requestedProfile: String?
     /// The agent window computer-use calls act on when they name none.
     var currentWindow: Int?
+    final class Access {
+        var windows: [Int: AgentTabAccess] = [:]
+    }
+    var access = Access()
     /// left_mouse_down without its left_mouse_up yet: moves are drags.
     var leftDown = false
     /// Legacy MCP (an `initialize` handshake) and its version; nil for per-request (2026-07-28) clients.

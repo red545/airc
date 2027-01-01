@@ -82,6 +82,8 @@ enum AgentNeedsYou {
             c.title = title
             c.body = body
             c.userInfo = ["agentRow": rowID]
+            guard let item = AgentAttention.item(row: rowID) else { return }
+            AgentAttention.Notifications.configure(c, item: item)
             center.add(UNNotificationRequest(identifier: "agent-needs-you-" + rowID, content: c, trigger: nil))
         }
         center.getNotificationSettings { s in
@@ -108,6 +110,7 @@ extension AgentCenter {
     func checkNeedsYou(_ w: AgentWindow, _ tab: EngineTab, _ done: @escaping (String?) -> Void) {
         guard !tab.isClosed, let tabID = w.tabs.first(where: { $0.tab === tab })?.id else { return done(nil) }
         w.driver.evaluate(tab, AgentNeedsYou.script) { value in
+            guard w.tab(tabID) === tab else { return done(nil) }
             let why = agentJSON(value).flatMap(AgentNeedsYou.reason)
             let rowID = AgentActivityModel.rowID(window: w.id, tab: tabID)
             AgentActivity.shared.setNeedsYou(rowID, why)

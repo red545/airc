@@ -97,7 +97,13 @@ final class AgentRunCenter: ObservableObject {
     private var budget = AgentBudget(level: .quick, stepCap: nil)
     private var runSteps = 0
     private var runStarted = Date()
-    private var stopRequested: String?
+    private var stopRequested: String? {
+        didSet { if stopRequested == nil { takeoverRequested = false } }
+    }
+    private var takeoverRequested = false
+    private func interruptedTool(_ reason: String) -> String {
+        takeoverRequested ? AgentTabAccess.refusal : "Not run: \(reason)"
+    }
     /// Bumped by a new conversation: answers still in flight from the old one are dropped.
     private var generation = 0
     /// A turn's calls while they run: the ones not answered yet (the running one first) and the answers so far, so Stop
@@ -245,6 +251,18 @@ final class AgentRunCenter: ObservableObject {
         let target = selected ? "It is your current tab." : "Use select_tab with tab \(id) to switch to it."
         tabChanges.append("The person gave you tab \(id). \(target) Read it before acting. Do not reload it.")
         steps.append(AgentStep(kind: .info, text: "You gave Airc Agent a tab."))
+    }
+
+    /// A completed task keeps its bridge for replies. Retire that bridge too,
+    /// so only an explicit Hand back can give this page to the next turn.
+    func tookOverTab(_ id: Int) {
+        needChecks?.cancel()
+        if need?.kind == .page { need = nil }
+        tabChanges.append("The user took over this tab (tab \(id)). Do not use it unless handed back.")
+        if state.isActive {
+            takeoverRequested = true
+            stop("You took over the page.")
+        } else { bridge?.end(.done); bridge = nil }
     }
 
     func releasedTab(_ id: Int, active: Bool) {
@@ -438,7 +456,7 @@ final class AgentRunCenter: ObservableObject {
         if let f = inFlight, let conversation {
             generation += 1
             inFlight = nil
-            conversation.addToolResults(f.outputs + f.pending.map { AgentToolOutput(callID: $0.id, texts: ["Not run: \(reason)"], isError: true) },
+            conversation.addToolResults(f.outputs + f.pending.map { AgentToolOutput(callID: $0.id, texts: [interruptedTool(reason)], isError: true) },
                                         note: nil)
             end(.stopped(reason))
         }
@@ -611,7 +629,7 @@ final class AgentRunCenter: ObservableObject {
             runCalls(rest, outputs: outputs + [out], notes: notes + (note.map { [$0] } ?? []), key: key)
         }
         // Stopped, or a site the person blocked: the remaining calls are answered without running.
-        if let why = stopRequested { return next(AgentToolOutput(callID: call.id, texts: ["Not run: \(why)"], isError: true)) }
+        if let why = stopRequested { return next(AgentToolOutput(callID: call.id, texts: [interruptedTool(why)], isError: true)) }
         if lostCurrentTab { return next(AgentToolOutput(callID: call.id, texts: [Self.tabLost], isError: true)) }
         if let e = call.inputError { return next(AgentToolOutput(callID: call.id, texts: [e], isError: true)) }
         // Started while the turn streamed: its answer (or wait for it).
@@ -641,6 +659,9 @@ final class AgentRunCenter: ObservableObject {
             guard let risk else { return self.execute(call, next) }
             let site = (call.name == "navigate" || call.name == "open_tab") ? (host ?? "") : (bridge.window?.activeTab?.url.flatMap { AgentRedaction.site($0) } ?? host ?? "")
             self.askApproval(AgentApprovalRequest(risk: risk, site: site, tool: call.name, summary: facts?.summary), input: call.input) { allow in
+                if self.takeoverRequested {
+                    return next(AgentToolOutput(callID: call.id, texts: [AgentTabAccess.refusal], isError: true))
+                }
                 if allow {
                     self.steps.append(AgentStep(kind: .decision, text: "Allowed: \(risk.category.verb) on \(site)"))
                     AgentCenter.shared.log(["event": "approval", "category": risk.category.rawValue, "allowed": true, "site": site])
@@ -1049,7 +1070,7 @@ extension AgentRunCenter {
         guard state.isActive, let bridge, let cli else { return done(.error("The person isn't running an Airc Agent task now. Stop.")) }
         if let why = stopRequested {
             cli.stop()
-            return done(.error("Not run: \(why)"))
+            return done(.error(interruptedTool(why)))
         }
         guard !lostCurrentTab else { return done(.error(Self.tabLost)) }
         if let problem = bridge.specs.first(where: { $0.name == name })?.problem(with: args) { return done(.error(problem)) }
@@ -1081,6 +1102,7 @@ extension AgentRunCenter {
             guard let risk else { return finish() }
             let site = (name == "navigate" || name == "open_tab") ? (host ?? "") : (bridge.window?.activeTab?.url.flatMap { AgentRedaction.site($0) } ?? host ?? "")
             self.askApproval(AgentApprovalRequest(risk: risk, site: site, tool: name, summary: facts?.summary), input: args) { allow in
+                if self.takeoverRequested { return done(.error(AgentTabAccess.refusal)) }
                 guard !self.lostCurrentTab else { return done(.error(Self.tabLost)) }
                 if allow {
                     self.steps.append(AgentStep(kind: .decision, text: "Allowed: \(risk.category.verb) on \(site)"))

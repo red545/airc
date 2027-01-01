@@ -66,7 +66,13 @@ enum AgentAttention {
         guard !installed else { return }
         installed = true
         let isAutomated = (NSApp.delegate as? AppDelegate)?.options.isAutomated == true
-        if !isAutomated { UNUserNotificationCenter.current().delegate = NotificationDelegate.shared }
+        if !isAutomated {
+            let center = UNUserNotificationCenter.current()
+            center.delegate = NotificationDelegate.shared
+            let action = UNNotificationAction(identifier: Notifications.takeOver, title: "Take over", options: [.foreground])
+            center.setNotificationCategories([UNNotificationCategory(identifier: Notifications.category, actions: [action],
+                                                                      intentIdentifiers: [], options: [])])
+        }
         // Posted on the main thread already, one hop after the run's change (as the single run's approval was followed).
         subs.append(NotificationCenter.default.publisher(for: AgentTaskCenter.changed).sink { _ in approvalsChanged() })
         subs.append(NotificationCenter.default.publisher(for: AgentActivity.changed).receive(on: DispatchQueue.main).sink { _ in rowsChanged() })
@@ -365,6 +371,32 @@ enum AgentAttention {
         updateBadges()
     }
 
+    /// Each toast gets a fresh button. Tag that button so taking the page
+    /// elsewhere clears only this request, even with parallel tasks.
+    private static func toastID(_ row: String) -> NSUserInterfaceItemIdentifier {
+        NSUserInterfaceItemIdentifier("agent.attention." + row)
+    }
+
+    static func dismissToast(for row: String) {
+        for c in AgentCenter.shared.app?.controllers ?? [] where c.toast.actionButton?.identifier == toastID(row) {
+            c.toast.dismiss()
+        }
+    }
+
+    /// A notification may be clicked long after a page or approval went away.
+    /// Never substitute the next waiting task for a takeover.
+    static func takeOver(_ item: Item, in target: WindowController? = nil) {
+        guard let id = item.rowID, items().contains(where: { $0.id == item.id && $0.rowID == id }),
+              let row = AgentActivity.shared.model.row(id), row.isLive else { return }
+        let current = target ?? AgentMainView.frontController
+        let destination = current.flatMap { c in
+            c.app?.store === c.store && c.windowSpaces.contains(where: {
+                $0.profileID == row.profileID && (row.spaceID == nil || $0.id == row.spaceID)
+            }) ? c : nil
+        } ?? window(for: item)
+        destination?.sidebar.agents.takeOver(id)
+    }
+
     /// A new passkey request: Airc's toast where it lands, unless that already shows it; a notification when Airc isn't in
     /// front (the prompt itself waits in Watch or in Needs you).
     static func promptAsked(_ p: AgentPrompts.Prompt) {
@@ -372,8 +404,9 @@ enum AgentAttention {
         updateBadges()
         guard let c = window(for: it) else { return }
         if !(c.sidebar.agents.watch?.rowID == p.rowID) {
-            c.toast.show(p.title, palette: c.currentPalette, in: c.card.frame, duration: 10, action: ("Show", { go(it, from: "toast") }),
+            c.toast.show(p.title, palette: c.currentPalette, in: c.card.frame, duration: 10, action: ("Take over", { [weak c] in takeOver(it, in: c) }),
                          symbol: "person.badge.key.fill")
+            c.toast.actionButton?.identifier = toastID(p.rowID)
             AgentCenter.shared.onEvent?("attention-toast \(it.id)")
         }
         if !(NSApp.isActive && c.window.isKeyWindow) {
@@ -404,7 +437,7 @@ enum AgentAttention {
         NotificationCenter.default.post(name: changed, object: nil)
     }
 
-    /// A new wait: Airc's own toast (with Show) in the window it lands in, unless that window already shows it; and the
+    /// A new wait: Airc's own toast in the window it lands in, unless that window already shows it; and the
     /// approval's notification when Airc isn't in front (the page's comes from AgentNeedsYou after 8 s).
     private static func announce(_ it: Item) {
         guard let c = window(for: it) else { return }
@@ -414,8 +447,12 @@ enum AgentAttention {
         if !shownThere {
             let name = who(it)
             let text = it.kind == .approval ? "\(name) needs your OK · \(it.title)" : "\(name) needs you · \(it.title)"
-            c.toast.show(text, palette: c.currentPalette, in: AgentMainChromeView.toastContainer(in: c), duration: 8, action: ("Show", { go(it, from: "toast") }),
+            let action: (String, () -> Void) = it.kind == .approval
+                ? ("Show", { go(it, from: "toast") })
+                : ("Take over", { [weak c] in takeOver(it, in: c) })
+            c.toast.show(text, palette: c.currentPalette, in: AgentMainChromeView.toastContainer(in: c), duration: 8, action: action,
                          symbol: it.kind == .approval ? "hand.raised.fill" : "person.crop.circle.badge.exclamationmark")
+            if let row = it.rowID { c.toast.actionButton?.identifier = toastID(row) }
             AgentCenter.shared.onEvent?("attention-toast \(it.id)")
         }
         if it.kind == .approval, !(NSApp.isActive && c.window.isKeyWindow) {
@@ -429,6 +466,26 @@ enum AgentAttention {
 
     /// Posting (when the person allows Airc's notifications; never in scripted runs, which record instead) and clicks.
     enum Notifications {
+        static let category = "airc.agent.page"
+        static let takeOver = "airc.agent.takeOver"
+        // Window and tab numbers start over on launch. Reject old actions even if their numbers match.
+        private static let launch = UUID().uuidString
+
+        static func configure(_ content: UNMutableNotificationContent, item: Item?) {
+            guard let item, let row = item.rowID else { return }
+            content.categoryIdentifier = category
+            content.userInfo["agentTakeOver"] = item.id
+            content.userInfo["agentTarget"] = row
+            content.userInfo["agentLaunch"] = launch
+        }
+
+        static func takeOverClicked(_ info: [AnyHashable: Any]) {
+            guard info["agentLaunch"] as? String == launch, let id = info["agentTakeOver"] as? String,
+                  let row = info["agentTarget"] as? String,
+                  let item = AgentAttention.items().first(where: { $0.id == id && $0.rowID == row }) else { return }
+            AgentAttention.takeOver(item)
+        }
+
         private static var asked = false
         /// Scripted runs: what would have been posted (id, title).
         private(set) static var recorded: [(id: String, title: String, info: [String: String])] = []
@@ -448,6 +505,7 @@ enum AgentAttention {
                 c.title = title
                 c.body = body
                 c.userInfo = info
+                configure(c, item: AgentAttention.items().first { $0.id == (info["agentApproval"] ?? info["agentPrompt"]) })
                 center.add(UNNotificationRequest(identifier: id, content: c, trigger: nil))
             }
             center.getNotificationSettings { s in
@@ -483,8 +541,10 @@ enum AgentAttention {
         func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                     withCompletionHandler completionHandler: @escaping () -> Void) {
             let info = response.notification.request.content.userInfo
+            let action = response.actionIdentifier
             DispatchQueue.main.async {
-                Notifications.clicked(info)
+                if action == Notifications.takeOver { Notifications.takeOverClicked(info) }
+                else if action == UNNotificationDefaultActionIdentifier { Notifications.clicked(info) }
                 completionHandler()
             }
         }

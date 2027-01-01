@@ -80,7 +80,7 @@ extension AgentCenter {
             case .success(let u): files.append(u)
             }
         }
-        withTab(a, s, done) { w, tab in
+        withTab(a, s, done) { w, tab, done in
             let p = self.point(a["coordinate"])
             if let p, !(p.x >= 0 && p.y >= 0 && p.x < w.size.width && p.y < w.size.height) {
                 return done(.error("coordinate \(Int(p.x)),\(Int(p.y)) is outside the \(Int(w.size.width))x\(Int(w.size.height)) screenshot"))

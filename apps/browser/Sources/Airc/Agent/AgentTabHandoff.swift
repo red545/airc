@@ -3,6 +3,18 @@ import AppKit
 import AircKit
 
 extension WindowController {
+    /// Neither a closing Watch, a notification landing nor the pane composer
+    /// should reclaim the keyboard from the page the person just requested.
+    func focusTakenPage(_ page: EngineTab) {
+        guard let id = shownTabID, engineTab(for: id) === page else { return }
+        AgentAttention.LandingFocus.supersede()
+        AgentPaneController.pane(of: self)?.endFocusKeep()
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        window.makeKeyAndOrderFront(nil)
+        window.makeFirstResponder(page.view)
+        page.focus()
+    }
+
     enum AgentTabAction: String {
         case give = "Give to Agent"
         case release = "Release to Me"

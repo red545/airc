@@ -96,9 +96,9 @@ final class AgentCenter {
     private var launched = false
     /// Checks read what happened (AgentSpikeCheck).
     var onEvent: ((String) -> Void)?
-    /// Windows whose page the person took over (Take over), by window id: the connection is told once.
-    struct TakenOver { let owner: String; let message: String; var told = false }
-    var takenOver: [Int: TakenOver] = [:]
+    /// Socket and in-process callers keep the refusal for the lifetime of their session.
+    /// The test HTTP transport has a fresh session per request, keyed by its owner instead.
+    private var httpAccess: [String: AgentSession.Access] = [:]
 
     private var dataDir: URL { AppPaths.dataDirectory }
     private var settingsFile: URL { dataDir.appendingPathComponent("Agents.json") }
@@ -514,34 +514,36 @@ final class AgentCenter {
         onEvent?("client-allowed-again \(key)")
     }
 
-    /// Take over: the agent tab's page (same profile, same page, its state) becomes a normal tab in `c`'s sidebar, in
-    /// the launch Space while it still has the agent's profile. The connection is told the
-    /// next time it uses the window. Nil when done, else why not.
+    /// Commit only after the live page has a destination. The handle dies before any
+    /// outstanding tool can reply or a sibling can become the window's next target.
+    func tookOver(_ w: AgentWindow, tab: Int, page: EngineTab) {
+        let row = AgentActivityModel.rowID(window: w.id, tab: tab)
+        w.access.windows[w.id, default: AgentTabAccess()].take(tab, active: w.activeTabID == tab)
+        w.cancelCalls(on: tab)
+        AgentAttention.dismissToast(for: row)
+        AgentNeedsYou.withdraw(rowID: row)
+        AgentActivity.shared.tookOver(row, page: page)
+        log(["event": "taken-over", "client": w.client, "window": w.id, "tab": tab])
+        onEvent?("taken-over \(w.id) \(w.clientName ?? w.client)")
+    }
+
+    /// Outside clients have no Today row yet. Move first, then drop the agent's
+    /// reference. A refused move leaves the same handle, activity and page intact.
     func takeOver(window id: Int, tab tabID: Int, into c: WindowController) -> String? {
-        guard let w = windows[id], let page = w.tab(tabID), !page.isClosed else { return "The agent's page is gone." }
-        let store = c.store
-        let spaceID: String
-        if let space = w.spaceID, store.space(space)?.profileID == w.profileID { spaceID = space }
-        else if store.space(c.currentSpaceID)?.profileID == w.profileID { spaceID = c.currentSpaceID }
-        else if let other = store.spaces(usingProfile: w.profileID).first { spaceID = other.id }
-        else { return "No Space in this window uses the agent's profile." }
-        let rowID = AgentActivityModel.rowID(window: id, tab: tabID)
-        // First, so the row reads "You took over" and not "Done" when the tab leaves the window. The row stays while the
-        // person looks at the page.
-        AgentActivity.shared.tookOver(rowID, page: page)
-        guard let detached = w.detach(tabID) else { return "The agent's page is gone." }
-        guard c.adoptMovedPage(detached, inSpace: spaceID) else {
-            // The engine couldn't move it: the agent keeps it.
-            w.reattach(detached)
+        guard let w = windows[id], let page = w.tab(tabID), !page.isClosed, !w.isHosted(page),
+              c.app?.store === c.store else { return "The agent's page is gone." }
+        let spaces = c.windowSpaces.filter { $0.profileID == w.profileID }
+        guard let space = spaces.first(where: { $0.id == w.spaceID })
+                ?? spaces.first(where: { $0.id == c.currentSpaceID }) ?? spaces.first else {
+            return "No Space in this window uses the agent's profile."
+        }
+        guard c.adoptMovedPage(page, inSpace: space.id) else {
             return "Airc couldn't move this page into the window."
         }
-        let name = w.clientName ?? w.client
-        let message = "The person took over this page in Airc: it's their tab now, and agent window \(id) no longer has it. "
-            + (w.tabs.isEmpty ? "Open a new window (open_window) to keep working." : "The window's other tabs are still yours (list_tabs).")
-        takenOver[id] = TakenOver(owner: w.ownerKey, message: message)
+        tookOver(w, tab: tabID, page: page)
+        _ = w.detach(tabID)
         if w.tabs.isEmpty { closeWindow(w) }
-        log(["event": "taken-over", "client": w.client, "window": id])
-        onEvent?("taken-over \(id) \(name)")
+        c.focusTakenPage(page)
         updateIndicator()
         return nil
     }
@@ -574,7 +576,7 @@ final class AgentCenter {
         blanks.forEach { w.closeTab($0) }
         w.select(id)
         // The window's "the person took over" note is over: the page is the agent's again.
-        takenOver[w.id] = nil
+        w.access.windows[w.id]?.handBack(id)
         log(["event": "handed-back", "client": w.client, "window": w.id])
         onEvent?("handed-back \(w.id) \(id)")
         updateIndicator()
@@ -705,6 +707,8 @@ final class AgentCenter {
 
     private func handle(_ line: Data, _ session: AgentSession, _ reply: @escaping (Data?) -> Void) {
         // HTTP (test builds): each request names its profile (X-Airc-Profile).
+        if !session.persistent { session.access = httpAccess[session.ownerKey, default: AgentSession.Access()] }
+
         if !session.persistent, session.profileID == nil, let ask = session.requestedProfile, case .success(let p) = resolveProfile(ask) {
             session.profileID = p.id
         }
@@ -836,6 +840,8 @@ final class AgentCenter {
             let w = AgentWindow(engine: app.engine, profile: engineProfile, profileID: profile.id, ownerKey: s.ownerKey,
                                 client: s.client, size: CGSize(width: width, height: height), driver: driver, keepsVisible: visible,
                                 spaceID: launchSpace)
+            w.access = s.access
+            if !s.persistent { self.httpAccess[s.ownerKey] = s.access }
             w.clientName = s.clientName ?? s.client
             w.clientKey = s.clientKey
             w.onTabsChanged = { [weak self, weak w] in
@@ -846,9 +852,13 @@ final class AgentCenter {
             s.currentWindow = w.id
             self.updateIndicator()
             self.onEvent?("window-open \(w.id)")
-            w.openTab(url) { _ in
-                guard url != nil, let tab = w.activeTab else { return done(.json(self.describe(w))) }
-                self.waitForLoad(w, tab, timeout: 15) { _ in done(.json(self.describe(w))) }
+            w.openTab(url) { id in
+                guard let tab = w.tab(id) else { return done(.error(w.missingTab(id))) }
+                guard url != nil else { return done(.json(self.describe(w))) }
+                let reply = w.trackCall(on: id, done)
+                self.waitForLoad(w, tab, timeout: 15) { result in
+                    reply(result.isError ? result : .json(self.describe(w)))
+                }
             }
         }, failed: { done(.error("The profile couldn't load.")) })
     }
@@ -866,18 +876,15 @@ final class AgentCenter {
         for w in windows.values where w.ownerKey.hasPrefix("http-") && Date().timeIntervalSince(w.lastUsed) > 900 { closeWindow(w) }
     }
 
-    func withWindow(_ a: [String: Any], _ s: AgentSession, _ done: @escaping (AgentResult) -> Void, _ body: (AgentWindow) -> Void) {
-        if case .failure(let why) = session(s) { return done(.error(why.text)) }
-        // The person took this window's page (Take over): say so, once per window, instead of acting elsewhere.
-        if let asked = (a["window"] as? Int) ?? s.currentWindow, let note = takenOver[asked], note.owner == s.ownerKey {
-            if windows[asked] == nil || !note.told {
-                takenOver[asked]?.told = true
-                if windows[asked] == nil, s.currentWindow == asked { s.currentWindow = nil }
-                return done(.error(note.message))
-            }
-        }
-        let current = s.currentWindow.flatMap { windows[$0] == nil ? nil : $0 }
+    func withWindow(_ a: [String: Any], _ s: AgentSession, _ done: @escaping (AgentResult) -> Void,
+                    page: Bool = false, _ body: (AgentWindow) -> Void) {
+        let current = s.currentWindow.flatMap { windows[$0] != nil || s.access.windows[$0] != nil ? $0 : nil }
         let id = (a["window"] as? Int) ?? current ?? mine(s).last?.id
+        if let id, let message = s.access.windows[id]?.refusal(tab: a["tab"] as? Int, page: page, closed: windows[id] == nil) {
+            s.leftDown = false
+            return done(.error(message))
+        }
+        if case .failure(let why) = session(s) { return done(.error(why.text)) }
         guard let id, let w = windows[id], w.ownerKey == s.ownerKey, w.profileID == s.profileID else {
             return done(.error(a["window"] == nil ? "No agent window yet: open_window first." : "No such agent window in this connection's profile."))
         }
@@ -891,12 +898,13 @@ final class AgentCenter {
 
     /// `onBlockedPage`: the tool may run while the shown page is on a site the app may never open (navigate away, back).
     func withTab(_ a: [String: Any], _ s: AgentSession, _ done: @escaping (AgentResult) -> Void, onBlockedPage: Bool = false,
-                 _ body: (AgentWindow, EngineTab) -> Void) {
-        withWindow(a, s, done) { w in
+                 _ body: (AgentWindow, EngineTab, @escaping (AgentResult) -> Void) -> Void) {
+        withWindow(a, s, done, page: true) { w in
             guard let tab = w.activeTab, !tab.isClosed else { return done(.error("The window has no tab: open_tab first.")) }
             // A link or redirect can land on a blocked site: nothing acts on or reads it.
             if !onBlockedPage, let why = siteRefusal(tab.url, s) { return done(.error(why + " Navigate elsewhere or close the tab.")) }
-            body(w, tab)
+            guard let handle = w.activeTabID else { return done(.error("The tab closed.")) }
+            body(w, tab, w.trackCall(on: handle, done))
         }
     }
 

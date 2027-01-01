@@ -369,6 +369,7 @@ final class SnapshotRunner {
         case "notes-read": notesReadScenario()
         case "parityp13b", "parityp13b-relaunch": parityP13bScenario()   // P13b: a note's title field, notes dragged into splits
         case "agenthandoff": agentHandoffScenario()   // AgentHandoffCheck.swift
+        case "agenttakeover": agentTakeoverScenario()   // AgentTakeoverCheck.swift
         case "agentspace": agentSpaceScenario()   // Space ownership (AgentSpaceCheck.swift)
         case "agentspike": agentSpikeScenario()   // the agent server end to end (AgentSpikeCheck.swift)
         case "agentwatch2": agentWatch2Scenario()   // watchfix: MCP windows live in Watch, attributed passkey prompts (AgentWatch2Check.swift)

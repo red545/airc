@@ -686,15 +686,7 @@ final class AgentWatchView: NSView {
 
     func releaseTab() { controller?.sidebar.agents.releaseTab(rowID) }
 
-    func takeOver() {
-        // The pane task's page with its pane open: the pane's Take over, which keeps Hand back.
-        if let c = controller, let run, AgentUI.usesPane, let p = AgentPaneController.pane(of: c), p.isShown {
-            c.sidebar.agents.closeWatch()
-            p.model.show(run)
-            return p.model.takeOver()
-        }
-        controller?.sidebar.agents.takeOver(rowID)
-    }
+    func takeOver() { controller?.sidebar.agents.takeOver(rowID) }
     func stopAgent() { controller?.sidebar.agents.stop(rowID) }
     func close() { controller?.sidebar.agents.closeWatch() }
 }
@@ -774,12 +766,8 @@ struct AgentWatchOverlay: View {
             }
             Spacer(minLength: 8)
             if model.live {
-                Button("Release to me") { model.view?.releaseTab() }
-                    .buttonStyle(.airc(.secondary, size: .small))
-                    .help("Keep this page as a normal tab")
-                    .testAnchor("agentwatch-release")
-                Button("Take Over") { model.view?.takeOver() }
-                    .buttonStyle(.airc(model.landed ? .primary : .secondary, size: .small))
+                Button("Take over") { model.view?.takeOver() }
+                    .buttonStyle(.airc(.primary, size: .small))
                     .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(theme.focusRing.color.opacity(model.landed ? 0.8 : 0), lineWidth: 2).padding(-3))
                     .accessibilityLabel("Take over this page")
                     .help("Make this page one of your tabs. \(model.client) stops working in it.")

@@ -26,9 +26,10 @@ clicks. If the task is about the page you're on ("summarise this page", "fill in
 works in that tab itself. The pane beside it shows each step as one line with the site's icon, and asks for your OK.
 
 - **While it works,** your clicks and typing on that page are paused ("Take over to use this page"); scrolling to look is
-  fine (the agent looks again before its next click). **Take over** gives you the tab at once and pauses the task (the bar
-  shrinks to a small ✦ **Hand back** ■ pill, so the whole page is yours); **Hand back** lets the agent go on from the page as you left it (what you typed, where you scrolled, its history). **Stop** ends
-  the task; its tabs stay as your ordinary tabs.
+  fine (the agent looks again before its next click). Click **Take over** in the pane or on the page to pause the task
+  and use the tab yourself. The live page gets the keyboard immediately. You can also take over from the pane after
+  the task finishes. **Hand back** lets the agent continue from the page as you left it, including anything you typed.
+  **Stop** ends the task and leaves its tabs open for you.
 - **Switch tabs whenever you like.** The agent keeps going in its tab, and the pane shows a small live picture of it until
   you come back; click the picture, the tab's row in Today or the task's row in the Agents folder to bring it back. When
   the agent opens a second tab, that one is in Today too; only the tab you pick is in the main view.
@@ -55,8 +56,9 @@ the sites it used are chips under the answer. If you allowed it to pay, send, po
 with a receipt: what it did and where ("Paid · shop.example.com"), the order number, total and date its answer names, a
 picture of the page it ended on, and **Open page** and **Copy**. When it stops because a page needs you (it asks you to
 sign in, say), the steps fold into "Waiting for you" instead, and a card above the field says **Needs you · Sign in to
-…**: sign in on the page (it's the tab in front; **Show page** brings it back), then press **Continue**, and the agent
-goes on in the same tab. Airc doesn't put a "needs you" notice over the page you're already looking at; one for another
+…**. Click **Take over** in the card or the notification to bring the tab forward and sign in yourself. Choose
+**Hand back** when you're ready for the agent to resume. If you've already signed in, choose **Continue** on the card.
+Airc doesn't put a "needs you" notice over the page you're already looking at. A notice for another
 task comes in at the bottom of the page. The task also shows in the sidebar's **Agents** folder; when it waits for
 your OK and the pane is closed, its row says so and asks there. **◷** in the pane lists all tasks (`airc://agents`, one
 ✦ tab per Space, reused).
@@ -302,8 +304,9 @@ work the same way.
 When an agent's page asks for you, its row in the Agents folder says **Needs you · Sign in** (a sign-in form, a sign-in
 or single sign-on page, and with Chromium pages a "401 Unauthorized" answer) or **Needs you · Captcha**, and the Agents
 folder shows an orange badge. If it still needs you a few seconds later (the agent may fill a saved login itself), Airc
-shows a notification, once you allow Airc's notifications. Open the row to see the page; **Take over** lets you sign in
-right there. Your sign-in is the profile's, so the agent can go on in its own windows afterwards. The agent is told that
+shows a notification if you've allowed notifications. Choose **Take over** in the notification or the banner in Airc
+to make that page your tab. You can also open the row to watch first. A sign-in applies to the whole profile, so an
+external agent can still use it in other tabs even though it has lost access to this one. Airc tells the agent that
 the page waits for you, so it doesn't type passwords or keep trying. Airc only checks for a visible password field, a
 captcha frame, the page's address and its status: never what the page says.
 
@@ -312,7 +315,8 @@ captcha frame, the page's address and its status: never what the page says.
 When an agent's page asks for a passkey, Airc asks you first, where you're looking: "Claude wants to use your passkey
 for example.com", with the site's address and **Allow** / **Not now**. If you're watching that page, the question
 shows in Watch, over the page; otherwise the row says **Needs you · Passkey**, Airc shows a short notice in your window
-(and a notification when Airc isn't in front), and clicking it opens Watch with the question. **Not now** keeps it in
+and sends a notification when Airc isn't in front. You can take over directly from either, or open the notification
+to see the question in Watch. **Not now** keeps it in
 Needs you, so you can answer later, until the agent gives up (the page stops asking, or the agent closes it).
 **Allow** lets the page go on to the passkey itself, which you then confirm with Touch ID or your Mac's password, as
 always: Airc never answers it for you, and no agent can answer it (its clicks and keys only reach its page). After
@@ -322,11 +326,13 @@ row says **Needs you · Prompt**.
 
 ### One click to where you answer
 
-Whatever an agent waits for, an approval ("Pay on …?") or a page that needs you, one click takes you there: the
-notification, Airc's own message at the top of the page (**Show**), the task's row in the Agents folder or the folder's
-orange badge, the **✦** button (its dot turns orange while something waits), the Dock icon (its badge counts what waits)
-or its menu, and the "… needs you" row an outside app's work shows under the window's header. Airc comes to the front,
-even from another app, a full-screen app or another desktop, and shows the task's window on its Space:
+The **Take over** action in a notification gives you the live tab in your current window. It never approves a pending
+action. For a page that needs you, the banner in Airc also offers **Take over**. For an approval, **Show** opens the
+question so you can review it.
+
+To see what needs your attention first, open the notification itself, the task's row or the orange badge on the
+Agents folder. The **✦** button, the Dock icon and its menu, and the “needs you” row under the window's header
+also bring the task's window and Space forward.
 
 - an approval: the agent pane on that task with the approval card's **Allow once** ready: **Return** allows it once,
   **Esc** denies, typing writes to the agent instead;
@@ -373,9 +379,10 @@ brings a window forward.
   "Clicking ‘Archive’" or "Typing in ‘Search mail’". Captions name buttons and fields only, never what's typed or a
   password. The agent keeps working exactly as before, in its own window. Press Esc, the ✕, or pick one of your tabs
   to stop watching.
-- **Take over** (in Watch, or the row's menu): the agent's page becomes one of your tabs, the same page in the same
-  state, in the Space you're in (or the first Space of the agent's profile). The app is told "the person took over" the
-  next time it uses that window; the window's other tabs stay the app's.
+- Click **Take over** in Watch, the row's menu or a **Needs you** notification. The live page opens in your current
+  window in the agent's profile. Your sign-in, drafts and scroll position stay in place. The other app loses access to
+  the tab. Its tools report “The user took over this tab.” If that was the active tab, the app must choose another
+  tab before it can keep working.
 - **Stop** (in Watch, the row's ■ button on hover, or its menu): the app's agent windows close, and Airc refuses its calls and
   new connections with a clear message until you choose **Allow Again** (the row's menu, or **Settings › Agents ›
   Apps**).

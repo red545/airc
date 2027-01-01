@@ -3144,6 +3144,39 @@
    ]
   },
   {
+   "id": "agenttakeover-real",
+   "kind": "agents",
+   "script": "agenttakeover",
+   "mode": "real",
+   "engines": {
+    "chromium": 51,
+    "webkit": 51
+   },
+   "limit": 150,
+   "seconds": {
+    "chromium": 22,
+    "webkit": 22
+   },
+   "paths": [
+    "K/AgentTabAccess.swift",
+    "S/Agent/AgentCenter.swift",
+    "S/Agent/AgentWindow.swift",
+    "S/Agent/AgentTools.swift",
+    "S/Agent/AgentMainView.swift",
+    "S/Agent/AgentRun.swift",
+    "S/Agent/AgentNeedsYou.swift",
+    "S/Agent/AgentAttention.swift",
+    "S/Agent/AgentTabHandoff.swift",
+    "S/Agent/AgentBridge.swift",
+    "S/Agent/AgentServer.swift",
+    "S/Agent/Pane/AgentPaneModel.swift",
+    "S/Agent/Pane/AgentPaneView.swift",
+    "S/Sidebar/AgentWatchView.swift",
+    "S/Sidebar/SidebarAgents.swift"
+   ],
+   "note": "Real Take over from the pane and Watch with a local cart, fake model, MCP helper, first key, navigation identity, stale tools and the Needs you notification action."
+  },
+  {
    "id": "agenthandoff-posted",
    "kind": "agents",
    "script": "agenthandoff",

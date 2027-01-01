@@ -628,18 +628,48 @@ final class AgentMainView {
 
     // MARK: Take over, Hand back, Stop
 
-    /// Take over: the run's page in the main view, the person's now (the run stops; Hand back starts it again).
-    func takeOver(_ run: AgentRunCenter, in c: WindowController) -> (tabID: String, title: String, url: URL?, agentTabID: Int?)? {
-        guard let e = entry(for: run), let page = e.page, e.controller === c else { return nil }
-        bringBack(e)
+    /// Take the precise page under the button. A task may have several tabs, be
+    /// finished but still attached, or have been started in a different window.
+    func takeOver(_ run: AgentRunCenter, page: EngineTab, in c: WindowController) {
+        guard let e = entry(page), let w = e.window, run.runWindowID == w.id,
+              let number = w.hostedID(page), let owner = e.controller, owner.store === c.store,
+              c.app?.store === c.store, let tab = c.store.tab(e.tabID), tab.profileID == w.profileID,
+              !page.isClosed, let space = c.windowSpaces.first(where: {
+                  $0.id == (tab.spaceID ?? w.spaceID ?? c.currentSpaceID) && $0.profileID == w.profileID
+              }) else { return c.showToast("This page is no longer available here") }
+
+        c.sidebar.agents.closeWatch()
+        // Do the fallible move before revoking control. The ordinary lazy tab
+        // loader can reopen an address on failure, which would lose this page.
+        let parked = w.isParked(page)
+        if parked || owner !== c {
+            guard parked || owner.engineTab(for: e.tabID) === page else { return c.showToast("The page moved") }
+            do { try c.engineWindow.moveTab(page, profile: page.profile, to: c.engineWindow.hostView) }
+            catch { return c.showToast("Couldn’t move this tab here") }
+            if parked { w.unparked(page) }
+            else {
+                owner.pageLeaving(e.tabID)
+                _ = owner.releasePage(e.tabID)
+            }
+            c.adopt(page, as: e.tabID)
+            e.controller = c
+        }
+        guard c.engineTab(for: e.tabID) === page else { return c.showToast("The page moved") }
+
+        AgentCenter.shared.tookOver(w, tab: number, page: page)
         takenOvers[run.taskID] = (WeakController(c), e.tabID)
-        let agentTab = e.window?.hostedID(page)
-        // The page is theirs: their clicks and keys go to it at once.
+        w.unhost(number, closing: false)
+        released[run.taskID] = nil
+        if owner !== c { refresh(owner) }
+        if space.id != c.currentSpaceID { c.switchToSpace(space.id, animated: false) }
+        c.show(e.tabID, focus: false)
+        let model = AgentPaneController.show(c, task: run).model
+        model.takenOver = .init(title: page.title.isEmpty ? (page.url?.host ?? "the page") : page.title,
+                                url: page.url, tabID: e.tabID, agentTabID: number)
+        run.tookOverTab(number)
         refresh(c)
-        c.window.makeFirstResponder(page.view)
-        page.focus()
+        c.focusTakenPage(page)
         onEvent?("take-over \(e.tabID)")
-        return (e.tabID, page.title, page.url, agentTab)
     }
 
     /// Hand back (the next run's window opened): the person's tab is the agent's again, where it is.
@@ -664,6 +694,7 @@ final class AgentMainView {
             hosted.append(Hosted(page: page, controller: c, window: w, tabID: tabID, personOwned: true))
             w.host(page, as: agentTabID)
         }
+        if let number = w.hostedID(page) { w.access.windows[w.id]?.handBack(number) }
         blanks.forEach { w.closeTab($0) }
         if c.shownTabID != tabID { c.show(tabID, focus: false) }
         AgentCenter.shared.onEvent?("handed-back \(w.id) \(w.activeTabID ?? -1)")
@@ -895,8 +926,9 @@ final class AgentMainView {
             self.release(id, in: c)
         }
         v.bar.onTakeOver = { [weak self, weak c] in
-            guard let self, let c, let r = self.shownRun(in: c) else { return }
-            AgentPaneController.show(c, task: r).model.takeOver()
+            guard let self, let c, let r = self.shownRun(in: c), let id = c.shownTabID,
+                  let page = c.engineTab(for: id) else { return }
+            self.takeOver(r, page: page, in: c)
         }
         v.bar.onStop = { [weak self, weak c] in
             guard let self, let c, let r = self.shownRun(in: c) else { return }

@@ -1569,10 +1569,14 @@ final class WindowController: NSObject, NSWindowDelegate {
     func adoptMovedPage(_ page: EngineTab, inSpace spaceID: String, title rowTitle: String? = nil) -> Bool {
         guard let space = store.space(spaceID), let profile = profiles.engineProfile(for: space.profileID),
               page.profile === profile, !page.isClosed else { return false }
-        do { try engineWindow.moveTab(page, profile: profile, to: engineWindow.hostView) } catch { return false }
+        // Reserve the row before moving the live page. A failed store write must
+        // leave its current owner and the page (including any draft) intact.
         let title = page.title.isEmpty ? (rowTitle ?? page.title) : page.title
-        guard let t = try? store.openTab(url: page.url?.absoluteString ?? "about:blank", inSpace: spaceID, title: title) else {
-            page.close()
+        guard let t = try? store.openTab(url: page.url?.absoluteString ?? "about:blank", inSpace: spaceID,
+                                         activate: false, title: title) else { return false }
+        do { try engineWindow.moveTab(page, profile: profile, to: engineWindow.hostView) }
+        catch {
+            try? store.forgetTab(t.id)
             return false
         }
         adopt(page, as: t.id)

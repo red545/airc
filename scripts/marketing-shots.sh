@@ -184,17 +184,18 @@ settings-links|Settings: Links|Air Traffic Control routes links leaving a site b
 settings-links-apps|Settings: Links from other apps|Little Airc or the main window for links from other apps, per app, and for localhost links
 settings-privacy|Settings: Privacy|Anonymous usage data and crash reports, off with one switch
 settings-privacy-events|See what Airc sends|The sheet listing every event Airc recorded, word for word
-agents-watch|Follow along|The sidebar'"'"'s Agents folder (one row for Claude'"'"'s work, working) and Watch over the page: Claude typing in Mailbox'"'"'s search field, outlined, with its caption (synthetic sites)
-agents-watch-passkey|An agent asks for your passkey|Watch over the agent'"'"'s page with Airc'"'"'s question first: "Claude wants to use your passkey for …", the site'"'"'s address, Allow and Not now (synthetic site)
+agents-watch|Follow along|Watch shows Claude typing in the local Mailbox search field, with Take over above the live page
+agents-watch-passkey|An agent asks for your passkey|Watch offers Take over while a simulated passkey request waits for an answer
 settings-agents|Settings: Agents|Let AI apps use Airc (on), Show agent pages in front, the apps you answered, the profiles agents may use, and one-click setup for Claude Desktop and Claude Code
 settings-agents-activity|Settings: Agents, Activity|What each app did in the last 7 days: sites and kinds of actions (Clicked, Typed in a field), never page content or typed text; Clear History
 settings-agents-devices|Settings: Agents, Other devices|Claude Code on your other computers over Tailscale: on, listening only on the tailnet, a one-time pairing code with the command to paste, and two paired devices with Revoke (made-up names and addresses)
 command-bar-connect-claude|Connect Claude|⌘T “connect claude”: Connect Claude and other AI apps…, which opens Settings › Agents with setup first
 agent-panel|Ask Airc|The Airc Agent panel (⌥⌘A) on a checkout: the task, its steps and “Pay on cornershop…?” saying what Airc will press and the basket'"'"'s total, with Deny and Allow Once, before anything is paid (synthetic shop, scripted model)
-agent-pane|Ask Airc, in the window|The Airc Agent at work in the main view: its page is the selected tab, full size, with a soft glow and the bar “Airc Agent is using this tab · Take over · Stop”; the pane beside it with one-line steps and the composer (synthetic shop, scripted model)
+agent-pane|Ask Airc, in the window|Airc Agent works on a local Corner Shop order with Take over in the pane and on the page
 agent-pane-dark|Ask Airc, dark|The same agent pane in dark mode
-agent-handoff|Agent tab handoff|Release to me on a Corner Shop checkout while Airc Agent waits for approval
-agent-pane-approval|Waiting for your OK|The agent pane pinning “Pay on cornershop…?” above the composer with a picture of the button Airc will press, outlined, then Deny and Allow once, before anything is paid
+agent-handoff|Agent tab handoff|Take over in the pane while Airc Agent waits for approval on a local Corner Shop checkout
+agent-takeover|Take over|The same local checkout in a normal tab with Hand back in the agent pane
+agent-pane-approval|Waiting for your OK|The pane shows the suggested Pay now click on the local checkout and lets you take over, deny or allow it
 agent-pane-approval-dark|Waiting for your OK, dark|The same approval in dark mode
 agent-pane-receipt|A receipt, not a paragraph|Allowed to pay, the agent'"'"'s answer leads with a receipt: Paid on cornershop…, the order number, total and delivery date its answer names, and Open page / Copy (synthetic shop, scripted model)
 agent-pane-receipt-dark|A receipt, dark|The same receipt in a dark Space
@@ -262,6 +263,7 @@ if [ "$ON_MAC" = 1 ]; then
     part_secure=$secure
     [[ $part == aidemo ]] && part_secure="$secure,http://steepwell.aircbrowser.com"
     [[ $part == agenthandoff ]] && part_secure="$secure,http://cornershop.aircbrowser.com"
+    [[ $part == agents ]] && part_secure="$secure,http://cornershop.aircbrowser.com,http://mailbox.aircbrowser.com"
     [[ $part == mediaone ]] && part_secure="$secure,http://fieldnotes.aircbrowser.com"
     # English (UK) numbers and times whatever the Mac's own locale. Live search suggestions for the Command Bar shots
     # (one cookie-less request per query), canned elsewhere.

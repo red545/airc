@@ -77,6 +77,9 @@ extension SnapshotRunner {
             }
             wait(1)
             mkWindowShot("agent-handoff", dark: false)
+            run { AgentPaneController.pane(of: self.c)?.model.takeOver() }
+            wait(0.7)
+            mkWindowShot("agent-takeover", dark: false)
             run { [self] in
                 AgentRunCenter.shared.newConversation()
                 AgentUI.close(c)

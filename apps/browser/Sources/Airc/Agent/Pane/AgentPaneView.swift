@@ -56,6 +56,19 @@ struct AgentPaneView: View {
             Text(model.title).aircFont(AircFont.body).fontWeight(.semibold).foregroundStyle(theme.surfaceText.color)
                 .lineLimit(1).truncationMode(.tail).testAnchor("agentpane.title")
             Spacer(minLength: 8)
+            // A finished task no longer has a live preview, but still owns
+            // its page. Keep one action visible even with the transcript scrolled.
+            if model.takenOver == nil, model.need?.kind != .page,
+               let entry = AgentMainView.shared.entry(for: run),
+               !run.state.isActive || model.controller.map({ AgentMainView.shared.runShown(run, in: $0) }) == true {
+                Button("Take over") {
+                    guard let page = entry.page, let c = model.controller else { return }
+                    AgentMainView.shared.takeOver(run, page: page, in: c)
+                }
+                .buttonStyle(.airc(.secondary, size: .small))
+                .help("Use this tab yourself")
+                .testAnchor("agentpane.takePage")
+            }
             iconButton("clock.arrow.circlepath", "All tasks", anchor: "agentpane.history") { model.openAllTasks() }
             iconButton("square.and.pencil", "New task (⇧⌥⌘A)", anchor: "agentpane.new") { model.newTask() }
                 .disabled(run.steps.isEmpty && !run.state.isActive)
@@ -348,8 +361,8 @@ struct AgentPaneView: View {
                 .aircFont(AircFont.callout).foregroundStyle(theme.surfaceTextSecondary.color).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 6) {
                 Spacer()
-                if mainRevision >= 0, !(model.controller.map { AgentMainView.shared.runShown(run, in: $0) } ?? true) {
-                    Button("Show page") { model.showNeedPage() }.buttonStyle(.airc(.secondary, size: .small)).testAnchor("agentpane.need.show")
+                if AgentMainView.shared.entry(for: run) != nil {
+                    Button("Take over") { model.takeOver() }.buttonStyle(.airc(.secondary, size: .small)).testAnchor("agentpane.need.takeover")
                 }
                 Button("Continue") { model.continueAfterNeed() }.buttonStyle(.airc(.primary, size: .small)).testAnchor("agentpane.need.continue")
             }

@@ -1,5 +1,6 @@
 // Copyright 2026 The Airc Authors; SPDX-License-Identifier: Apache-2.0
 import AppKit
+import AircKit
 
 /// The window an agent's pages live in. It can never become key or main, takes no clicks from the person's mouse,
 /// isn't in the Window menu, ⌘` or Mission Control, and sits off every screen: ordered in (so pages are live and the
@@ -50,6 +51,34 @@ final class AgentWindow: NSObject, EngineWindowDelegate, EngineTabDelegate {
     /// The launch Space, shared by every tab this window opens, including while the person looks elsewhere.
     let spaceID: String?
     let ownerKey: String
+    var access = AgentSession.Access()
+
+    /// A pending wait, read or screenshot must answer exactly once, without
+    /// returning any content obtained after the person took control.
+    private var calls: [Int: [UUID: (AgentResult) -> Void]] = [:]
+
+    func missingTab(_ tab: Int) -> String {
+        access.windows[id]?.refusal(tab: tab, page: false, closed: false) ?? "The tab closed."
+    }
+
+    func trackCall(on id: Int, _ done: @escaping (AgentResult) -> Void) -> (AgentResult) -> Void {
+        let key = UUID()
+        calls[id, default: [:]][key] = done
+        return { [self] result in
+            let reply = calls[id]?.removeValue(forKey: key)
+            if calls[id]?.isEmpty == true { calls[id] = nil }
+            reply?(result)
+        }
+    }
+
+    func cancelCalls(on id: Int) {
+        guard let pending = calls.removeValue(forKey: id) else { return }
+        // Finish on the next turn, after the host has finished detaching the page.
+        DispatchQueue.main.async {
+            for reply in pending.values { reply(.error(AgentTabAccess.refusal)) }
+        }
+    }
+
     let client: String
     /// The viewport the agent sees (screenshots, coordinates): a hosted page's real size in the person's window while
     /// it's shown there, else this window's.

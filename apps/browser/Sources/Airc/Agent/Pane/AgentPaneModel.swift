@@ -597,9 +597,6 @@ final class AgentPaneModel: ObservableObject {
         ask(msg)
     }
 
-    /// The card's Show page: the task's page in the main view.
-    func showNeedPage() { _ = AgentMainView.shared.bringBack(run) }
-
     private var lastUserText: String? { run.steps.last(where: { $0.kind == .user && !$0.midRun })?.text }
 
     var items: [AgentPaneItem] {
@@ -986,26 +983,12 @@ final class AgentPaneModel: ObservableObject {
         controller?.sidebar.agents.openWatch(id)
     }
 
-    /// Take over: the agent's page becomes this window's tab; the task waits for Hand back.
+    /// Resolve the pane's current page once. Watch and the page bar carry
+    /// their own explicit target and never substitute the task's active tab.
     func takeOver() {
-        // The page is the person's: its keys too (the field's focus keep ends).
-        pane?.endFocusKeep()
-        if let c = controller, let h = AgentMainView.shared.takeOver(run, in: c) {
-            // The page is already the person's tab in the main view: it's theirs at once, where it is.
-            takenOver = TakenOver(title: h.title.isEmpty ? (h.url?.host ?? "the page") : h.title, url: h.url, tabID: h.tabID,
-                                  agentTabID: h.agentTabID)
-            if run.state.isActive { run.stop("You took over the page.") }
-            return
-        }
-        guard let id = liveRowID, let c = controller, let row = AgentActivity.shared.model.row(id) else { return }
-        let url = row.url
-        let title = row.title.isEmpty ? (url?.host ?? "the page") : row.title
-        let before = c.shownTabID
-        c.sidebar.agents.takeOver(id)
-        // The page is this window's shown tab now (AgentCenter.takeOver shows it); nil if it couldn't move.
-        let tab = c.shownTabID != before ? c.shownTabID : nil
-        takenOver = TakenOver(title: title, url: url, tabID: tab, agentTabID: row.tab)
-        if run.state.isActive { run.stop("You took over the page.") }
+        guard let c = controller, let w = run.runWindowID.flatMap({ AgentCenter.shared.windows[$0] }),
+              let id = w.activeTabID else { return }
+        c.sidebar.agents.takeOver(AgentActivityModel.rowID(window: w.id, tab: id))
     }
 
     /// Hand back: the same page (its history, scroll and typed text) goes back into the agent's window, and the agent

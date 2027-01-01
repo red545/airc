@@ -206,6 +206,7 @@ final class WebKitAgentDriver: AgentPageDriver {
         visible.remove(ObjectIdentifier(tab))
         forget(tab)
         guard let v = web(tab) else { return }
+        WebKitAgentFiles.armed[ObjectIdentifier(v)] = nil
         v.evaluateJavaScript(AgentPageScripts.removeGuards, in: nil, in: .page) { _ in }
         let sel = NSSelectorFromString("_setWindowOcclusionDetectionEnabled:")
         if v.responds(to: sel) {

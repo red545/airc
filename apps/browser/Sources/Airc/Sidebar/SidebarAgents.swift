@@ -264,14 +264,14 @@ final class SidebarAgentsView: NSView {
 
     /// Take over: the page becomes this window's tab. Shows why not in a toast when it can't.
     func takeOver(_ rowID: String) {
-        guard let c = controller, let row = AgentActivity.shared.model.row(rowID), row.isLive else { return }
-        if let run = AgentTaskCenter.shared.run(agentWindow: row.window), let e = AgentMainView.shared.entry(for: run),
-           let owner = e.controller, e.window?.activeTabID == row.tab {
-            closeWatch()
-            return AgentPaneController.show(owner, task: run).model.takeOver()
+        guard let c = controller, let row = AgentActivity.shared.model.row(rowID), row.isLive,
+              let w = AgentCenter.shared.windows[row.window], let page = w.tab(row.tab) else { return }
+        closeWatch()
+        if w.isHosted(page), let run = AgentTaskCenter.shared.run(agentWindow: w.id) {
+            AgentMainView.shared.takeOver(run, page: page, in: c)
+        } else if let why = AgentCenter.shared.takeOver(window: row.window, tab: row.tab, into: c) {
+            c.showToast(why)
         }
-        if watch?.rowID == rowID { closeWatch() }
-        if let why = AgentCenter.shared.takeOver(window: row.window, tab: row.tab, into: c) { c.showToast(why) }
     }
 
     func stop(_ rowID: String) {
