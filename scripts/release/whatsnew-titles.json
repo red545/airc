@@ -1372,5 +1372,11 @@
     "detail": "If an update stops downloading in the background, Airc quietly tries again on its own.",
     "action": "none",
     "image": null
+  },
+  "Updates can finish faster on unreliable connections": {
+    "title": "Faster update retries",
+    "detail": "If a small update stalls in the background, Airc tries it again before downloading the full app.",
+    "action": "none",
+    "image": null
   }
 }

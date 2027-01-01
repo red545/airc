@@ -2,6 +2,17 @@
   "schema": 1,
   "releases": [
     {
+      "version": "0.1.108",
+      "highlights": [
+        {
+          "title": "Faster update retries",
+          "lead": "Updates can finish faster on unreliable connections",
+          "detail": "If a small update stalls in the background, Airc tries it again before downloading the full app.",
+          "icon": "arrow.clockwise"
+        }
+      ]
+    },
+    {
       "version": "0.1.107",
       "highlights": [
         {
