@@ -163,6 +163,8 @@ extension SnapshotRunner {
         _ = await evaluate(tab, #"(()=>{const ad=document.createElement('div');ad.id='batch-fixture';ad.className=Array.from({length:300},(_,n)=>'界'.repeat(230)+n).join(' ')+' batch-ad';ad.textContent='Dynamic advertisement';document.body.append(ad)})()"#)
         let batchHidden = await wait { await self.evaluate(tab, "getComputedStyle(document.getElementById('batch-fixture')).display === 'none'") as? Bool == true }
         check(batchHidden, "large dynamic DOM token batch preserves cosmetic matching")
+        let bounded = await evaluate(tab, Self.cosmeticWalkProbe) as? Bool
+        check(bounded == true, "one cosmetic walk covers overlapping additions and attribute changes visit only their target")
         let blockedHits = await hits()
         check(blockedHits["/ads.js", default: 0] == 0 && blockedHits["/tracker", default: 0] == 0 && blockedHits["/allowed.js", default: 0] > 0 && blockedHits["/hop", default: 0] > 0 && blockedHits["/ads-redirect.js", default: 0] == 0,
               "server confirms no blocked request reached loopback")
@@ -389,6 +391,45 @@ extension SnapshotRunner {
         let rows = (0..<200).map { "<article class='p20c-neutral-\($0)'>An ordinary page item.</article>" }.joined()
         let scripts = (0..<6).map { "<script src='/p20c-neutral-script.js?v=\($0)'></script>" }.joined()
         return "<!doctype html><meta charset='utf-8'><title>Neutral blocking overhead fixture</title><link rel='stylesheet' href='/p20c-neutral-style.css'><h1>Ordinary page content</h1>" + rows + scripts + "<img alt='' src='/pixel'><script>addEventListener('load',()=>document.documentElement.dataset.fixtureDone=window.contentRuns===6?'yes':'error')</script>"
+    }
+    // Use the real page script and DOM, with a manual timer queue so a hidden
+    // renderer's timer throttling cannot affect the work bound.
+    static var cosmeticWalkProbe: String {
+        """
+        (() => {
+          const document = window.document.implementation.createHTMLDocument('');
+          const jobs = [], tokens = new Set();
+          const setTimeout = fn => jobs.push(fn);
+          let token, observe, mutations;
+          function MutationObserver(fn) {
+            observe = fn;
+            return mutations = new window.MutationObserver(() => {});
+          }
+          \(BlockingCosmetics.source)
+          const receive = install((kind, json) => {
+            const data = JSON.parse(json);
+            if (kind === 'ready') token = data.token;
+            if (kind === 'tokens') for (const name of [...data.classes, ...data.ids]) tokens.add(name);
+          });
+          function drain() {
+            observe(mutations.takeRecords());
+            let turns = 0;
+            while (jobs.length && turns < 10) { jobs.shift()(); turns++; }
+            return turns;
+          }
+          receive('apply', JSON.stringify({token, enabled:true, selectors:[]}));
+          const root = document.body;
+          for (let n = 0; n < 800; n++) root.appendChild(document.createElement('span'));
+          root.lastChild.id = 'last';
+          if (drain() > 3 || !tokens.has('last')) return false;
+          for (let n = 0; n < 20; n++) root.className = 'change-' + n;
+          const branch = document.createElement('div');
+          branch.innerHTML = '<div><span class="nested"></span></div>';
+          root.appendChild(branch);
+          branch.id = 'branch';
+          return drain() === 1 && ['change-19','branch','nested'].every(name => tokens.has(name));
+        })()
+        """
     }
     static func html(port: UInt16) -> String {
         """
