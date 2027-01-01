@@ -1,15 +1,19 @@
-# Airc 0.1.108 public beta
+# Airc 0.1.109 public beta
 
 Airc is an Arc-style browser with a native macOS interface on Chromium 160.0.8195.45.
-This update helps automatic updates finish sooner on unreliable connections. It includes everything from 0.1.107. The
-release manifest records the exact build, source and checksums.
+This update reduces the work Airc does in background tabs. It includes everything from 0.1.108. The release manifest
+records the exact build, source and checksums.
 
 - **Mac:** Apple silicon only, macOS 14 or later. Tested on macOS 26.
 - **Installing:** open the signed, notarized DMG and drag Airc to Applications.
 - **Updates:** Stable checks automatically. Choose Nightly in Settings → General to try newer builds.
   Switching back never downgrades your data.
 
-## New since 0.1.107
+## New since 0.1.108
+
+- **Background tabs use less energy.** When hiding ads, Airc skips parts of the page it has already checked.
+
+## Included from 0.1.108
 
 - **Updates can finish faster on unreliable connections.** If a small automatic update stalls, Airc retries it before
   downloading the full app.
@@ -1435,3 +1439,5 @@ Source: `520ad6baa72433d6ac7f3dcd612d65c758b10578`. Build: `202612301911`. Chann
 Source: `531aafa39f23d67083169f603cc1e721aeee6ea1`. Build: `202612310112`. Channel: stable. Engine: release (non-official, AIRC_ENGINE_OUT=release).
 
 Source: `129eefa4df39adf0f0fdee872bcdf9b8c9eda85d`. Build: `202612312315`. Channel: stable. Engine: release (non-official, AIRC_ENGINE_OUT=release).
+
+Source: `58b536d01025c0d795b9b42ee34758e3310bf742`. Build: `202701011524`. Channel: stable. Engine: release (non-official, AIRC_ENGINE_OUT=release).

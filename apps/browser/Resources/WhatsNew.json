@@ -2,6 +2,17 @@
   "schema": 1,
   "releases": [
     {
+      "version": "0.1.109",
+      "highlights": [
+        {
+          "title": "Quieter background tabs",
+          "lead": "Background tabs use less energy",
+          "detail": "Airc saves energy in background tabs by skipping parts of the page it has already checked for ads.",
+          "icon": "leaf"
+        }
+      ]
+    },
+    {
       "version": "0.1.108",
       "highlights": [
         {

@@ -1378,5 +1378,11 @@
     "detail": "If a small update stalls in the background, Airc tries it again before downloading the full app.",
     "action": "none",
     "image": null
+  },
+  "Background tabs use less energy": {
+    "title": "Quieter background tabs",
+    "detail": "Airc saves energy in background tabs by skipping parts of the page it has already checked for ads.",
+    "action": "none",
+    "image": null
   }
 }
