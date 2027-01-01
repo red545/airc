@@ -340,9 +340,9 @@ extension SnapshotRunner {
                     clickPage(t, "#player") { ok, out in finish(ok, ok ? "clicked the video" : "click \(out.prefix(80))") }
                 case "inactive":
                     clickPage(t, "#player") { ok, _ in
-                        NSApp.deactivate()
-                        NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first?.activate(options: [])
-                        self.waitUntil({ !NSApp.isActive }, timeout: 4) { finish(ok && !NSApp.isActive, "app inactive \(!NSApp.isActive)") }
+                        AgentPaneFocusPeer.backgroundPeer.handOff(self, "cbfocus", timeout: 4) { ready in
+                            finish(ok && ready, "app inactive \(!NSApp.isActive)")
+                        }
                     }
                 case "tabswitch":
                     finish(true, "on the other tab")

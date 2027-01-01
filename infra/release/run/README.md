@@ -59,6 +59,28 @@ derived value in `kit.json` (previous build and revision, engine mode, notes bas
 Rendering after the freeze is refused (`frozen.json`): the folder's scripts are the record of what ran. Fixes for the
 next release go into `templates/` on main.
 
+## Display observer
+
+The test build compiles a read-only window metadata probe. For a guarded run, start
+`python3 infra/release/run/display_guard.py` from the test work folder on the build Mac before the
+first UI launch. Keep it running alongside the strict UI coordinator. Wait for the first entry in
+`build/display-observer/samples.jsonl`. Session preflight checks the observer's heartbeat, stop file
+and an independent display reading on each admission. A stop blocks later launches in this folder.
+The observer sends no input or application events. Keep the existing per-check watchdogs and crash checks.
+
+A covered reading normally stops the observer with exit 75. One test PID can qualify as a closing window
+when the same launch has a unique accepted quit receipt, a finished scenario and a final log, all within
+the preceding 750 ms. The observer checks the files again after an independent clear reading with no
+remaining target within 850 ms. Any ambiguity, active PiP check or notification window still stops the run.
+The original `covered` result stays in the record alongside the file hashes, timestamps and clear reading.
+A coordinator that already tracks PiP cases can call `display_guard.inspect_sample` with its `pip` list,
+the absolute smoke output directory and a callback for the independent reading.
+
+After the last check exits, run `touch build/display-observer/end` and wait for the observer to finish.
+Archive the entire observer directory (including `raw.jsonl`, `samples.jsonl`, any `rereads.jsonl` and
+`stop`) with the corresponding smoke receipts. Investigate a stop before moving that directory aside
+and starting a new observer. The observer refuses to overwrite an existing run.
+
 ## Build priority (release hold)
 
 `freeze.sh` runs `priority-build.py hold <agent>` right after it writes `status/release-staging`. From then on the

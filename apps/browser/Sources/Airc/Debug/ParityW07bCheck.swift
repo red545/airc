@@ -10,13 +10,13 @@ import AircKit
 ///   - every empty margin drags the window by the drag's delta: the sidebar's empty list area, its top band, the gaps
 ///     above, right of and below the page card, and the top of the page (page-top dragging, on by default);
 ///   - a drag that starts on a tab reorders the tabs and leaves the window where it is;
-///   - another app's window clicked (a Finder window of an empty folder in the run's directory), the sidebar dims to
+///   - another app's window clicked (a normal-level window of the test peer), the sidebar dims to
 ///     `SidebarView.inactiveOpacity` on a 0.2 s fade, in a light Space, a dark Space, the four saturated Spaces (ember,
 ///     ocean, forest, grape: their dim is clamped so text keeps its contrast floor), with Reduce Transparency and with
 ///     Increase Contrast (no dim); our window clicked again, it comes back to 1. The dim is measured on pixels (the layer
 ///     tree's render, `CALayer.render`): the fade of a tab title's ink against the window ground, and the contrast it
 ///     leaves (≥ 4.5:1) from the measured ground and fade;
-///   - W07c (Arc's DraggableWhenInactive): with Finder in front and our window in the background, a REAL first drag from
+///   - W07c (Arc's DraggableWhenInactive): with the test peer in front and our window in the background, a REAL first drag from
 ///     each margin (the six above) moves the window by the drag, with no second drag;
 ///   - posted (the driver's clicks always carry click count 1, so it can't double-click): a double-click on a margin
 ///     does the system's "Double-click a window's title bar" action (Zoom/Fill, Minimize, nothing); on the sidebar's empty
@@ -29,8 +29,8 @@ extension SnapshotRunner {
         var tabs: [String] = []
         var real = false
         var home = NSRect.zero
-        var finderPID: pid_t = 0
-        var finderWindow: CGWindowID = 0
+        let peer = AgentPaneFocusPeer()
+        var peerWindow: CGWindowID = 0
         let driver = UIDriverClient.path
 
         func screenTop() -> CGFloat { NSScreen.screens.first?.frame.maxY ?? 0 }
@@ -109,7 +109,7 @@ extension SnapshotRunner {
             return (best, top, ground, spread / Double(max(xs.count, 1)))
         }
 
-        // Setup: three tabs on a loopback page, the window on one side of the screen, a Finder window on the other.
+        // Setup: three tabs on a loopback page, the window on one side of the screen, the peer window on the other.
         step { [self] done in
             let page = "<!doctype html><title>w07b</title><body style='margin:0;font:16px -apple-system;background:#fff'><p style='margin:80px'>W07b</p>"
             server = LocalPageServer(pages: ["/a": page, "/b": page, "/c": page])
@@ -132,42 +132,27 @@ extension SnapshotRunner {
         waitForPage()
         step { [self] done in
             guard real else { return done() }
-            // A Finder window of an empty folder of our own, not activated: the "other app" a click moves focus to.
-            let folder = dir.appendingPathComponent("w07b-other-window", isDirectory: true)
-            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let config = NSWorkspace.OpenConfiguration()
-            config.activates = false
-            let finder = URL(fileURLWithPath: "/System/Library/CoreServices/Finder.app")
-            NSWorkspace.shared.open([folder], withApplicationAt: finder, configuration: config) { _, _ in }
-            // The dedicated session's preflight hides other apps: show Finder's windows again, without activating it.
-            NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").forEach { $0.unhide() }
-            let deadline = Date().addingTimeInterval(6)
-            func look() {
-                let list = (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]) ?? []
-                let found = list.first { ($0[kCGWindowOwnerName as String] as? String) == "Finder" && ($0[kCGWindowLayer as String] as? Int) == 0
-                    && (($0[kCGWindowBounds as String] as? [String: CGFloat])?["Width"] ?? 0) > 200 }
-                if let found, let b = found[kCGWindowBounds as String] as? [String: CGFloat] {
-                    finderPID = (found[kCGWindowOwnerPID as String] as? Int).map { pid_t($0) } ?? 0
-                    finderWindow = (found[kCGWindowNumber as String] as? Int).map { CGWindowID($0) } ?? 0
-                    // Our window on the half of the screen the Finder window's middle isn't on.
-                    let screen = c.window.screen ?? NSScreen.screens[0]
-                    let v = screen.visibleFrame
-                    let finderMidX = (b["X"] ?? 0) + (b["Width"] ?? 0) / 2
-                    // Room on every side for a drag's 60 pt (macOS stops a dragged window at the screen's edge).
-                    let width = min(900, v.width * 0.55), height = min(680, v.height - 200)
-                    let x = finderMidX > v.midX ? v.minX + 120 : v.maxX - width - 120
-                    home = NSRect(x: x, y: v.minY + (v.height - height) / 2, width: width, height: height)
-                    c.window.setFrame(home, display: true)
-                    note("parityw07b: Finder window \(finderWindow) (pid \(finderPID)) at \(b), ours at \(NSStringFromRect(home)) on a \(NSStringFromRect(v)) screen")
-                    return done()
-                }
-                if Date() < deadline { DispatchQueue.main.asyncAfter(deadline: .now() + 0.2, execute: look) } else {
-                    note("FAIL-ENV parityw07b: no Finder window to click")
-                    home = c.window.frame
-                    done()
-                }
+            // The real first click needs a separate window. Keep it beside the drag area.
+            let v = (c.window.screen ?? NSScreen.screens[0]).visibleFrame
+            let width = min(900, v.width * 0.55), height = min(680, v.height - 200)
+            home = NSRect(x: v.minX + 120, y: v.midY - height / 2, width: width, height: height)
+            c.window.setFrame(home, display: true)
+            let target = NSRect(x: v.maxX - 240, y: v.midY - 80, width: 220, height: 160)
+            guard peer.start(covering: target) else {
+                check(false, "parityw07b: test peer unavailable")
+                return done()
             }
-            look()
+            let center = NSPoint(x: target.midX, y: target.midY)
+            waitUntil({
+                let top = PressGate.onTop(center)
+                guard top > 0, let pid = peer.processIdentifier, PressGate.ownerPID(top) == pid else { return false }
+                peerWindow = CGWindowID(top)
+                return true
+            }, timeout: 6) {
+                if peerWindow == 0 { self.check(false, "parityw07b: no test window to click") }
+                self.note("parityw07b: test window \(peerWindow) at \(target), ours at \(home)")
+                done()
+            }
         }
         wait(0.6)
 
@@ -177,7 +162,7 @@ extension SnapshotRunner {
                 let sb = c.sidebar.convert(c.sidebar.bounds, to: nil)
                 // Above the footer, tray and update banner: under the last row on a three-tab Space.
                 let bottom = AircMetrics.Footer.height + c.sidebar.tray.height + c.sidebar.update.height
-                // The first point no other window (a leftover Finder window of an earlier run) covers.
+                // The first point no other window covers.
                 let points = stride(from: CGFloat(60), through: 240, by: 20).flatMap { dy in
                     [sb.midX, sb.minX + 40, sb.maxX - 40].map { NSPoint(x: $0, y: sb.minY + bottom + dy) }
                 }
@@ -276,18 +261,21 @@ extension SnapshotRunner {
         // 3. Inactive dimming: a light Space, a dark Space, the saturated Spaces, Reduce Transparency, Increase Contrast.
         var original: AircKit.SpaceTheme?
         run { [self] in original = c.store.space(c.currentSpaceID)?.theme }
-        /// A point of the Finder window that none of ours covers (global display point, top-left origin); nil, noted, if none.
+        /// Only send a real click when the window server still reports the peer at this point.
         func otherAppPoint(_ label: String) -> CGPoint? {
-            let list = (CGWindowListCopyWindowInfo([.optionIncludingWindow], finderWindow) as? [[String: Any]]) ?? []
-            guard let b = list.first?[kCGWindowBounds as String] as? [String: CGFloat] else {
-                note("FAIL-ENV parityw07b \(label): the Finder window is gone"); return nil
+            guard let window = (CGWindowListCopyWindowInfo(.optionIncludingWindow, peerWindow) as? [[String: Any]])?.first,
+                  let bounds = window[kCGWindowBounds as String] as? [String: CGFloat],
+                  let x = bounds["X"], let y = bounds["Y"], let width = bounds["Width"], let height = bounds["Height"] else {
+                check(false, "parityw07b \(label): the test window is gone")
+                return nil
             }
-            let r = CGRect(x: b["X"] ?? 0, y: b["Y"] ?? 0, width: b["Width"] ?? 0, height: b["Height"] ?? 0)
-            let ours = c.window.frame
-            let candidates = stride(from: r.minX + 30, to: r.maxX - 30, by: 40).map { CGPoint(x: $0, y: r.minY + r.height * 0.6) }
-            // Away from our window (and its shadow); the click proves itself: Finder must come to the front.
-            guard let p = candidates.first(where: { q in !ours.insetBy(dx: -30, dy: -30).contains(NSPoint(x: q.x, y: screenTop() - q.y)) })
-            else { note("FAIL-ENV parityw07b \(label): no point of the Finder window away from ours"); return nil }
+            let p = CGPoint(x: x + width / 2, y: y + height / 2)
+            let hit = PressGate.onTop(NSPoint(x: p.x, y: screenTop() - p.y))
+            guard hit == Int(peerWindow), let pid = peer.processIdentifier, PressGate.ownerPID(hit) == pid else {
+                check(false, "parityw07b \(label): refusing to click outside the test peer")
+                return nil
+            }
+            note("focus peer parityw07b \(label) before: \(peer.activationState)")
             return p
         }
         /// The pixel measurement of the fade: a plain tab row's title (`palette.textPrimary`: the `text` ink) in the active
@@ -337,7 +325,11 @@ extension SnapshotRunner {
         var activeShot: Shot?
         for look in looks {
             run { [self] in
-                try? c.store.updateSpace(c.currentSpaceID) { $0.theme = DesignTheme.preset(look.preset)!.model }
+                try? c.store.updateSpace(c.currentSpaceID) {
+                    $0.theme = DesignTheme.preset(look.preset)!.model
+                    // Sky follows the system by default. This case needs a light Space even in Dark Mode.
+                    if look.name == "light" { $0.theme.appearance = .light }
+                }
                 MainActor.assumeIsolated {
                     AircTranslucency.reduceTransparencyOverride = look.reduce ? true : nil
                     AircTranslucency.increaseContrastOverride = look.increase ? true : nil
@@ -358,10 +350,8 @@ extension SnapshotRunner {
                     captureNow("w07b-active-\(look.name)", done)
                 }
                 step { [self] done in
-                    guard real, finderWindow != 0 else { return done() }
+                    guard real, peerWindow != 0 else { return done() }
                     guard let p = otherAppPoint(look.name) else { return done() }
-                    let topThere = NSWindow.windowNumber(at: NSPoint(x: p.x, y: screenTop() - p.y), belowWindowWithWindowNumber: 0)
-                    note("parityw07b \(look.name): clicking the Finder window at \(p) (top window there \(topThere), Finder's \(finderWindow))")
                     let target = SidebarView.inactiveOpacity(for: c.currentPalette.resolved, increaseContrast: look.increase)
                     drive(["--click", n(p.x), n(p.y)]) { ok, out in
                         guard ok else { self.note("FAIL-ENV parityw07b \(look.name): the driver refused the click (\(out))"); return done() }
@@ -370,11 +360,12 @@ extension SnapshotRunner {
                             let mid = self.c.sidebar.pager.layer?.presentation()?.opacity
                             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
                                 let front = NSWorkspace.shared.frontmostApplication
+                                self.note("focus peer parityw07b \(look.name) after: \(peer.activationState)")
                                 let alpha = self.c.sidebar.pager.alphaValue
                                 let views: [NSView] = [self.c.sidebar.header, self.c.sidebar.pager, self.c.sidebar.footer]
                                 // Increase Contrast: no dim. Otherwise a dim between 0.85 and 1 (the clamp).
                                 let range = look.increase ? target == 1 : (target >= 0.85 && target < 1)
-                                self.check(!self.c.window.isMainWindow && front?.processIdentifier == finderPID
+                                self.check(!self.c.window.isMainWindow && peer.isFront && !NSApp.isActive
                                            && abs(alpha - target) < 0.005 && range && views.allSatisfy { abs($0.alphaValue - target) < 0.005 },
                                            "parityw07b \(look.name): a real click on another app's window (front: \(front?.localizedName ?? "?")) dims the "
                                            + "sidebar: header, rows and footer at \(String(format: "%.3f", alpha)) (expected \(String(format: "%.3f", target))); "
@@ -390,7 +381,7 @@ extension SnapshotRunner {
                     }
                 }
                 step { [self] done in
-                    guard real, finderWindow != 0 else { return done() }
+                    guard real, peerWindow != 0 else { return done() }
                     // Back: a real click on an empty margin of ours that no other window covers (sidebar, right, bottom).
                     let picks = [margins[0], margins[3], margins[4]].compactMap { $0.1() }
                     guard let q = picks.first(where: { topWindow(at: $0) == c.window.windowNumber }) else {
@@ -419,27 +410,28 @@ extension SnapshotRunner {
             if let original { try? c.store.updateSpace(c.currentSpaceID) { $0.theme = original } }
         }
 
-        // 3b. W07c (Arc's DraggableWhenInactive): with another app (Finder) in front and our window in the background, a real
+        // 3b. W07c (Arc's DraggableWhenInactive): with another app (the test peer) in front and our window in the background, a real
         // FIRST drag from each margin moves the window by the drag: no click to activate first, no second drag.
         for (name, point) in margins {
             uiCase(window: { self.c.window }) {
                 run { [self] in uiAttempt?.needsKeyWindow = false; uiAttempt?.needsUncoveredWindow = false }
                 step { [self] done in
-                    guard real, finderWindow != 0 else { return done() }
+                    guard real, peerWindow != 0 else { return done() }
                     c.window.setFrame(home, display: true)
                     guard let p = otherAppPoint("W07c " + name) else { return done() }
                     drive(["--click", n(p.x), n(p.y)]) { ok, out in
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
-                            if !ok { self.note("FAIL-ENV parityw07b W07c \(name): the driver refused the click on Finder (\(out))") }
+                            if !ok { self.note("FAIL-ENV parityw07b W07c \(name): the driver refused the click on the test peer (\(out))") }
                             done()
                         }
                     }
                 }
                 step { [self] done in
-                    guard real, finderWindow != 0 else { return done() }
+                    guard real, peerWindow != 0 else { return done() }
                     let front = NSWorkspace.shared.frontmostApplication
-                    guard front?.processIdentifier == finderPID, !c.window.isMainWindow else {
-                        note("FAIL-ENV parityw07b W07c \(name): Finder isn't in front of our window (front: \(front?.localizedName ?? "?"), "
+                    note("focus peer parityw07b W07c \(name) after: \(peer.activationState)")
+                    guard peer.isFront && !NSApp.isActive, !c.window.isMainWindow else {
+                        note("FAIL-ENV parityw07b W07c \(name): the test peer isn't in front of our window (front: \(front?.localizedName ?? "?"), "
                              + "our window main \(c.window.isMainWindow))")
                         return done()
                     }
@@ -458,7 +450,7 @@ extension SnapshotRunner {
                             let dx = after.minX - before.minX, dy = before.maxY - after.maxY
                             self.check(abs(dx - d.x) <= 1 && abs(dy - d.y) <= 1 && after.size == before.size,
                                        "parityw07b W07c: the first real drag from \(name) (\(Self.describe(hit)), takes the first press: \(firstMouse)) on an "
-                                       + "inactive window (Finder in front) moves it by the drag (\(n(dx)), \(n(dy)) for \(n(d.x)), \(n(d.y)); "
+                                       + "inactive window (the test peer in front) moves it by the drag (\(n(dx)), \(n(dy)) for \(n(d.x)), \(n(d.y)); "
                                        + "\(self.c.window.isMainWindow ? "then active" : "still in the background"))")
                             self.c.window.setFrame(home, display: true)
                             done()
@@ -467,7 +459,7 @@ extension SnapshotRunner {
                 }
                 // Our window back in front for what follows.
                 step { [self] done in
-                    guard real, finderWindow != 0 else { return done() }
+                    guard real, peerWindow != 0 else { return done() }
                     if c.window.isMainWindow { return done() }
                     let picks = [margins[0], margins[3], margins[4]].compactMap { $0.1() }
                     guard let q = picks.first(where: { topWindow(at: $0) == c.window.windowNumber }) else { return done() }
@@ -544,21 +536,9 @@ extension SnapshotRunner {
             RootView.dragOverride = nil
             note("parityw07b: this Mac's title-bar double-click: \(PageTopDragStrip.doubleClickAction)")
         }
-        // Close our Finder window (it's the key Finder window: the last click on Finder was on it).
-        step { [self] done in
-            guard real, finderPID != 0 else { server?.stop(); return done() }
-            let list = (CGWindowListCopyWindowInfo([.optionIncludingWindow], finderWindow) as? [[String: Any]]) ?? []
-            guard !list.isEmpty else { server?.stop(); return done() }
-            NSRunningApplication(processIdentifier: finderPID)?.activate(options: [])
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                let front = NSWorkspace.shared.frontmostApplication?.processIdentifier == finderPID
-                guard front else { self.note("parityw07b: left the Finder window open (Finder isn't in front)"); server?.stop(); return done() }
-                drive(["--key", "cmd+w", "--pid", String(finderPID)]) { ok, out in
-                    self.note("parityw07b: closed the Finder window (\(ok ? "ok" : out))")
-                    server?.stop()
-                    done()
-                }
-            }
+        run {
+            peer.stop()
+            server?.stop()
         }
     }
 }

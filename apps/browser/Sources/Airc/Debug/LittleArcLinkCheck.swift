@@ -1110,10 +1110,9 @@ extension SnapshotRunner {
             }
             // The person goes back to the full-screen app (a click on it): Little Arc stays over it.
             step { [self] done in
-                guard let fs = NSRunningApplication(processIdentifier: fsPID), little != nil else { return done() }
-                if NSApp.isActive {
-                    if #available(macOS 14.0, *) { NSApp.yieldActivation(to: fs); fs.activate(from: .current, options: []) } else { fs.activate(options: []) }
-                }
+                guard fsPID > 0, little != nil else { return done() }
+                // This manual check observes the handback. Never activate an arbitrary foreground PID.
+                note("little arc (full screen): before handback, active \(NSApp.isActive), front \(NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0)")
                 // Frontmost by the system's account: with the link sent without activating this copy, AppKit reports it active
                 // while its non-activating panel is key, though it never came to the front (no activation notification).
                 let fsFront = { NSWorkspace.shared.frontmostApplication?.processIdentifier == fsPID }

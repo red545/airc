@@ -369,13 +369,15 @@ final class AgentWatch2Check {
     /// Airc in the background while the agent works (the owner's case: Claude Code in front), then back: Watch shows the
     /// agent's current page within 1 s.
     func background(_ done: @escaping () -> Void) {
-        guard real, let w = folder.watch, let finder = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first else {
+        guard real, let w = folder.watch else {
             note("agentwatch2 \(engine) \(arm): background case needs the dedicated session (skipped)")
             return done()
         }
-        finder.activate()
-        wait({ !NSApp.isActive }, 3) { inactive in
-            if !inactive { self.note("FAIL-ENV agentwatch2 \(self.engine) \(self.arm): Airc stayed active") }
+        AgentPaneFocusPeer.backgroundPeer.handOff(runner, "agentwatch2") { inactive in
+            guard inactive else {
+                self.check(false, "could not put the test peer in front of Airc")
+                return done()
+            }
             self.client.call("navigate", ["url": "\(self.ip)/c.html", "window": self.window]) { _, _ in
                 self.after(3) {
                     self.front { _ in
@@ -457,7 +459,11 @@ final class AgentWatch2Check {
                 }
                 let asked = self.promptRequests.count
                 self.client.call("left_click", ["coordinate": [190, 180], "window": self.window]) { _, _ in
-                    self.wait({ self.folder.watch?.promptShown != nil }, 3) { shown in
+                    // The model can publish the prompt one render before SwiftUI attaches its card.
+                    self.wait({
+                        guard let w = self.folder.watch, w.promptShown != nil else { return false }
+                        return TestAnchors.view("agentprompt-card", in: w) != nil
+                    }, 3) { shown in
                         guard let w = self.folder.watch, let p = w.promptShown else {
                             self.check(false, "a passkey request from the agent's page shows its prompt in Watch (events \(self.promptRequests.count - asked))")
                             return done()

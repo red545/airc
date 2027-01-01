@@ -313,20 +313,15 @@ extension SnapshotRunner {
                     note("p11a: probe: inactive-app real click skipped (real input unavailable)")
                     return done()
                 }
-                // Another app (Finder, shown again; the preflight hid it) in front: the pointer comes to the row (HID,
-                // delivered to this app), then the card's button. Our window always gets key again afterwards.
+                // Move to the row and its button with the windowless peer in front. Restore key afterwards.
                 func restore(_ then: @escaping () -> Void) {
                     NSApp.activate(ignoringOtherApps: true)
                     c.window.makeKeyAndOrderFront(nil)
                     waitUntil({ NSApp.isActive && self.c.window.isKeyWindow }, timeout: 3) { then() }
                 }
-                let finder = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first
-                finder?.unhide()
-                if let finder { NSApp.yieldActivation(to: finder); _ = finder.activate(from: NSRunningApplication.current, options: []) }
-                else { NSApp.deactivate() }
-                waitUntil({ !NSApp.isActive }, timeout: 3) { [self] in
-                    guard !NSApp.isActive else {
-                        note("FAIL-ENV p11a: probe: the app would not deactivate (Finder \(finder != nil))")
+                AgentPaneFocusPeer.backgroundPeer.handOff(self, "p11a") { [self] ready in
+                    guard ready else {
+                        check(false, "p11a: the test peer could not take focus before the click")
                         return restore { done() }
                     }
                     guard let v = target() else { note("p11a: probe: no row"); return restore { done() } }

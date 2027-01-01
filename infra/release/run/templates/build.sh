@@ -36,7 +36,10 @@ echo "engine variant @@ENGINE_VARIANT@@: CHROMIUM_OUT=$CHROMIUM_OUT"
 export AIRC_TELEMETRY_ENABLED=0 AIRC_MEDIA_PROMPT_CHECKS=0 AIRC_MEDIALIB_DEVICES=0
 free=$(diskutil info /System/Volumes/Data | sed -n 's/.*Container Free Space:.*(\([0-9]*\) Bytes).*/\1/p')
 [[ $free -ge 15000000000 ]]
-caffeinate -i -s python3 scripts/build-lock.py bash scripts/build-app.sh --no-test
+caffeinate -i -s python3 scripts/build-lock.py bash -ec '
+  mkdir -p build
+  xcrun swiftc infra/release/run/display-guard.swift -o build/release-display-guard
+  exec bash scripts/build-app.sh --no-test'
 dwarfdump --uuid build/Airc.app/Contents/MacOS/Airc build/Airc-Chromium.app/Contents/MacOS/Airc 'build/Airc-Chromium.app/Contents/Frameworks/Airc Framework.framework/Airc Framework'
 # release088: the test build must say which engine it linked (kitvariant: the kit's variant, @@ENGINE_BUILD@@).
 eb=$(/usr/libexec/PlistBuddy -c 'Print :AircEngineBuild' build/Airc-Chromium.app/Contents/Info.plist); echo "AircEngineBuild=$eb (kit engine_variant @@ENGINE_VARIANT@@)"; [[ $eb == @@ENGINE_BUILD@@ ]]

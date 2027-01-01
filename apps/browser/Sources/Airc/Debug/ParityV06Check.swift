@@ -16,7 +16,7 @@ import Carbon.HIToolbox
 ///     otherwise (a test app has no event-posting grant) the window server's hot-key event, made in-app and sent to
 ///     the app's event target, where the real Carbon handler takes it. The log says which. The app in front at the
 ///     press is logged (another app's in open -g runs, Airc's in a dedicated session);
-///   - the first press comes with another app in front (Airc hands the front to the Finder first);
+///   - the first press comes with the windowless test peer in front;
 ///   - the press opens an empty Little Airc window with its quick lookup field ("Search or enter URL…") ready; typing a
 ///     link there and Return opens it in that window;
 ///   - File › New Little Airc Window is ⌥⌘N, as in Arc's MainMenu.nib (key "n", ⌥⌘); with real keys, a driver ⌥⌘N posted
@@ -94,23 +94,18 @@ extension SnapshotRunner {
         /// The shortcut pressed, from whatever app is in front: the Little Arc it opened.
         func press(_ label: String, fromAnotherApp: Bool = false, _ then: @escaping (LittleArcController?) -> Void) {
             if fromAnotherApp {
-                // Another app in front, as a person in Mail or Finder presses it: Airc gives up the front (nothing of
-                // ours floats or comes forward) and hands it to the Finder.
                 step { [self] done in
-                    if NSWorkspace.shared.frontmostApplication?.processIdentifier == getpid(),
-                       let finder = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first {
-                        // The Finder takes the front (it's always running; a dedicated session has hidden its windows).
-                        NSApp.yieldActivation(to: finder)
-                        finder.activate()
-                    }
-                    waitUntil({ NSWorkspace.shared.frontmostApplication?.processIdentifier != getpid() }, timeout: 3) {
-                        let front = frontApp()
-                        self.check(front != "Airc", "v06 \(label): another app is in front for the press (\(front))")
+                    AgentPaneFocusPeer.backgroundPeer.handOff(self, "v06") { ready in
+                        self.check(ready, "v06 \(label): another app is in front for the press (\(frontApp()))")
                         done()
                     }
                 }
             }
             step { [self] done in
+                if fromAnotherApp && !AgentPaneFocusPeer.backgroundPeer.isFront {
+                    check(false, "v06: refusing to send the global shortcut without the test peer in front")
+                    return done()
+                }
                 let before = app?.littleArcs.count ?? 0
                 let presses = actions.presses
                 let front = frontApp()
@@ -161,7 +156,7 @@ extension SnapshotRunner {
             actions.makeProbe = { CarbonHotKeyRegistrar() }
             realKeys = CGPreflightPostEventAccess()
             if driverKeys, !LittleArcController.actsAsOwner {
-                note("FAIL-ENV v06: real keys need AIRC_LA_AS_OWNER=1 too: a scripted run never activates Airc, so typed keys stay with the Finder")
+                note("FAIL-ENV v06: real keys need AIRC_LA_AS_OWNER=1 too: a scripted run never activates Airc, so typed keys stay with the foreground process")
             }
             note(driverKeys ? "v06: AIRC_REAL_KEYS=1: presses, typing and the menu shortcut are real keys from the stable UI driver "
                  + "(keyboard layout \(UIDriverClient.layoutName))"

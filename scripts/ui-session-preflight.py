@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import time
 import uuid
 
 
@@ -58,6 +59,31 @@ def refusal(state, recover=False):
     return None
 
 
+def display_refusal():
+    """A release work folder can opt into a continuous display observer."""
+    observer = TOKEN.parent / 'display-observer'
+    if not observer.exists():
+        return None
+    if (observer / 'stop').exists():
+        return 'display observer stopped for review'
+    if not (observer / 'end').exists():
+        try:
+            sample = (observer / 'samples.jsonl').stat()
+            age = time.time() - sample.st_mtime
+        except OSError:
+            return 'no display observer sample'
+        if not sample.st_size or not 0 <= age < 3:
+            return 'stale display observer'
+        # Check the display again at admission, even between observer ticks.
+        probe = TOKEN.parent / 'release-display-guard'
+        status = subprocess.run([probe, '--once'], cwd=TOKEN.parent.parent,
+                                capture_output=True, timeout=3)
+        if status.returncode or json.loads(status.stdout).get('reason') != 'OK':
+            return 'display guard refused'
+        if (observer / 'stop').exists():
+            return 'display observer stopped for review'
+
+
 def check(recover=False):
     try:
         if os.stat('/dev/console').st_uid != os.getuid():
@@ -69,7 +95,7 @@ def check(recover=False):
         reason = refusal(state, recover)
         if not reason and state.get('loginWindow') is True:
             print('UI warning: loginwindow frontmost on unlocked console', file=sys.stderr, flush=True)
-        return reason
+        return reason or display_refusal()
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         return f'console unavailable ({type(error).__name__})'
 

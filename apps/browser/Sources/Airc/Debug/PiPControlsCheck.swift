@@ -126,7 +126,7 @@ final class PiPCheckContext {
     var base = ""
     var video = "", call = "", meet = "", other = ""
     var foregroundPID: pid_t?
-    /// pfgflakes: the app macOS kept in front when it declined the hand-off to Finder (a system dialog such as
+    /// pfgflakes: the app macOS kept in front when it declined the hand-off to the test peer (a system dialog such as
     /// UserNotificationCenter, 9 Dec): the Document PiP lines can't judge "the foreground app is unchanged" then.
     var handoffDeclined: String?
     var safetyTimer: Timer?
@@ -163,7 +163,7 @@ extension SnapshotRunner {
 
     private func controls(_ id: String) -> PiPControlsView? { page(id).flatMap { PiPOverlays.shared.controls(for: $0) } }
 
-    /// pfgflakes: the app in front is still the one the background setup handed to (Finder), or macOS declined that
+    /// pfgflakes: the app in front is still the one the background setup handed to (the test peer), or macOS declined that
     /// hand-off (another app or a system dialog in front: not judged here, the setup's FAIL-ENV says so).
     private func foregroundKept(_ x: PiPCheckContext) -> Bool {
         x.handoffDeclined != nil || NSWorkspace.shared.frontmostApplication?.processIdentifier == x.foregroundPID
@@ -421,34 +421,28 @@ extension SnapshotRunner {
         closePiP(id, chromium)
     }
 
-    /// Background cases establish their own precondition after the shared
-    /// foreground preflight. Finder belongs to the dedicated agent session.
-    /// Nothing reactivates it during the case: any PiP focus theft stays a FAIL.
+    /// Hand off only at setup. A later PiP focus change must stay observable.
     private func prepareBackgroundPiP(_ x: PiPCheckContext) {
         guard !PiPCheckContext.geometryOnly else { return }
         step { [self] done in
-            // An `open -g` launch can still start active: macOS hands it the activation of the UI-lock holder that
-            // just quit. Hand it to Finder then too (NSRunningApplication, no AppleEvents), and say so.
+            // Even open -g can inherit activation from the previous UI lock holder.
             let dedicated = ProcessInfo.processInfo.environment["AIRC_UI_DEDICATED_SESSION"] == "1"
-            guard dedicated || NSApp.isActive else { return done() }
-            if !dedicated { note("pipcontrols background setup: Airc started active in a background launch (inherited activation); handing it to Finder") }
-            guard let other = NSWorkspace.shared.runningApplications.first(where: { $0.bundleIdentifier == "com.apple.finder" }) else {
-                note("FAIL-ENV pipcontrols background setup: agent Finder is unavailable")
+            let peer = AgentPaneFocusPeer.backgroundPeer
+            guard dedicated || NSApp.isActive else {
+                note("pipcontrols already inactive before setup: \(peer.activationState)")
                 return done()
             }
             let wasActive = NSApp.isActive
-            other.activate(options: [.activateIgnoringOtherApps])
-            waitUntil({ !NSApp.isActive && NSWorkspace.shared.frontmostApplication?.processIdentifier == other.processIdentifier }, timeout: 3) {
-                let ready = !NSApp.isActive && NSWorkspace.shared.frontmostApplication?.processIdentifier == other.processIdentifier
-                note("\(ready ? "PASS" : "FAIL-ENV") pipcontrols background setup: Airc inactive \(!NSApp.isActive), agent Finder frontmost \(NSWorkspace.shared.frontmostApplication?.processIdentifier == other.processIdentifier)")
+            peer.handOff(self, "pipcontrols") { ready in
+                note("\(ready ? "PASS" : "FAIL-ENV") pipcontrols background setup: Airc inactive \(!NSApp.isActive), test peer frontmost \(peer.isFront)")
                 // pfgflakes: who is in front instead, and whether Airc was active when it asked (an inactive app's
                 // activate() is only a request macOS may decline).
                 let front = NSWorkspace.shared.frontmostApplication
                 note("pipcontrols background setup: frontmost \(front?.bundleIdentifier ?? front?.localizedName ?? "none") pid \(front?.processIdentifier ?? -1), Airc was active when it asked \(wasActive), dedicated \(dedicated)")
-                x.foregroundPID = other.processIdentifier
+                x.foregroundPID = peer.processIdentifier
                 x.handoffDeclined = ready ? nil : (front?.bundleIdentifier ?? front?.localizedName ?? "none")
                 if let d = x.handoffDeclined {
-                    note("FAIL-ENV pipcontrols background setup: macOS kept \(d) in front instead of Finder; until the next hand-off the PiP lines judge only that Airc stays inactive and never takes key, not which app is in front")
+                    note("FAIL-ENV pipcontrols background setup: macOS kept \(d) in front instead of the test peer; until the next hand-off the PiP lines judge only that Airc stays inactive and never takes key, not which app is in front")
                 }
                 x.backgroundKeyEvents = 0
                 done()

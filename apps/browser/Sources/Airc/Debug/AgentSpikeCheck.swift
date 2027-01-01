@@ -246,23 +246,16 @@ final class AgentSpike {
         activeObserver = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil,
                                                                 queue: .main) { [weak self] _ in self?.activations += 1 }
         personWindowKeyAtStart = runner.c?.window.isKeyWindow ?? false
-        // A foreground app that quit just before this launch can leave the activation to us (the environment, not
-        // agents): give it back, so the run measures only what agents do.
-        if NSApp.isActive {
-            note("agentspike \(engine): environment: Airc was already active at launch (front \(frontAtStart ?? "none")); handing activation to the Finder before the checks")
-            NSApp.deactivate()
-            NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first?.activate()
-            return waitInactive(Date().addingTimeInterval(3)) { self.setUpServer(done) }
+        // A previous launch can leave us active even with open -g. Only hand off inherited focus.
+        let peer = AgentPaneFocusPeer.backgroundPeer
+        guard airIsFront else {
+            note("agentspike already inactive before setup: \(peer.activationState)")
+            return setUpServer(done)
         }
-        setUpServer(done)
-    }
-
-    func waitInactive(_ deadline: Date, _ then: @escaping () -> Void) {
-        if !NSApp.isActive || Date() > deadline {
-            note("agentspike \(engine): Airc active before the checks: \(NSApp.isActive)")
-            return then()
+        peer.handOff(runner, "agentspike") { ready in
+            if !ready { self.check(false, "could not put the test peer in front of Airc") }
+            self.setUpServer(done)
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { self.waitInactive(deadline, then) }
     }
 
     func setUpServer(_ done: @escaping () -> Void) {

@@ -4,16 +4,24 @@ import AppKit
 import AircKit
 
 /// A second instance of this Test executable. AppKit only, no browser profile
-/// or engine. Windowless except for the explicit input occlusion fixture.
+/// or engine. Windowless unless a check explicitly requests a normal-level mouse target.
 /// The parent keeps the UI lock until the peer has exited.
 final class AgentPaneFocusPeer {
     private static let argument = "--agentpane-focus-peer"
     private let child = Process()
     private let lifetime = Pipe()
 
+    // Keep a single windowless foreground process across a scenario's background steps.
+    static let backgroundPeer: AgentPaneFocusPeer = {
+        let peer = AgentPaneFocusPeer()
+        _ = NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification,
+                                                    object: nil, queue: .main) { _ in peer.stop() }
+        return peer
+    }()
+
     static func runIfChild() {
         guard CommandLine.arguments.dropFirst().elementsEqual([argument]),
-              ProcessInfo.processInfo.environment["AIRC_REAL_KEYS"] == "1" else { return }
+              ProcessInfo.processInfo.environment["AIRC_FOCUS_CHILD"] == "1" else { return }
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
         if let frame = ProcessInfo.processInfo.environment["AIRC_FOCUS_PEER_FRAME"] {
@@ -35,13 +43,33 @@ final class AgentPaneFocusPeer {
         if child.executableURL != nil { return child.isRunning }
         child.executableURL = Bundle.main.executableURL
         child.arguments = [Self.argument]
-        if let frame {
-            var env = ProcessInfo.processInfo.environment
-            env["AIRC_FOCUS_PEER_FRAME"] = NSStringFromRect(frame)
-            child.environment = env
-        }
+        var env = ProcessInfo.processInfo.environment
+        env["AIRC_FOCUS_CHILD"] = "1"
+        env["AIRC_FOCUS_PEER_FRAME"] = frame.map { NSStringFromRect($0) }
+        child.environment = env
         child.standardInput = lifetime
         do { try child.run(); return true } catch { return false }
+    }
+
+    var processIdentifier: pid_t? { child.isRunning ? child.processIdentifier : nil }
+
+    var activationState: String {
+        "active=\(NSApp.isActive) front=\(NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0) "
+            + "own=\(getpid()) peer=\(processIdentifier ?? 0)"
+    }
+
+    /// Require both sides of the handoff. A different process taking focus is a failed setup.
+    func handOff(_ runner: SnapshotRunner, _ label: String, timeout: Double = 3, _ done: @escaping (Bool) -> Void) {
+        runner.note("focus peer \(label) before: \(activationState)")
+        guard start() else {
+            runner.note("FAIL-ENV focus peer \(label) unavailable: \(activationState)")
+            return done(false)
+        }
+        runner.waitUntil({ self.activate() && !NSApp.isActive }, timeout: timeout) { [self] in
+            let ready = isFront && !NSApp.isActive
+            runner.note("focus peer \(label) after: \(activationState) ready=\(ready)")
+            done(ready)
+        }
     }
 
     var isFront: Bool {
@@ -83,19 +111,7 @@ extension AgentPane2Check {
     func away(_ a: Away, home: String, other: String, _ done: @escaping (Bool) -> Void) {
         switch a {
         case .otherApp:
-            // Keep the real cross-process focus change. Activating Finder can put its windows over
-            // the toast and turn the click into a posted fallback even on an otherwise idle display.
-            if k.real {
-                guard focusPeer.start() else { return done(false) }
-                wait({ self.focusPeer.activate() && !NSApp.isActive }, 4) { [self] in
-                    let away = focusPeer.isFront && !NSApp.isActive
-                    note("agentpane2 \(engine): separate test process in front \(away)")
-                    done(away)
-                }
-            } else {
-                NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first?.activate(options: [])
-                wait({ !NSApp.isActive }, 4) { done(!NSApp.isActive) }
-            }
+            focusPeer.handOff(runner, "agentpane2", timeout: 4, done)
         case .hidden:
             NSApp.hide(nil)
             wait({ NSApp.isHidden && !NSApp.isActive }, 4) { done(NSApp.isHidden) }
