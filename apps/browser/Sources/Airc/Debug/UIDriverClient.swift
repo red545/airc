@@ -28,6 +28,27 @@ enum UIDriverClient {
         PressGate.before(args) { send(args, done) }
     }
 
+    /// Recheck after the driver's ordinary ordering wait, immediately before dispatch.
+    /// A menu has no NSWindow here. Its point comes from Airc's own AX menu tree.
+    static func checkedClick(_ q: CGPoint, in window: NSWindow?, occlusion: PressOcclusion, label: String, exact: Bool = false,
+                             covered: @escaping () -> Void, _ done: @escaping (Bool, String) -> Void) {
+        guard let main = NSScreen.screens.first else { return done(false, "no primary screen") }
+        let args = ["--click", String(Double(q.x)), String(Double(q.y))]
+        let point = NSPoint(x: q.x, y: main.frame.maxY - q.y)
+        PressGate.before(args) {
+            occlusion.settle([point], in: window, label) { hits in
+                guard hits.isEmpty else { return covered() }
+                if let window {
+                    let hit = PressGate.onTop(point)
+                    guard hit == window.windowNumber || (!exact && hit > 0 && PressGate.isOurs(hit)) else {
+                        return done(false, "unverified click target")
+                    }
+                } else if !NSApp.isActive { return done(false, "Airc menu inactive") }
+                send(args, done)
+            }
+        }
+    }
+
     private static func send(_ args: [String], _ done: @escaping (Bool, String) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
             let p = Process()

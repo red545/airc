@@ -229,8 +229,29 @@ line: fsrace, fsbutton, fsesc, fstab, lead 2026-12-01T16:01Z; load >= 8). **Envi
 the same file, lead 2026-12-01T16:01Z): a run with no FAIL line, no crash or hang and a log, that is short of its
 PASS floor only because the check printed a self-skip line (`SKIP-ENV …`, or pipcontrols' `owner HID idle must be at
 least N seconds`), is SKIP-ENV: never a red and never a blocker (`blockers` lists it as an FYI); in the tail it
-reruns once at the end. Before a stage,
-keep the test build's apps and scripts (about 0.7 GB) rather than deleting the work folder: the tail runs on them.
+reruns once at the end.
+
+**Covered input.** Each engine runs `littlearcstage-real`, `signin-real` and `agentlights-posted` as separate
+catalog rows. First-click checks give focus to a windowless copy of the test executable. They never bring
+Finder forward. The checks use the window server's mouse hit and on-screen window metadata at Airc's
+target point. If another process still covers the point after a half-second settle, the check withholds
+the press and records one `FAIL-ENV input-occluded` line with the bundle ID, layer, bounds, point and
+activation state. Independent assertions continue. Subsequent obstructions are notes.
+
+The kit verifies that the logged point is inside the window bounds. The scenario's final skip count must
+explain any shortfall against the unchanged PASS floor and stay within the number of dependent assertions.
+A completed row with only this obstruction is `SKIP-ENV`, even if optional assertions met the floor. The
+runner keeps the original log and repeats that engine and mode once under the strict UI lock and session
+guard at the end of the tier. A second verified obstruction stays environmental. Leave other
+apps and their windows alone. No paired control is needed. A different failure, incomplete evidence,
+abnormal exit, crash or hang still stops the check. The existing Little Airc allowance for at most two
+undelivered Move-focus shortcuts is separate.
+
+For a controlled obstruction in a dedicated test session, pass `AIRC_TEST_OCCLUDE_LITTLE=1` to a test
+build running real `littlearcstage` or `signin`. Only the test peer gains a normal-level window over the
+Little Airc target. Omit the variable for release runs.
+
+Keep the test build's apps and scripts (about 0.7 GB) in the work folder through staging for the tail.
 See `infra/release/fast-gate.md`, "Changed-path smokes".
 
 ### Packaging and distribution gates

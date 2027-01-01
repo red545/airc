@@ -38,12 +38,10 @@ for engine in ${AGENTUX_ENGINES:-chromium webkit}; do
   want=108
   LIMIT=600 FG=1 bash agents-run-script.sh $engine fg agentlights || rc=1
   n=$(grep -c '^PASS ' build/runs/r028-agentlights-$engine-fg/out/log.txt 2>/dev/null); [[ ${n:-0} -ge $want ]] || { echo "agentlights fg $engine: $n PASS ($want expected)"; rc=1; }
-  # release088 (brief): agentlights posted too (agentux2: W 108/0, C 107/0), and with ef568a37 (Notification Centre's
-  # layer-21 window ignored) both modes must be fully green: no FAIL and no FAIL-ENV, no ruling.
-  LIMIT=600 bash agents-run-script.sh $engine posted agentlights || rc=1
-  n=$(grep -c '^PASS ' build/runs/r028-agentlights-$engine-posted/out/log.txt 2>/dev/null); [[ ${n:-0} -ge $((want-1)) ]] || { echo "agentlights posted $engine: $n PASS ($((want-1)) expected)"; rc=1; }
-  for m in fg posted; do f=$(grep -cE '^(FAIL|FAIL-ENV|ENGINE-FAIL)' build/runs/r028-agentlights-$engine-$m/out/log.txt 2>/dev/null)
-    [[ ${f:-0} == 0 ]] || { echo "agentlights $m $engine: $f FAIL/FAIL-ENV lines"; rc=1; }
-    grep -c 'ignored: system Notification Centre layer' build/runs/r028-agentlights-$engine-$m/out/log.txt | sed "s/^/agentlights $m $engine: Notification Centre window ignored in corner lists: /"; done
+  # Posted agentlights runs separately in the catalog for per-engine repeats.
+  log=build/runs/r028-agentlights-$engine-fg/out/log.txt
+  f=$(grep -cE '^(FAIL|FAIL-ENV|ENGINE-FAIL)' "$log" 2>/dev/null)
+  [[ ${f:-0} == 0 ]] || { echo "agentlights fg $engine: $f FAIL/FAIL-ENV lines"; rc=1; }
+  grep -c 'ignored: system Notification Centre layer' "$log" | sed "s/^/agentlights fg $engine: Notification Centre window ignored in corner lists: /"
 done
 exit $rc

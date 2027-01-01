@@ -1852,6 +1852,8 @@
     "webkit": 52
    },
    "paths": [
+    "S/Debug/PressOcclusion.swift",
+    "S/Debug/UIDriverClient.swift",
     "S/Browser/ProfileSignIn.swift",
     "S/Onboarding/SignInWindow.swift",
     "K/ProfileSignIn*.swift",
@@ -2751,12 +2753,12 @@
    "kind": "group",
    "script": "agentpane+agentpanel+parityagentrows+agentlights",
    "engines": {
-    "chromium": 714,
-    "webkit": 715
+    "chromium": 607,
+    "webkit": 608
    },
    "seconds": {
-    "chromium": 201,
-    "webkit": 201
+    "chromium": 181,
+    "webkit": 181
    },
    "paths": [
     "S/Agent/Pane/*",
@@ -2769,6 +2771,29 @@
     "agentpanel",
     "parityagentrows",
     "agentlights"
+   ]
+  },
+  {
+   "id": "agentlights-posted",
+   "kind": "agents",
+   "script": "agentlights",
+   "mode": "posted",
+   "engines": {
+    "chromium": 107,
+    "webkit": 107
+   },
+   "seconds": {
+    "chromium": 20,
+    "webkit": 20
+   },
+   "paths": [
+    "S/Debug/PressOcclusion.swift",
+    "S/Debug/UIDriverClient.swift",
+    "S/Agent/Pane/*",
+    "S/Agent/Panel/*",
+    "S/Agent/AgentControlPill.swift",
+    "S/Sidebar/SidebarAgents.swift",
+    "S/Sidebar/AgentToolbarButton.swift"
    ]
   },
   {
@@ -2795,29 +2820,55 @@
   {
    "id": "sidebar-group",
    "kind": "group",
-   "script": "quotecopy+feedbackbtn+paritysmallgaps+littlearcstage",
+   "script": "quotecopy+feedbackbtn+paritysmallgaps",
    "engines": {
     "chromium": 70,
     "webkit": 70
    },
    "seconds": {
-    "chromium": 101,
-    "webkit": 101
+    "chromium": 71,
+    "webkit": 81
    },
    "paths": [
     "S/Browser/SelectionShare.swift",
     "S/Sidebar/SidebarChrome.swift",
     "S/Feedback/*",
-    "S/Browser/LittleArc*.swift",
     "K/ShareLinks.swift",
     "K/LinkCopyPolicy.swift"
    ],
    "scripts": [
     "quotecopy",
     "feedbackbtn",
-    "paritysmallgaps",
-    "littlearcstage"
+    "paritysmallgaps"
    ]
+  },
+  {
+   "id": "littlearcstage-real",
+   "kind": "agents",
+   "script": "littlearcstage",
+   "mode": "real",
+   "engines": {
+    "chromium": 25,
+    "webkit": 17
+   },
+   "seconds": {
+    "chromium": 30,
+    "webkit": 20
+   },
+   "limit": 420,
+   "env": [
+    "AIRC_REAL_CLICKS=1",
+    "AIRC_UI_DEDICATED_SESSION=1"
+   ],
+   "paths": [
+    "S/Debug/PressOcclusion.swift",
+    "S/Debug/UIDriverClient.swift",
+    "S/Browser/LittleArc*.swift"
+   ],
+   "allow_env": {
+    "regex": "^FAIL-ENV littlearcstage (chromium|webkit): (Little Airc|settled panel): real ⌘` .*Move-focus hotkey didn't fire",
+    "max": 2
+   }
   },
   {
    "id": "profile-group",

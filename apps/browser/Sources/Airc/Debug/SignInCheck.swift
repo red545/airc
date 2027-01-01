@@ -29,6 +29,10 @@ final class SignInCheck {
     let env = ProcessInfo.processInfo.environment
     var server: LocalPageServer?
     var port: UInt16 = 0
+    private lazy var occlusion = PressOcclusion("signin \(engine.lowercased())")
+    // Each press owns the following expectation. Reset at the next case, even
+    // when its element is missing and it never reaches click().
+    private var covered = false
     var openerTab = ""
     var credentialSpace: String?
 
@@ -164,18 +168,9 @@ final class SignInCheck {
         }
     }
 
-    /// Airc in the background (another app in front), as when the person comes back to it with a click.
-    func deactivate(_ done: @escaping () -> Void) {
-        NSApp.deactivate()
-        NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first?.activate(options: [])
-        r.waitUntil({ !NSApp.isActive }, timeout: 4) {
-            if NSApp.isActive { self.note("FAIL-ENV Airc stayed active; the first-click case runs with it active") }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: done)
-        }
-    }
-
     /// A press on window point `p`: a real click (after making the window key unless `inactive`), else posted.
     func click(_ p: NSPoint, in w: NSWindow, inactive: Bool = false, _ what: String, _ done: @escaping () -> Void) {
+        covered = false
         guard real else {
             if w.isKeyWindow { return r.click(at: p, in: w, done) }
             w.makeKeyAndOrderFront(nil)
@@ -189,7 +184,6 @@ final class SignInCheck {
             // page never got it, no pop-up, no toast). A person clicks what they see, so the click waits (up to 3 s) until
             // the target is the window at the point (the shared PressGate; AIRC_PRESS_NOWAIT=1 or the older
             // AIRC_SIGNIN_CLICK_NOWAIT=1 clicks at once, the before arm).
-            let waits = !inactive && !PressGate.disabled
             PressGate.wait(at: s, target: w, timeout: inactive ? 0 : 3, label: "signin \(what)") { [self] o in
                 let first = o.first, now = o.last, ms = o.ms
                 if inactive || first != w.windowNumber || now != w.windowNumber {
@@ -197,12 +191,14 @@ final class SignInCheck {
                          + "target key \(w.isKeyWindow), app active \(NSApp.isActive)"
                          + (first != w.windowNumber && !inactive ? " (window \(first) (\(Self.windowOwner(first))) there first; waited \(ms) ms)" : ""))
                 }
-                if waits, now != w.windowNumber {
-                    note("FAIL-ENV \(what): window \(now) (\(Self.windowOwner(now))) still over the target at the click point after 3 s")
-                }
-                // The press's mouse events and key changes, where the window was late (which window took the press).
                 let trail = first != w.windowNumber && !inactive ? AgentPanelCheck.ClickTrail(what) : nil
-                UIDriverClient.run(["--click", String(Double(s.x)), String(Double(top - s.y))]) { ok, out in
+                let q = CGPoint(x: s.x, y: top - s.y)
+                UIDriverClient.checkedClick(q, in: w, occlusion: occlusion, label: what,
+                                            exact: !inactive && !PressGate.disabled, covered: {
+                    _ = trail?.finish()
+                    self.covered = true
+                    done()
+                }) { ok, out in
                     if !ok { self.note("FAIL-ENV \(what): the UI driver's click failed (\(out.prefix(160)))") }
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
                         if let trail { self.note("\(what): click trail: \(trail.finish())") }
@@ -211,7 +207,12 @@ final class SignInCheck {
                 }
             }
         }
-        if inactive { return deactivate(go) }
+        if inactive {
+            return occlusion.makeInactive(r, target: w) { away in
+                guard away else { return done() }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: go)
+            }
+        }
         appActive(w, go)
     }
 
@@ -219,6 +220,7 @@ final class SignInCheck {
     func pressPage(_ what: String, _ page: @escaping () -> EngineTab?, _ id: String, inactive: Bool = false,
                    allowed: @escaping () -> Bool = { true }) {
         r.step { [self] done in
+            covered = false
             guard allowed() else { return done() }
             guard let p = page(), let w = p.view.window else { check(false, "\(what): the page is in a window"); return done() }
             let js = "(function(){var e=document.getElementById('\(id)');if(!e)return null;e.scrollIntoView({block:'center'});"
@@ -230,7 +232,10 @@ final class SignInCheck {
                 let point = view.convert(NSPoint(x: xy[0], y: view.isFlipped ? xy[1] : view.bounds.height - xy[1]), to: nil)
                 if !self.real, inactive { self.note("\(what): no real input in this run; pressed with Airc active [posted]") }
                 if self.real {
-                    return self.click(point, in: w, inactive: inactive, what) { self.note("\(what): pressed \(self.mode)"); done() }
+                    return self.click(point, in: w, inactive: inactive, what) {
+                        if !self.covered { self.note("\(what): pressed \(self.mode)") }
+                        done()
+                    }
                 }
                 if !self.chromium {
                     // Posted window clicks don't reach WebKit pages in -g runs either: the element's own click().
@@ -255,6 +260,7 @@ final class SignInCheck {
     /// One assertion: `cond` within `timeout`.
     func expect(_ what: String, timeout: Double = 8, _ cond: @escaping () -> Bool, _ detail: @escaping () -> String) {
         r.step { [self] done in
+            guard !covered else { occlusion.skip(); return done() }
             r.waitUntil(cond, timeout: timeout) {
                 self.check(cond(), "\(what) (\(detail()))")
                 done()
@@ -318,6 +324,7 @@ final class SignInCheck {
             GoogleAccountProbe.testSignInURL = nil
             SignInWindowController.testStartURL = nil
             server?.stop()
+            occlusion.finish()
         }
     }
 
@@ -343,6 +350,7 @@ final class SignInCheck {
             }
             r.wait(0.6)
             r.step { [self] done in
+                covered = false
                 guard let c, let sid = made?.space else { check(false, "\(tag): a new profile with its own Space"); return done() }
                 c.window.contentView?.layoutSubtreeIfNeeded()
                 guard let card = r.signInCard(sid),
@@ -355,7 +363,10 @@ final class SignInCheck {
                     return done()
                 }
                 DispatchQueue.main.asyncAfter(deadline: .now() + NSEvent.doubleClickInterval + 0.1) {
-                    self.click(hit.0, in: c.window, inactive: inactive, "\(tag) Sign in") { self.note("\(tag): Sign in pressed \(self.mode) (\(hit.1) point)"); done() }
+                    self.click(hit.0, in: c.window, inactive: inactive, "\(tag) Sign in") {
+                        if !self.covered { self.note("\(tag): Sign in pressed \(self.mode) (\(hit.1) point)") }
+                        done()
+                    }
                 }
             }
             expect("\(tag): the sidebar card's Sign in opens the sign-in page in that Space, in front \(mode)\(inactive ? ", Airc in the background" : "")",
@@ -370,6 +381,7 @@ final class SignInCheck {
         var withSpace: (profile: String, space: String?)?
         var noSpace: (profile: String, space: String?)?
         r.run { [self] in
+            covered = false
             withSpace = makeProfile("Settings sign-in", space: true)
             noSpace = makeProfile("No Space sign-in", space: false)
         }
@@ -447,7 +459,7 @@ final class SignInCheck {
                { self.browserDetail() })
         if chromium {
             r.step { [self] done in
-                guard let b = c?.toast.actionButton, let w = c?.window else { return done() }
+                guard !covered, let b = c?.toast.actionButton, let w = c?.window else { return done() }
                 let p = b.convert(NSPoint(x: b.bounds.midX, y: b.bounds.midY), to: nil)
                 click(p, in: w, "toast Open") { done() }
             }
@@ -465,7 +477,7 @@ final class SignInCheck {
                },
                { "prompt \(self.c?.prompts.shown.map { "\($0.prompt)" } ?? "none")" })
         r.step { [self] done in
-            guard let c, let b = c.prompts.bubble else { return done() }
+            guard !covered, let c, let b = c.prompts.bubble else { return done() }
             b.layoutSubtreeIfNeeded()
             guard let p = r.anchorPoint("prompt.ok", in: b.hostingView) else { return done() }
             click(p, in: c.window, "prompt OK") { done() }
@@ -610,6 +622,7 @@ final class SignInCheck {
                 note("BLOCKED passkey: no isolated credential hardware; no request was made")
                 return done()
             }
+            guard !covered else { occlusion.skip(); return done() }
             let deadline = Date().addingTimeInterval(6)
             func poll() {
                 openerPage?.evaluate("document.body.dataset.pk || ''") { v in
@@ -664,7 +677,10 @@ final class SignInCheck {
     /// Settings › Profiles' Sign In… with every browser window closed: a window opens with the sign-in page.
     func noBrowserWindow() {
         var pid: String?
-        r.run { [self] in pid = makeProfile("No window sign-in", space: true)?.profile }
+        r.run { [self] in
+            covered = false
+            pid = makeProfile("No window sign-in", space: true)?.profile
+        }
         r.step { [self] done in if let c { c.profiles.loadAll(completion: done) } else { done() } }
         r.step { [self] done in
             app?.controllers.forEach { $0.window.performClose(nil) }

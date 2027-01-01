@@ -24,6 +24,8 @@ import AircKit
 /// `AIRC_LAS_BEFORE=1` turns the fixes off (the "before" arm, same build).
 extension SnapshotRunner {
     private final class LittleArcStageState {
+        let occlusion: PressOcclusion
+        init(_ tag: String) { occlusion = PressOcclusion(tag) }
         var server: LocalPageServer?
         var base = ""
         var real = false
@@ -85,19 +87,6 @@ extension SnapshotRunner {
     }
 
     // MARK: Helpers
-
-    /// Another app in front (the Finder, without Apple events): Airc inactive.
-    private func lasAway(_ tag: String, _ done: @escaping (Bool) -> Void) {
-        let finder = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first
-        NSApp.deactivate()
-        finder?.activate()
-        waitUntil({ !NSApp.isActive }, timeout: 3) {
-            if NSApp.isActive {
-                self.note("FAIL-ENV \(tag): another app didn't come to the front (front \(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "?"))")
-            }
-            done(!NSApp.isActive)
-        }
-    }
 
     /// The browser window key in an active Airc.
     private func lasBrowserFront(_ tag: String, _ done: @escaping (Bool) -> Void) {
@@ -161,15 +150,17 @@ extension SnapshotRunner {
     }
 
     /// A real click at `p` (window coordinates of `w`), wherever the app's activation is.
-    private func lasClick(_ p: NSPoint, in w: NSWindow, _ done: @escaping (Bool, String) -> Void) {
+    private func lasClick(_ p: NSPoint, in w: NSWindow, occlusion: PressOcclusion, label: String,
+                          covered: @escaping () -> Void, _ done: @escaping (Bool, String) -> Void) {
         let s = w.convertPoint(toScreen: p)
         // realclickwait: wait (PressGate, <= 3 s) for the window server to show `w` on top at the point (it can trail
         // AppKit's order by 50-120 ms); AIRC_PRESS_NOWAIT=1 samples once, as before.
-        PressGate.wait(at: s, target: w, label: "littlearcstage") { o in
-            let top = o.last
-            guard top == w.windowNumber else { return done(false, "FAIL-ENV: another window is at the click point (\(Self.windowInfo(top).text))") }
-            let y = (NSScreen.screens.first?.frame.maxY ?? 0) - s.y
-            UIDriverClient.run(["--click", String(Double(s.x)), String(Double(y))]) { ok, out in done(ok, out) }
+        // A foreign hit gets the short settle in checkedClick below.
+        let hit = PressGate.onTop(s)
+        let foreign = hit > 0 && hit != w.windowNumber && !PressGate.isOurs(hit)
+        PressGate.wait(at: s, target: w, timeout: foreign ? 0 : 3, label: "littlearcstage") { _ in
+            let q = CGPoint(x: s.x, y: (NSScreen.screens.first?.frame.maxY ?? 0) - s.y)
+            UIDriverClient.checkedClick(q, in: w, occlusion: occlusion, label: label, exact: true, covered: covered, done)
         }
     }
 
@@ -214,7 +205,7 @@ extension SnapshotRunner {
         // Stage Manager / Mission Control / Dock: the window server's front request.
         step { [self] done in
             guard let w = s.little?.window else { return done() }
-            lasAway(tag) { away in
+            s.occlusion.makeInactive(self) { away in
                 guard away else { return done() }
                 let sent = self.lasFrontRequest(w)
                 // Without the key records (a test app can't post them), what's asserted is the activation and the order.
@@ -232,16 +223,23 @@ extension SnapshotRunner {
                 }
             }
         }
+        // A missed first click leaves the key window unset. Keep the two
+        // window cases independent and still check each menu listing and close.
+        var missedActivation = false
         // A real click on its row.
         step { [self] done in
             guard s.real, let l = s.little else { return done() }
             let w = l.window
-            lasAway(tag) { away in
+            s.occlusion.makeInactive(self, target: w) { away in
                 guard away else { return done() }
                 w.orderFront(nil)   // in front of our other windows, Airc still inactive (no activation)
                 self.waitUntil({ false }, timeout: 0.4) {
                     let p = l.bar.convert(NSPoint(x: l.chip.frame.minX - 10, y: l.bar.bounds.midY), to: nil)
-                    self.lasClick(p, in: w) { ok, out in
+                    self.lasClick(p, in: w, occlusion: s.occlusion, label: name, covered: {
+                        missedActivation = true
+                        s.occlusion.skip()
+                        done()
+                    }) { ok, out in
                         guard ok else {
                             self.note((out.hasPrefix("FAIL-ENV") ? "" : "FAIL-ENV \(tag): \(name): real click: ") + out)
                             return done()
@@ -258,6 +256,7 @@ extension SnapshotRunner {
         }
         // Real ⌘` from the browser window: some press of the cycle makes it key.
         step { [self] done in
+            guard !missedActivation else { return done() }
             guard s.real, let w = s.little?.window else { return done() }
             lasBrowserFront(tag) { ok in
                 guard ok else { return done() }
@@ -297,6 +296,11 @@ extension SnapshotRunner {
         // The Window menu, with real clicks.
         step { [self] done in
             guard s.real, let w = s.little?.window else { return done() }
+            if missedActivation {
+                check(lasListed(w), "\(tag): \(name): the Window menu lists it (“\(w.title)”)")
+                s.occlusion.skip()
+                return done()
+            }
             lasBrowserFront(tag) { ok in
                 guard ok else { return done() }
                 let listed = self.lasListed(w)
@@ -305,9 +309,14 @@ extension SnapshotRunner {
                     if listed { self.note("FAIL-ENV \(tag): \(name): no Window menu title on the menu bar (AX)") }
                     return done()
                 }
+                func covered() {
+                    NSApp.mainMenu?.cancelTracking()
+                    s.occlusion.skip()
+                    done()
+                }
                 var tries: [String] = []
                 func attempt(_ n: Int) {
-                    UIDriverClient.run(["--click", String(Double(menu.x)), String(Double(menu.y))]) { ok, out in
+                    UIDriverClient.checkedClick(menu, in: nil, occlusion: s.occlusion, label: "Window menu", covered: covered) { ok, out in
                         self.waitUntil({ self.lasMenuPoint("Window", item: w.title) != nil }, timeout: 2) {
                             guard ok, self.lasMenuPoint("Window", item: w.title) != nil else {
                                 self.note("FAIL-ENV \(tag): \(name): the Window menu didn't open for a real click (\(out))")
@@ -317,7 +326,7 @@ extension SnapshotRunner {
                             // Once the menu has finished opening, where its item is now.
                             self.waitUntil({ false }, timeout: 0.35) {
                                 guard let item = self.lasMenuPoint("Window", item: w.title) else { NSApp.mainMenu?.cancelTracking(); return done() }
-                                UIDriverClient.run(["--click", String(Double(item.x)), String(Double(item.y))]) { clicked, _ in
+                                UIDriverClient.checkedClick(item, in: nil, occlusion: s.occlusion, label: "Window item", covered: covered) { clicked, _ in
                                     self.waitUntil({ self.lasForward(w).ok }, timeout: 3) {
                                         let f = self.lasForward(w)
                                         tries.append("try \(n): item at (\(Int(item.x)),\(Int(item.y))) clicked \(clicked) → key \(w.isKeyWindow)")
@@ -342,11 +351,21 @@ extension SnapshotRunner {
     }
 
     /// Real ⌘W on `l` (it's key first): closed for real, out of every list.
-    private func lasCloses(_ s: LittleArcStageState, _ name: String) {
+    private func lasCloses(_ s: LittleArcStageState, _ name: String, miniPlayer: Bool = false) {
         let tag = lasTag
         step { [self] done in
             guard let l = s.little else { return done() }
             let w = l.window
+            if miniPlayer, s.occlusion.blocked {
+                // Cleanup only. A mini player that never returned cannot take ⌘W.
+                s.occlusion.skip()
+                l.restoreFromMiniPlayer()
+                l.closeWindow()
+                return waitUntil({ !w.isVisible }, timeout: 4) {
+                    self.lasInventory(tag, "\(name) closed")
+                    done()
+                }
+            }
             NSApp.activate(ignoringOtherApps: true)
             w.makeKeyAndOrderFront(nil)
             waitUntil({ w.isKeyWindow && NSApp.isActive }, timeout: 3) {
@@ -375,8 +394,8 @@ extension SnapshotRunner {
     }
 
     func littleArcStageScenario() {
-        let s = LittleArcStageState()
         let tag = lasTag
+        let s = LittleArcStageState(tag)
         s.real = UIDriverClient.requested && ProcessInfo.processInfo.environment["AIRC_UI_DEDICATED_SESSION"] == "1"
             && FileManager.default.isExecutableFile(atPath: UIDriverClient.path)
         let video = """
@@ -565,6 +584,7 @@ extension SnapshotRunner {
             // ⌘` from the browser window never lands on the hidden window.
             step { [self] done in
                 guard s.real, let l = s.little, l.isMiniPlayer else { return done() }
+                guard !s.occlusion.blocked else { s.occlusion.skip(); return done() }
                 lasBrowserFront(tag) { ok in
                     guard ok else { return done() }
                     var seen: [String] = []
@@ -587,6 +607,7 @@ extension SnapshotRunner {
             // A stray order-front (any window list that still had it): the window again, the picture in picture closed.
             step { [self] done in
                 guard let l = s.little, l.isMiniPlayer else { return done() }
+                guard !s.occlusion.blocked else { s.occlusion.skip(); return done() }
                 NSApp.activate(ignoringOtherApps: true)
                 l.window.makeKeyAndOrderFront(nil)
                 waitUntil({ !l.isMiniPlayer && l.window.isKeyWindow }, timeout: 3) {
@@ -604,13 +625,14 @@ extension SnapshotRunner {
                 }
             }
             run { [self] in app?.settings.values.pipAutomatic = false }
-            lasCloses(s, "mini player window")
+            lasCloses(s, "mini player window", miniPlayer: true)
             run { [self] in app?.settings.values.pipAutomatic = true }
         }
         #endif
         run { [self] in
             lasInventory(tag, "the end")
             s.server?.stop()
+            s.occlusion.finish()
         }
     }
 }

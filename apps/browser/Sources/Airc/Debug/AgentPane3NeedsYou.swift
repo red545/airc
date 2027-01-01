@@ -3,8 +3,9 @@
 import AppKit
 import AircKit
 
-/// A second instance of this Test executable. It runs only AppKit, with no windows, browser
-/// profile or engine. The parent keeps the UI lock until the peer has exited.
+/// A second instance of this Test executable. AppKit only, no browser profile
+/// or engine. Windowless except for the explicit input occlusion fixture.
+/// The parent keeps the UI lock until the peer has exited.
 final class AgentPaneFocusPeer {
     private static let argument = "--agentpane-focus-peer"
     private let child = Process()
@@ -15,6 +16,12 @@ final class AgentPaneFocusPeer {
               ProcessInfo.processInfo.environment["AIRC_REAL_KEYS"] == "1" else { return }
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
+        if let frame = ProcessInfo.processInfo.environment["AIRC_FOCUS_PEER_FRAME"] {
+            let rect = NSRectFromString(frame)
+            let cover = NSWindow(contentRect: rect, styleMask: .titled, backing: .buffered, defer: false)
+            cover.setFrame(rect, display: false)
+            cover.makeKeyAndOrderFront(nil)
+        }
         // EOF also handles an unexpected exit of the test runner.
         DispatchQueue.global().async {
             _ = FileHandle.standardInput.readDataToEndOfFile()
@@ -24,10 +31,15 @@ final class AgentPaneFocusPeer {
         exit(0)
     }
 
-    func start() -> Bool {
+    func start(covering frame: NSRect? = nil) -> Bool {
         if child.executableURL != nil { return child.isRunning }
         child.executableURL = Bundle.main.executableURL
         child.arguments = [Self.argument]
+        if let frame {
+            var env = ProcessInfo.processInfo.environment
+            env["AIRC_FOCUS_PEER_FRAME"] = NSStringFromRect(frame)
+            child.environment = env
+        }
         child.standardInput = lifetime
         do { try child.run(); return true } catch { return false }
     }

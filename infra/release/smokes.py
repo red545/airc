@@ -765,6 +765,38 @@ def parse_allow(items):
     return allow
 
 
+# Only these individual launches emit PressOcclusion evidence. A row is
+# incomplete even if optional assertions happened to take it over the floor.
+# Bound the accounting by dependent assertions only. The stage has two
+# click/menu pairs and Chromium's three mini-player checks. The lights have
+# five sets of three buttons plus seven controls. Sign-in includes passkeys.
+OCCLUSION_CASES = {
+    'littlearcstage-real': {'chromium': 7, 'webkit': 4},
+    'agentlights-posted': {'chromium': 22, 'webkit': 22},
+    'signin-real': {'chromium': 19, 'webkit': 15},
+}
+
+
+def occlusion_skip(lines, r, left, passes, want):
+    """Match one obstruction and the scenario's final accounting, never a partial log."""
+    if r['case'] not in OCCLUSION_CASES or len(left) != 1 or not passes or CRITICAL.search(left[0]):
+        return False
+    tag = re.escape(f"{r['script']} {r['engine']}")
+    hit = re.fullmatch(rf'FAIL-ENV input-occluded {tag} bundle=[A-Za-z0-9.-]+ layer=\d+ '
+                       r'bounds=(-?\d+),(-?\d+),([1-9]\d*),([1-9]\d*) window=[1-9]\d* point=(-?\d+),(-?\d+) '
+                       r'active=(?:true|false) key=(?:true|false) target=.+', left[0])
+    if not hit:
+        return False
+    x, y, width, height, px, py = map(int, hit.groups())
+    if not (x <= px < x + width and y <= py < y + height):
+        return False
+    ends = [i for i, line in enumerate(lines) if line.startswith('input-occluded end ')]
+    if len(ends) != 1 or ends[0] <= lines.index(left[0]):
+        return False
+    end = re.fullmatch(rf'input-occluded end {tag} skipped=(\d{{1,2}})', lines[ends[0]])
+    return bool(end and int(end[1]) <= OCCLUSION_CASES[r['case']][r['engine']] and passes + int(end[1]) >= want)
+
+
 def judge(text, r, allow, load=None, at_load=None, skips=None):
     """(ok, critical, passes, unexcused fails, excused fails, info). info: want_effective and the rules used.
     A lead-ruled line (allow) stands for a PASS the check didn't print, so each line it excuses lowers the want by
@@ -808,6 +840,8 @@ def judge(text, r, allow, load=None, at_load=None, skips=None):
     critical = bool(CRITICAL.search('\n'.join(left)))
     ok = p >= want and not left
     skip_env = [l for l in lines if any(re.search(rx, l) for rx in skips or [])] if (not ok and not left and not critical) else []
+    if occlusion_skip(lines, r, left, p, want):
+        skip_env, left = left, []
     return ok, critical, p, left, allowed, dict(want=r['want'], want_effective=want, lowered_by=len(lead), rules=used,
                                                 skip_env=skip_env)
 
@@ -1130,7 +1164,7 @@ def run(args):
                     print(f"{now()} smoke tail {r['id']}: {res['reason']} -> NOT-MEASURED (not a red)", file=L, flush=True)
                     continue
             d = out / args.tier / name
-            if r.get('data_scope') and d.exists():
+            if (r.get('data_scope') or r['id'] in reran) and d.exists():
                 d.rename(d.with_name(f'{name}-prior-{uuid.uuid4().hex}'))
             d.mkdir(parents=True, exist_ok=True)
             fetch = subprocess.run(['rsync', '-az', '--exclude=home', '--exclude=Data', '--exclude=Chromium', f'buildmac:{remote_out.replace("~/", "")}/', f'{d}/'])
@@ -1141,6 +1175,9 @@ def run(args):
             load = runner_load(runner) if runner else None
             load_start, load_end = runner_loads(runner)
             ok, critical, npass, left, allowed, info = judge(text, r, allow, load, at_load, skips)
+            if rc and r['case'] in OCCLUSION_CASES:
+                ok = False
+                left.append(f'runner: exit {rc}')
             if (d / 'hang.txt').exists():
                 ok, critical = False, True; left.append('runner: still running at its limit (hang.txt sampled)')
             if not text.strip():
@@ -1151,7 +1188,7 @@ def run(args):
                 ok = False
                 left.append(f'evidence transfer failed (rsync {fetch.returncode})')
             # standing (lead 2026-12-01T16:01Z): a check that only skipped itself for the environment is SKIP-ENV, never
-            # a red; in the tail it reruns once at the end.
+            # a red. Repeat at the end of the tail, or of either tier for a covered input.
             skip_env = info['skip_env'] if (not ok and not critical and not left and r['script'] != 'cbperf') else []
             verdict = 'PASS' if ok else 'SKIP-ENV' if skip_env else 'FAIL'
             res = dict(id=r['id'], script=r['script'], mode=r['mode'] + r['tag'], verdict=verdict, critical=critical, rc=rc,
@@ -1166,9 +1203,9 @@ def run(args):
             state['results'].append(res)
             if skip_env:
                 state.setdefault('skip_env', []).append(r['id'])
-                if args.tier == 'tail' and r['id'] not in reran:
+                if (args.tier == 'tail' or r['case'] in OCCLUSION_CASES) and r['id'] not in reran:
                     reran.add(r['id']); items.append(r)
-                    print(f"{now()} smoke {args.tier} {r['id']}: SKIP-ENV ({skip_env[0]}); rerun at the end of the tail", file=L, flush=True)
+                    print(f"{now()} smoke {args.tier} {r['id']}: SKIP-ENV ({skip_env[0]}); rerun at the end of the {args.tier}", file=L, flush=True)
             elif not ok:
                 state['reds'].append(r['id'])
             if critical:

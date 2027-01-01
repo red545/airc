@@ -28,6 +28,7 @@ class SmokeAdmission(unittest.TestCase):
         self.probes = []
         self.commands = []
         self.fetches = 0
+        self.logs = []
         self.launch_rc = self.fetch_rc = self.idle_rc = 0
         self.row = dict(id='chromium-check', case='check', engine='chromium', kind='nf', script='check',
                         mode='bg', tag='', limit=10, want=1, idle=0, nf_env=[])
@@ -51,13 +52,13 @@ class SmokeAdmission(unittest.TestCase):
             rc, output = probe if isinstance(probe, tuple) else (0, probe)
         elif 'mac-helper.sh idle' in cmd:
             rc = self.idle_rc
-        elif 'bash infra/release/smokes/' in cmd or 'group-command' in cmd:
+        elif 'bash infra/release/smokes/' in cmd or 'bash scripts/tests/signin/' in cmd or 'group-command' in cmd:
             self.commands.append(cmd)
             rc = self.launch_rc
         elif argv[0] == 'rsync':
             self.fetches += 1
             if not self.fetch_rc:
-                (Path(argv[-1]) / 'log.txt').write_text('PASS one\n')
+                (Path(argv[-1]) / 'log.txt').write_text(self.logs.pop(0) if self.logs else 'PASS one\n')
             rc = self.fetch_rc
         return SimpleNamespace(returncode=rc, stdout=output, stderr='')
 
@@ -115,6 +116,64 @@ class SmokeAdmission(unittest.TestCase):
             self.uncounted()
         timing.assert_called_once()
         self.assertEqual(self.fetches, 0)
+
+    def test_occlusion_only_repeats_the_affected_engine_once_and_keeps_both_logs(self):
+        cases = json.loads(smokes.CATALOG.read_text())['cases']
+        rows = list(smokes.runs(next(c for c in cases if c['id'] == 'agentlights-posted')))
+        self.rows(rows)
+        clear = 'PASS light\n' * 107
+        covered = ('PASS light\n' * 106 + 'FAIL-ENV input-occluded agentlights chromium bundle=org.example.Cover '
+                   'layer=0 bounds=10,30,640,480 window=7 point=15,90 active=false key=false target=close\n'
+                   'input-occluded end agentlights chromium skipped=1\n')
+        self.logs = [covered, clear, covered.replace('window=7 ', 'window=8 ')]
+        state = self.run_tail(0)
+        self.assertEqual([(r['id'], r['verdict']) for r in state['results']],
+                         [(rows[0]['id'], 'SKIP-ENV'), (rows[1]['id'], 'PASS'), (rows[0]['id'], 'SKIP-ENV')])
+        self.assertEqual(len(self.commands), 3)
+        self.assertEqual(self.commands[0], self.commands[2])
+        self.assertEqual(state['reds'], [])
+        logs = list((self.out / 'tail').glob('chromium-agentlights-posted*/log.txt'))
+        self.assertEqual(len(logs), 2)
+        self.assertIn(covered, [p.read_text() for p in logs])
+
+    def test_occluded_gate_row_repeats_once_and_clears(self):
+        cases = json.loads(smokes.CATALOG.read_text())['cases']
+        row = next(smokes.runs(next(c for c in cases if c['id'] == 'signin-real')))
+        self.args.tier = 'gate'
+        self.plan.write_text(json.dumps(dict(rev='rev', gate=[row], tail=[])))
+        self.logs = ['PASS sign-in\n' * 26 + 'FAIL-ENV input-occluded signin chromium bundle=org.example.Cover '
+                     'layer=0 bounds=10,30,640,480 window=7 point=15,90 active=false key=false target=popup\n'
+                     'input-occluded end signin chromium skipped=1\n', 'PASS sign-in\n' * 27]
+        self.assertEqual(smokes.run(self.args), 0)
+        state = json.loads((self.out / 'gate-smokes.json').read_text())
+        self.assertEqual([r['verdict'] for r in state['results']], ['SKIP-ENV', 'PASS'])
+        self.assertEqual(len(self.commands), 2)
+        self.assertEqual(self.commands[0], self.commands[1])
+        self.assertEqual(state['reds'], [])
+
+    def test_nonzero_runner_exit_never_excused_by_occlusion(self):
+        cases = json.loads(smokes.CATALOG.read_text())['cases']
+        row = next(smokes.runs(next(c for c in cases if c['id'] == 'agentlights-posted')))
+        self.rows([row])
+        self.launch_rc = 1
+        self.logs = ['PASS light\n' * 106 + 'FAIL-ENV input-occluded agentlights chromium bundle=org.example.Cover '
+                     'layer=0 bounds=10,30,640,480 window=7 point=15,90 active=false key=false target=close\n'
+                     'input-occluded end agentlights chromium skipped=1\n']
+        state = self.run_tail(1)
+        self.assertEqual([r['verdict'] for r in state['results']], ['FAIL'])
+        self.assertEqual(state['results'][0]['fails'], ['runner: exit 1'])
+
+    def test_occluded_repeat_can_still_fail(self):
+        cases = json.loads(smokes.CATALOG.read_text())['cases']
+        row = next(smokes.runs(next(c for c in cases if c['id'] == 'littlearcstage-real')))
+        self.rows([row])
+        self.logs = ['PASS step\n' * 24 + 'FAIL-ENV input-occluded littlearcstage chromium bundle=org.example.Cover '
+                     'layer=0 bounds=10,30,640,480 window=7 point=15,90 active=false key=false target=Window item\n'
+                     'input-occluded end littlearcstage chromium skipped=1\n',
+                     'PASS step\n' * 24 + 'FAIL real menu assertion\n']
+        state = self.run_tail(1)
+        self.assertEqual([r['verdict'] for r in state['results']], ['SKIP-ENV', 'FAIL'])
+        self.assertEqual(state['reds'], [row['id']])
 
     def recall_rows(self):
         catalog = json.loads(Path(smokes.CATALOG).read_text())

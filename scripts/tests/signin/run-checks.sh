@@ -39,7 +39,7 @@ watchdog & wd=$!
 openenv=(); for e in "${envs[@]}"; do openenv+=(--env "$e"); done
 # macOS /bin/bash 3.2 with set -u: an empty array can't be expanded, so no lockenv array at all in posted runs.
 lockvar=""; [[ $mode == real ]] && lockvar="AIRC_UI_DEDICATED_SESSION=1"
-env $lockvar python3 scripts/ui-check-lock.py /bin/sh -c "$guard" sh \
+env $lockvar AIRC_UI_LOCK_STRICT=1 python3 scripts/ui-check-lock.py /bin/sh -c "$guard" sh \
   open -g -n -W "${openenv[@]}" "$app" --args --script signin "${args[@]}"
 rc=$?
 kill "$wd" 2>/dev/null; wait "$wd" 2>/dev/null

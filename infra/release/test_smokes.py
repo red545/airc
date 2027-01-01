@@ -64,6 +64,33 @@ class Judge(unittest.TestCase):
         ok, _, _, _, _, info = smokes.judge('PASS a\nFAIL-ENV covered\n', r, allow)
         self.assertFalse(ok); self.assertEqual(info['want_effective'], 2)
 
+    def test_input_occlusion_requires_scoped_complete_evidence(self):
+        cases = json.loads(smokes.CATALOG.read_text())['cases']
+        rows = [r for c in cases if c['id'] in smokes.OCCLUSION_CASES for r in smokes.runs(c)]
+        self.assertEqual(len(rows), 6)
+        for r in rows:
+            tag = f"{r['script']} {r['engine']}"
+            proof = (f'FAIL-ENV input-occluded {tag} bundle=org.example.Cover layer=0 '
+                     'bounds=-620,20,600,480 window=58 point=-200,80 active=false key=false target=press\n')
+            end = f'input-occluded end {tag} skipped=1\n'
+            before = 'PASS item\n' * (r['want'] - 1)
+            for extra in ('', 'PASS optional\n'):
+                ok, critical, _, left, _, info = smokes.judge(before + extra + proof + end, r, {})
+                self.assertFalse(ok or critical or left)
+                self.assertEqual(info['skip_env'], [proof.strip()])
+                self.assertEqual(info['want_effective'], r['want'])
+            for bad in [before + proof, end + before + proof, before + proof * 2 + end,
+                        before + proof.replace('layer=0 ', '') + end, before + proof.replace(tag, 'unrelated') + end,
+                        before + proof.replace('point=-200,80', 'point=10,80') + end,
+                        before + proof + end.replace('skipped=1', 'skipped=99'),
+                        proof + end, before[10:] + proof + end, before + proof + end + 'FAIL-ENV another error\n',
+                        before + proof + end + 'FAIL check failed\n', before + proof + end + 'ENGINE-FAIL hung\n']:
+                with self.subTest(case=tag, suffix=bad[-140:]):
+                    ok, _, _, left, _, info = smokes.judge(bad, r, {})
+                    self.assertFalse(ok or info['skip_env'])
+                    self.assertTrue(left)
+            self.assertFalse(smokes.judge(before + proof + end, dict(r, case='unrelated'), {})[-1]['skip_env'])
+
     def test_parse_allow(self):
         self.assertEqual(smokes.parse_allow(['a=^FAIL x:3', 'a=^FAIL x:3', 'b=FAIL 10:20 y']),
                          {'a': [('^FAIL x', 3)], 'b': [('FAIL 10:20 y', 1)]})

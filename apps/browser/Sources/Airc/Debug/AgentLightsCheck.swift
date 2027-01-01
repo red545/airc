@@ -33,6 +33,7 @@ final class AgentLightsCheck {
     var c: WindowController { runner.c }
     var c2: WindowController?
     var engine = "?"
+    private lazy var occlusion = PressOcclusion("agentlights \(engine)")
     var real = false
     var server: LocalPageServer?
     var port: UInt16 = 0
@@ -164,20 +165,33 @@ final class AgentLightsCheck {
             guard r.intersects(corner), r.width > 1, r.height > 1 else { continue }
             let owner = info[kCGWindowOwnerName as String] as? String ?? "?"
             let layer = info[kCGWindowLayer as String] as? Int ?? 0
-            let name = info[kCGWindowName as String] as? String ?? ""
             let pid = info[kCGWindowOwnerPID as String] as? Int ?? -1
             // macOS 26 keeps a full-screen Notification Centre window at layer 21 on screen at all times (it comes straight
             // back after a NotificationCenter restart). It isn't an overlay of ours and takes no clicks: log it, don't count it.
             let systemNotificationLayer = pid != Int(getpid()) && layer == 21
                 && (owner == "Notification Centre" || owner == "Notification Center")
-            all.append("\(seenOurs ? "below" : "ABOVE") \(owner)\(pid == Int(getpid()) ? " (ours)" : "") layer \(layer) \(name.isEmpty ? "" : "“\(name)” ")\(Int(r.minX)),\(Int(r.minY)) \(Int(r.width))x\(Int(r.height))\(systemNotificationLayer ? " (ignored: system Notification Centre layer)" : "")")
-            if !seenOurs, !systemNotificationLayer { above.append(["owner": owner, "layer": layer, "pid": pid, "rect": r]) }
+            all.append("\(seenOurs ? "below" : "ABOVE") \(owner)\(pid == Int(getpid()) ? " (ours)" : "") layer \(layer) \(Int(r.minX)),\(Int(r.minY)) \(Int(r.width))x\(Int(r.height))\(systemNotificationLayer ? " (ignored: system Notification Centre layer)" : "")")
+            if !seenOurs, !systemNotificationLayer { above.append(["owner": owner, "layer": layer, "pid": pid, "rect": r, "number": num]) }
         }
         return (above, all)
     }
 
+    private func measureAfterSettle(_ wc: WindowController, _ label: String, _ moment: String, _ done: @escaping () -> Void) {
+        let w = wc.window
+        let buttons = Self.buttons.compactMap { type, name -> (String, NSPoint)? in
+            guard let button = w.standardWindowButton(type) else { return nil }
+            return (name, w.convertPoint(toScreen: center(button)))
+        }
+        // Sample the transient toast at the original measurement time.
+        let toast = wc.toast.shownText.map { ($0, wc.toast.convert(wc.toast.bounds, to: nil)) }
+        occlusion.settle(buttons.map { $0.1 }, in: w, "\(label) \(moment) lights") { [self] hits in
+            measure(wc, label, moment, toast: toast, covered: Set(hits.map { buttons[$0].0 }))
+            done()
+        }
+    }
+
     /// The three buttons of `w` at `moment`: shown, hit, front-most, coloured; nothing of ours over them.
-    func measure(_ wc: WindowController, _ label: String, _ moment: String) {
+    func measure(_ wc: WindowController, _ label: String, _ moment: String, toast: (String, NSRect)?, covered: Set<String>) {
         let w = wc.window
         let tag = "[\(label), \(moment)]"
         let frameView = w.contentView?.superview
@@ -198,11 +212,17 @@ final class AgentLightsCheck {
             let top = NSWindow.windowNumber(at: screenPoint, belowWindowWithWindowNumber: 0)
             let q = quartz(mid, in: w)
             let over = corner.above.filter { ($0["rect"] as? CGRect)?.contains(q) == true }
-            let oursOver = over.filter { ($0["pid"] as? Int) == Int(getpid()) || (($0["layer"] as? Int) ?? 0) != 0 }
+            // The confirmed foreign hit may itself be above normal level.
+            // Still flag Airc overlays and every other unexpected indicator.
+            let oursOver = over.filter {
+                if ($0["pid"] as? Int) == Int(getpid()) { return true }
+                if covered.contains(name), ($0["number"] as? Int) == top { return false }
+                return (($0["layer"] as? Int) ?? 0) != 0
+            }
             if top == w.windowNumber {
                 check(true, "\(tag) … ours is the front-most window at its centre")
-            } else if !over.isEmpty, oursOver.isEmpty {
-                env("\(tag) … another app's normal window is in front at the \(name) button: \(over.map { "\($0["owner"] ?? "?")" }.joined(separator: ", "))")
+            } else if covered.contains(name) {
+                occlusion.skip()
             } else {
                 check(false, "\(tag) … the front-most window at its centre is #\(top), not ours (#\(w.windowNumber)): \(oursOver.map { "\($0["owner"] ?? "?") layer \($0["layer"] ?? 0)" }.joined(separator: ", "))")
             }
@@ -221,8 +241,7 @@ final class AgentLightsCheck {
         }
         // Our own views over the lights: the toast, Watch, the pill.
         let union = lights.reduce(NSRect.null) { $0.union($1) }.insetBy(dx: -2, dy: -2)
-        if let t = wc.toast.shownText {
-            let r = wc.toast.convert(wc.toast.bounds, to: nil)
+        if let (t, r) = toast {
             check(!r.intersects(union), "\(tag) the “\(t)” toast isn't over the traffic lights (\(NSStringFromRect(r)))")
         }
         if let v = wc.sidebar.agents.watch {
@@ -250,7 +269,7 @@ final class AgentLightsCheck {
         func next() {
             guard !list.isEmpty else { return done() }
             let (wc, label) = list.removeFirst()
-            front(wc) { [self] in measure(wc, label, moment); next() }
+            front(wc) { [self] in measureAfterSettle(wc, label, moment, next) }
         }
         next()
     }
@@ -289,9 +308,10 @@ final class AgentLightsCheck {
             check(w2.sidebar.agents.watch != nil, "Watch opens in the moved-out window")
             after(1.0) { [self] in
                 front(w2) { [self] in
-                    measure(w2, "moved-out window", "Watch open")
-                    w2.sidebar.agents.closeWatch()
-                    done()
+                    measureAfterSettle(w2, "moved-out window", "Watch open") {
+                        w2.sidebar.agents.closeWatch()
+                        done()
+                    }
                 }
             }
         }
@@ -299,17 +319,26 @@ final class AgentLightsCheck {
 
     // MARK: The pill
 
-    /// A real click on a view's centre, else `fallback`.
-    func press(_ v: NSView?, _ what: String, fallback: @escaping () -> Void, _ done: @escaping (String) -> Void) {
-        guard real, let v, let w = v.window, NSApp.isActive else { fallback(); return done("posted") }
+    /// Posted controls use the same screen point before invoking their action.
+    func press(_ v: NSView?, _ what: String, fallback: @escaping () -> Void, covered: @escaping () -> Void,
+               _ done: @escaping (String) -> Void) {
+        guard let v, let w = v.window else { fallback(); return done("posted") }
         let mid = v.convert(NSPoint(x: v.bounds.midX, y: v.bounds.midY), to: nil)
+        let p = quartz(mid, in: w)
+        func posted() {
+            occlusion.settle([w.convertPoint(toScreen: mid)], in: w, what) { hits in
+                guard hits.isEmpty else { return covered() }
+                fallback()
+                done("posted")
+            }
+        }
+        guard real, NSApp.isActive else { return posted() }
         let hit = w.contentView?.superview?.hitTest(w.contentView?.superview?.convert(mid, from: nil) ?? mid)
         let top = NSWindow.windowNumber(at: w.convertPoint(toScreen: mid), belowWindowWithWindowNumber: 0)
         note("agentlights \(engine): \(what) at \(Int(mid.x)),\(Int(mid.y)) in \(Swift.type(of: w)) #\(w.windowNumber) (key \(w.isKeyWindow), alpha \(w.alphaValue), top #\(top)); hit \(hit.map { String(describing: Swift.type(of: $0)) } ?? "nothing")")
-        let p = quartz(mid, in: w)
-        UIDriverClient.run(["--click", "\(Int(p.x))", "\(Int(p.y))"]) { ok, out in
+        UIDriverClient.checkedClick(p, in: w, occlusion: occlusion, label: what, covered: covered) { ok, out in
             DispatchQueue.main.async {
-                if !ok { self.env("the driver refused \(what) (\(out)); posted"); fallback(); return done("posted") }
+                if !ok { self.env("the driver refused \(what) (\(out)); posted"); return posted() }
                 done("real")
             }
         }
@@ -322,7 +351,7 @@ final class AgentLightsCheck {
         if let p2 = c2?.sidebar.header.agentPill { check(!p2.isHidden, "… and so does the moved-out window's") }
         check(pill.accessibilityLabel() == pill.sentence && pill.sentence.hasSuffix("is using Airc"), "… VoiceOver reads “\(pill.sentence)”")
         front(c) { [self] in
-            press(pill, "the ✦ pill", fallback: { pill.open() }) { [self] how in
+            press(pill, "the ✦ pill", fallback: { pill.open() }, covered: { self.occlusion.skip(3); done() }) { [self] how in
                 wait({ pill.popoverView != nil }, 3) { [self] in
                     let v = pill.popoverView
                     check(v != nil, "a click on the pill opens what it means [\(how) click]")
@@ -337,7 +366,11 @@ final class AgentLightsCheck {
                     }
                     shotHeader(c, "agentlights-pill")
                     // Watch from the popover, once it has finished appearing.
-                    after(0.8) { [self] in press(v.flatMap { TestAnchors.view("agentpill.watch", in: $0) }, "Watch", fallback: { pill.watch() }) { [self] how in
+                    after(0.8) { [self] in press(v.flatMap { TestAnchors.view("agentpill.watch", in: $0) }, "Watch", fallback: { pill.watch() }, covered: {
+                        self.occlusion.skip()
+                        if pill.popoverView != nil { pill.open() } // dismiss for the next case
+                        done()
+                    }) { [self] how in
                         wait({ self.c.sidebar.agents.watch != nil }, 4) { [self] in
                             check(c.sidebar.agents.watch != nil, "… Watch shows the agent's page [\(how) click]")
                             c.sidebar.agents.closeWatch()
@@ -362,23 +395,26 @@ final class AgentLightsCheck {
     func caseMinimizeClose(_ done: @escaping () -> Void) {
         guard let w2 = c2 else { return done() }
         check(working && !(AgentCenter.shared.windows.isEmpty), "the outside app is still working")
+        func close() {
+            front(w2) { [self] in
+                let before = app.controllers.count
+                let button = w2.window.standardWindowButton(.closeButton)
+                press(button, "close", fallback: { button?.performClick(nil) }, covered: { self.occlusion.skip(); done() }) { [self] how in
+                    wait({ !w2.window.isVisible }, 4) { [self] in
+                        check(!w2.window.isVisible, "close on the moved-out window closes it [\(how) click] (windows \(before) → \(app.controllers.count))")
+                        c2 = nil
+                        done()
+                    }
+                }
+            }
+        }
         front(w2) { [self] in
-            press(w2.window.standardWindowButton(.miniaturizeButton), "minimize", fallback: { w2.window.standardWindowButton(.miniaturizeButton)?.performClick(nil) }) { [self] how in
+            let button = w2.window.standardWindowButton(.miniaturizeButton)
+            press(button, "minimize", fallback: { button?.performClick(nil) }, covered: { self.occlusion.skip(); close() }) { [self] how in
                 wait({ w2.window.isMiniaturized }, 4) { [self] in
                     check(w2.window.isMiniaturized, "minimize on the moved-out window works while the agent works [\(how) click]")
                     w2.window.deminiaturize(nil)
-                    wait({ !w2.window.isMiniaturized && w2.window.isVisible }, 4) { [self] in
-                        front(w2) { [self] in
-                            let before = app.controllers.count
-                            press(w2.window.standardWindowButton(.closeButton), "close", fallback: { w2.window.standardWindowButton(.closeButton)?.performClick(nil) }) { [self] how in
-                                wait({ !w2.window.isVisible }, 4) { [self] in
-                                    check(!w2.window.isVisible, "close on the moved-out window closes it [\(how) click] (windows \(before) → \(app.controllers.count))")
-                                    c2 = nil
-                                    done()
-                                }
-                            }
-                        }
-                    }
+                    wait({ !w2.window.isMiniaturized && w2.window.isVisible }, 4, close)
                 }
             }
         }
@@ -389,12 +425,12 @@ final class AgentLightsCheck {
     func caseStop(_ done: @escaping () -> Void) {
         let pill = c.sidebar.header.agentPill
         front(c) { [self] in
-            press(pill, "the ✦ pill", fallback: { pill.open() }) { [self] _ in
+            press(pill, "the ✦ pill", fallback: { pill.open() }, covered: { self.occlusion.skip(2); done() }) { [self] _ in
                 wait({ pill.popoverView != nil }, 3) { [self] in
                     let key = pill.apps.first?.clientKey
                     after(0.8) { [self] in
                     let stop = pill.popoverView.flatMap { TestAnchors.view("agentpill.stop", in: $0) }
-                    press(stop, "Stop", fallback: { pill.stop() }) { [self] how in
+                    press(stop, "Stop", fallback: { pill.stop() }, covered: { self.occlusion.skip(2); done() }) { [self] how in
                         wait({ pill.isHidden && AgentPillWindows.outside() == 0 }, 6) { [self] in
                             working = false
                             check(AgentPillWindows.outside() == 0, "Stop in the pill ends the outside app's work: its agent windows close [\(how) click]")
@@ -414,6 +450,7 @@ final class AgentLightsCheck {
         client?.stop()
         if let w2 = c2 { w2.window.close() }
         server?.stop()
+        occlusion.finish()
         runner.finish()
     }
 }

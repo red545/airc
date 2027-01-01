@@ -96,11 +96,11 @@ for grp in agentux settingsux sidebar; do
 done
 NEWDIRS=""
 for e in chromium webkit; do
-  for d in agentpane-$e-real agentpane-$e-posted agentpanel-$e-r1 parityagentrows-$e-r1 agentlights-$e-fg agentlights-$e-posted quotecopy-$e-real feedbackbtn-$e-real paritysmallgaps-$e-real littlearcstage-$e-real settingsux-$e-r1 parityprefs-$e-r1 sidebarpolish-$e-r1; do
+  for d in agentpane-$e-real agentpane-$e-posted agentpanel-$e-r1 parityagentrows-$e-r1 agentlights-$e-fg quotecopy-$e-real feedbackbtn-$e-real paritysmallgaps-$e-real settingsux-$e-r1 parityprefs-$e-r1 sidebarpolish-$e-r1; do
     g=agentux; [[ $d == settingsux* || $d == parityprefs* || $d == sidebarpolish* ]] && g=settingsux
-    [[ $d == quotecopy* || $d == feedbackbtn* || $d == paritysmallgaps* || $d == littlearcstage* ]] && g=sidebar
+    [[ $d == quotecopy* || $d == feedbackbtn* || $d == paritysmallgaps* ]] && g=sidebar
     rsync -az --exclude=home --exclude=Data buildmac:arcfork/work/@@AGENT@@/build/runs/r028-$d/out/ $out/$g-smoke/$d/
-    [[ $d == littlearcstage* ]] || NEWDIRS="$NEWDIRS $g-smoke/$d"   # release088: littlearcstage is judged in sidebar-remote.sh (known open ⌘` FAILs)
+    NEWDIRS="$NEWDIRS $g-smoke/$d"
   done
 done
 SETTINGSUX_DIRS="$NEWDIRS"

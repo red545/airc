@@ -30,8 +30,15 @@ watchdog() {
     kill "$pid"; sleep 10; kill -9 "$pid" 2>/dev/null
   fi
 }
+# Keep the release group's incident watcher on rows with independent repeats.
+watch=()
+if [[ $script == littlearcstage || $script == agentlights ]]; then
+  watcher=incident-watch.py
+  [[ -f $watcher ]] || watcher=infra/release/smokes/incident-watch.py
+  watch=(python3 "$watcher" "$base/out/alert-watch")
+fi
 watchdog & wd=$!
-env $LOCKENV AIRC_UI_LOCK_STRICT=1 python3 scripts/ui-check-lock.py /bin/sh -c \
+env $LOCKENV AIRC_UI_LOCK_STRICT=1 "${watch[@]}" python3 scripts/ui-check-lock.py /bin/sh -c \
   'case "$(cat "$HOME/arcfork/.ui-check.lock")" in "pid=$PPID "*) ;; *) echo "NOLOCK: lock not ours, not launching"; exit 75;; esac; exec "$@"' \
   sh open $OPENFLAGS -n -W --env "CFFIXED_USER_HOME=$H" ${OPEN_ENV:+--env "$OPEN_ENV"} ${OPEN_ENV2:+--env "$OPEN_ENV2"} ${OPEN_ENV3:+--env "$OPEN_ENV3"} \
   "$app" --args --engine="$engine" --snapshot "$base/out" --script "$script" \
