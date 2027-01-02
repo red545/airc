@@ -1,7 +1,7 @@
-# Airc 0.1.109 public beta
+# Airc 0.1.110 public beta
 
 Airc is an Arc-style browser with a native macOS interface on Chromium 160.0.8195.45.
-This update reduces the work Airc does in background tabs. It includes everything from 0.1.108. The release manifest
+This update lets you take over a tab an agent is using. It includes everything from 0.1.109. The release manifest
 records the exact build, source and checksums.
 
 - **Mac:** Apple silicon only, macOS 14 or later. Tested on macOS 26.
@@ -9,7 +9,12 @@ records the exact build, source and checksums.
 - **Updates:** Stable checks automatically. Choose Nightly in Settings → General to try newer builds.
   Switching back never downgrades your data.
 
-## New since 0.1.108
+## New since 0.1.109
+
+- **Take over any tab an agent is using with one click.** Everything on the page stays as it was. The agent can no
+  longer use the tab.
+
+## Included from 0.1.109
 
 - **Background tabs use less energy.** When hiding ads, Airc skips parts of the page it has already checked.
 
@@ -1441,3 +1446,5 @@ Source: `531aafa39f23d67083169f603cc1e721aeee6ea1`. Build: `202612310112`. Chann
 Source: `129eefa4df39adf0f0fdee872bcdf9b8c9eda85d`. Build: `202612312315`. Channel: stable. Engine: release (non-official, AIRC_ENGINE_OUT=release).
 
 Source: `58b536d01025c0d795b9b42ee34758e3310bf742`. Build: `202701011524`. Channel: stable. Engine: release (non-official, AIRC_ENGINE_OUT=release).
+
+Source: `2e9c49eef6bd58375057e2b410d3b1fb024b252a`. Build: `202701012357`. Channel: stable. Engine: release (non-official, AIRC_ENGINE_OUT=release).
