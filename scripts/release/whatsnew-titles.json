@@ -1384,5 +1384,11 @@
     "detail": "Airc saves energy in background tabs by skipping parts of the page it has already checked for ads.",
     "action": "none",
     "image": null
+  },
+  "Take over any tab an agent is using with one click": {
+    "title": "Take over an agent’s tab",
+    "detail": "Click Take over in the Agent pane, in Watch or on a Needs you prompt to keep working on the same page without reloading it. For tasks you started in Airc, click Hand back when you’re ready for the agent to continue.",
+    "action": "none",
+    "image": "agent-takeover"
   }
 }
